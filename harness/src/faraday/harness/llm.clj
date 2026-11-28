@@ -18,7 +18,7 @@
   Returns nil for anything that is not a supported level, so a role without an
   explicit reasoning uses the provider default (high)."
   [reasoning]
-  (let [lvl (str reasoning)]
+  (let [lvl (if (keyword? reasoning) (name reasoning) (str reasoning))]
     (when (contains? #{"low" "high" "max"} lvl) lvl)))
 
 (defn request-body
@@ -102,12 +102,60 @@
        (merge (select-keys u [:prompt_tokens :completion_tokens :total_tokens])
               (cache-usage u))))))
 
+(defn fold-stream-chunk
+  "Pure one-chunk fold of the streaming reassembly, extracted so property tests
+  can pin the contract without curl. acc has :content and :reasoning as strings
+  (starting empty), :tool-calls as a map, and :usage/:finish_reason as nil;
+  Content and reasoning deltas append in arrival order; tool_calls merge by
+  :index (later :arguments append, a missing :name keeps the first-seen name);
+  :usage and :finish_reason keep the last non-nil value the provider sent."
+  [acc chunk]
+  (let [delta (get-in chunk [:choices 0 :delta])]
+    (cond-> acc
+      (:usage chunk) (assoc :usage (:usage chunk))
+      (get-in chunk [:choices 0 :finish_reason])
+      (assoc :finish_reason (get-in chunk [:choices 0 :finish_reason]))
+      (:content delta) (update :content str (:content delta))
+      (:reasoning_content delta) (update :reasoning str (:reasoning_content delta))
+      (:tool_calls delta)
+      (update :tool-calls
+              (fn [tcs]
+                (reduce (fn [m tc]
+                          (let [i (:index tc)
+                                f (:function tc)
+                                cur (get m i {:name "" :arguments ""})]
+                            (assoc m i
+                                   {:name (if (str/blank? (:name cur))
+                                            (or (:name f) "")
+                                            (:name cur))
+                                    :arguments (str (:arguments cur) (or (:arguments f) ""))})))
+                        tcs
+                        (:tool_calls delta)))))))
+
+(defn stream-acc->response
+  "The response map stream-http returns (the shape resp->result reads), rebuilt
+  from the pure fold accumulator, so streamed and un-streamed results share one
+  shape and cannot drift."
+  [{:keys [content reasoning tool-calls usage finish_reason]}]
+  {:choices [{:index 0
+              :message {:role "assistant"
+                        :content content
+                        :reasoning_content reasoning
+                        :tool_calls (when (seq tool-calls)
+                                      (mapv (fn [[i {:keys [name arguments]}]]
+                                              {:index i
+                                               :function {:name name :arguments arguments}})
+                                            (sort-by key tool-calls)))}
+              :finish_reason finish_reason}]
+   :usage usage})
+
 (defn- stream-http
   "Stream chat/completions over curl --no-buffer -N, reading SSE data: lines on
-  a daemon thread. Accumulates content/reasoning/tool_calls deltas and the final
-  usage frame, calls (on-delta running-thinking-text) per delta, and returns the
-  reassembled response map (the shape resp->result reads). A torn last frame is
-  flushed at EOF."
+  a daemon thread. Folds each chunk through fold-stream-chunk (content, reasoning,
+  tool_calls, usage, finish_reason) and calls (on-delta running-thinking-text)
+  per delta-carrying frame, then returns stream-acc->response. A final frame that
+  carries both content and finish_reason keeps its content (the fold runs before
+  finish!), and a torn last frame is flushed at EOF."
   [cfg messages on-delta & [interrupt]]
   (let [body (json/write-str (assoc (request-body cfg messages) :stream true))
         pb (doto (ProcessBuilder.
@@ -120,28 +168,15 @@
              (.redirectErrorStream true))
         p (.start pb)
         result (promise)
-        content (StringBuilder.)
-        reasoning (StringBuilder.)
-        usage* (atom nil)
-        finish* (atom nil)
-        tool-calls* (atom {})
+        acc* (atom {:content "" :reasoning "" :tool-calls {} :usage nil :finish_reason nil})
+        err* (StringBuilder.)
+        reader-ex* (atom nil)
         done? (atom false)
         finish! (fn [stop-curl?]
                   (when (compare-and-set! done? false true)
                     (when stop-curl?
                       (try (.destroy p) (catch Exception _ nil)))
-                    (deliver result
-                             {:choices [{:index 0
-                                         :message {:role "assistant"
-                                                   :content (str content)
-                                                   :reasoning_content (str reasoning)
-                                                   :tool_calls (when (seq @tool-calls*)
-                                                                 (mapv (fn [[i {:keys [name arguments]}]]
-                                                                         {:index i
-                                                                          :function {:name name :arguments arguments}})
-                                                                       (sort-by key @tool-calls*)))}
-                                         :finish_reason @finish*}]
-                              :usage @usage*})))]
+                    (deliver result (stream-acc->response @acc*))))]
     (let [t (Thread.
              (fn []
                (try
@@ -150,43 +185,33 @@
                    (loop []
                      (when-let [line (.readLine rdr)]
                        (let [line (str/trim line)]
-                         (when (str/starts-with? line "data:")
+                         (if (str/starts-with? line "data:")
                            (let [payload (str/trim (subs line 5))]
                              (cond (= "[DONE]" payload) (finish! true) (seq payload)
                                (let [chunk (json/read-str payload :key-fn keyword)
-                                     delta (get-in chunk [:choices 0 :delta])
-                                     u (:usage chunk)]
-                                 (when u (reset! usage* u))
-                                 (when-let [fr (get-in chunk [:choices 0 :finish_reason])]
-                                   (reset! finish* fr)
-                                   (finish! true))
-                                 (when delta
-                                   (when-let [c (:content delta)] (.append content (str c)))
-                                   (when-let [rc (:reasoning_content delta)] (.append reasoning (str rc)))
-                                   (when-let [tcs (:tool_calls delta)]
-                                     (doseq [tc tcs]
-                                       (let [i (:index tc)
-                                             f (:function tc)
-                                             cur (get @tool-calls* i {:name "" :arguments ""})]
-                                         (swap! tool-calls* assoc i
-                                                {:name (or (:name f) (:name cur))
-                                                 :arguments (str (:arguments cur) (or (:arguments f) ""))}))))
+                                     acc (swap! acc* fold-stream-chunk chunk)]
+                                 (when (get-in chunk [:choices 0 :delta])
                                    (when on-delta
-                                     (on-delta (str reasoning content)))))))))
+                                     (try
+                                       (on-delta (str (:reasoning acc) (:content acc)))
+                                       ;; a rendering hiccup must not kill the
+                                       ;; stream read and turn a good response
+                                       ;; into a spurious "no response"
+                                       (catch Throwable _ nil))))
+                                 (when (:finish_reason acc)
+                                   (finish! true)))))
+                           ;; curl -f puts its HTTP error and the server's error
+                           ;; body on this same stream (not "data:" lines); keep a
+                           ;; bounded tail so the thrown ex-info can say WHY.
+                           (when (seq line)
+                             (when (< (.length err*) 4000)
+                               (.append err* line)
+                               (.append err* "\n")))))
                        (recur))))
-                 (deliver result
-                          {:choices [{:index 0
-                                      :message {:role "assistant"
-                                                :content (str content)
-                                                :reasoning_content (str reasoning)
-                                                :tool_calls (when (seq @tool-calls*)
-                                                              (mapv (fn [[i {:keys [name arguments]}]]
-                                                                      {:index i
-                                                                       :function {:name name :arguments arguments}})
-                                                                    (sort-by key @tool-calls*)))}
-                                      :finish_reason @finish*}]
-                           :usage @usage*})
-                 (catch Throwable _ (deliver result nil)))))]
+                 (deliver result (stream-acc->response @acc*))
+                 (catch Throwable e
+                   (reset! reader-ex* e)
+                   (deliver result nil)))))]
       (.setDaemon t true)
       (.start t))
     (let [interrupt-fn (fn []
@@ -208,11 +233,42 @@
                         (recur deadline)))
                     (.waitFor p 300 java.util.concurrent.TimeUnit/SECONDS))
           _ (when-not exited? (.destroyForcibly p))
-          resp (deref result 10000 nil)
+          resp (deref result 30000 ::stream-timeout)
           exit (when exited? (.exitValue p))]
-      (when (and exited? (not @done?) (not= 0 exit))
-        (throw (ex-info "llm chat/completions stream failed" {:exit exit})))
-      (or resp (throw (ex-info "llm stream produced no response" {}))))))
+      (cond
+        ;; curl -f saw a non-2xx: its status line and error body landed on the
+        ;; shared stream, so say WHY before anything else.
+        (and exited? (not @done?) (not= 0 exit))
+        (throw (ex-info "llm chat/completions stream failed"
+                        {:exit exit :out (str/trim (str err*))}))
+
+        ;; a delivered response wins even if the reader thread later tripped
+        ;; (it can only trip after finish! has already delivered).
+        (and (some? resp) (not= ::stream-timeout resp))
+        resp
+
+        ;; the reader thread threw before delivering (bad JSON line, closed
+        ;; stream, ...): surface the real cause instead of a blank response.
+        @reader-ex*
+        (throw (ex-info "llm stream reader failed"
+                        {:exit exit
+                         :out (str/trim (str err*))
+                         :reader-error (ex-message @reader-ex*)
+                         :content-so-far (str (:content @acc*))}
+                        @reader-ex*))
+
+        ;; nothing delivered within the drain window.
+        (= ::stream-timeout resp)
+        (throw (ex-info "llm stream timed out waiting for a response"
+                        {:exit exit :done? @done?
+                         :out (str/trim (str err*))
+                         :content-so-far (str (:content @acc*))}))
+
+        :else
+        (throw (ex-info "llm stream produced no response"
+                        {:exit exit :done? @done?
+                         :out (str/trim (str err*))
+                         :content-so-far (str (:content @acc*))}))))))
 
 (defn resp->result
   "The response -> {:action :usage} half of a completion, extracted pure so a

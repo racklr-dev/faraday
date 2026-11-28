@@ -122,6 +122,7 @@
   [primary strong messages usage]
   (let [on-delta turn/*on-delta*
         interrupt turn/*interrupt*
+        last-err (atom nil)
         try-cfg (fn [cfg extra clear?]
                   (let [msgs (if extra (conj messages {:role "user" :content extra}) messages)]
                     (when (and clear? on-delta) (on-delta ""))
@@ -131,13 +132,19 @@
                             r (llm/completion->result cfg msgs on-delta interrupt)]
                         (swap! usage llm/add-usage (:usage r))
                         (:action r))
-                      (catch Exception _ nil))))]
+                      (catch Exception e
+                        (reset! last-err e)
+                        nil))))]
     (or (try-cfg primary nil false)
         (when-not (and interrupt @interrupt)
           (try-cfg primary (repair-note) true))
         (when-not (and interrupt @interrupt)
           (try-cfg strong (str (repair-note) " Escalate: reason carefully.") true))
-        "")))
+        ;; every retry threw (transport/auth/timeout) — surface the real error
+        ;; so the turn reports it instead of a blank "empty response"
+        (if-let [e @last-err]
+          (throw e)
+          ""))))
 
 (defn- with-circuit-breaker
   "Wrap a model `f` so N (default 3) consecutive give-ups (blank strings) open a

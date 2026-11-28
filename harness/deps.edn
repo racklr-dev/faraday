@@ -10,7 +10,14 @@
   {:name "blas" :optional true
    :linux ["libopenblas.so.0" "libopenblas.so" "libblas.so.3"]}]
 
- :deps {racklr-dev/jolt-markdown
+ ;; test.check powers the property suite in test/faraday/llm_stream_props.clj:
+ ;; the stream reassembly fold is pinned as a quantified invariant (content =
+ ;; concat of every delta) rather than just the fixed SSE fixture.
+ :deps {org.clojure/test.check {:mvn/version "1.1.1"}
+
+        io.defsquare/scenari {:mvn/version "2.0.2"}
+
+        racklr-dev/jolt-markdown
         {:local/root "../../jolt-markdown"}
 
         jolt-lang/db
