@@ -1,0 +1,491 @@
+;; faraday.harness.turn - the model-chat turn loop, generic over :call/:exec.
+;; Pulled out of faraday.harness.chat (Edit 4 chat half, de-composition): the
+;; chat TUI and chat-session stay in chat.clj and drive this loop through the
+;; :call (model) and :exec (tool) seams plus four dynamic vars - *interrupt*
+;; (stop at the next boundary), *on-delta* (streamed thinking), *on-eval*
+;; (live tool stdout) and *on-event* (the StreamEvent* narrow waist every
+;; client folds). Everything here is pure over its seams: no widgets, no
+;; host shell, no board. run-turn! is the third execution strategy over the
+;; shared faraday.agent.turn/interpret (blocking run!, parked yield, chat
+;; run-turn!): the step-fn's action is interpreted by the shared decision, and
+;; this loop realizes the transition with its own seams (native tool_calls,
+;; multi-tool batch, repair re-emit, budget/stall/error nudges) while
+;; build-messages/parse-action still pin the transcript seam.
+(ns faraday.harness.turn
+  (:require [clojure.string :as str]
+            [faraday.agent.mw :as mw]
+            [faraday.agent.turn :as turn]
+            [faraday.harness.guard :as guard]
+            [faraday.harness.llm :as llm]
+            [faraday.harness.stream :as stream]
+            [faraday.harness.tools :as tools]))
+
+;; -- dynamic seams ------------------------------------------------------------
+(def ^:dynamic *interrupt*
+  "Bound by chat-session around run-turn! on the worker thread; tool executors
+  poll it to stop a running command mid-flight." nil)
+
+(def ^:dynamic *on-eval*
+  "Bound by chat-session around run-turn!; the tool executors call it with
+  each line of live stdout, and with nil to clear the live eval entry once
+  the tool result lands." nil)
+
+;; Bound by chat-session around run-turn!; model-step calls it with the
+;; running thinking text on each streamed delta, and with "" to clear a
+;; partial before a retry/escalation.
+(def ^:dynamic *on-delta* nil)
+
+(def ^:dynamic *on-event*
+  "Bound by chat-session around run-turn!; called with each emitted item - a
+  stream-event (the live turn) or a transcript-entry (the persistent record).
+  When unbound, run-turn! folds items into its own `state` ratom (the headless
+  default consumer)." nil)
+
+(defn emit!
+  "Deliver one emitted item to the client bound as *on-event*, or fold it into
+  `state` when no client is bound (the headless default)."
+  [state item]
+  (if *on-event*
+    (*on-event* item)
+    (swap! state stream/fold item)))
+
+(defn format-tool-result
+  "One line describing a finished tool run, then its output. Used both for the
+  model's next turn and for the transcript."
+  [e]
+  (str "tool " (:name e) " finished with status " (name (:status e))
+       (when (some? (:exit e)) (str ", exit " (:exit e)))
+       (when (seq (:error e)) (str ", error: " (:error e)))
+       ":\n" (or (:text e) "")))
+
+(defn- fold-summary
+  "A deterministic one-line summary of the folded entries: counts, errors, and
+  the last task, so the model keeps enough context without the raw transcript."
+  [es]
+  (let [roles (frequencies (map :role es))
+        errors (seq (keep :error es))
+        first-user (first (filter #(= :user (:role %)) es))]
+    (str "(so far: " (count es) " entries, "
+         (or (:tool-call roles) 0) " tool calls, "
+         (or (:tool-result roles) 0) " tool results"
+         (when errors (str ", " (count errors) " errors"))
+         (when first-user
+           (str "; original task: " (subs (str (or (:content first-user) (:text first-user))) 0 (min 80 (count (str (or (:content first-user) (:text first-user))))))))
+         ")")))
+
+(defn build-messages
+  "Turn conversation entries into OpenAI chat messages. Entries use the chat's
+  own roles (:user :assistant :tool-call :tool-result); a tool-call becomes an
+  assistant turn carrying the EDN the model emitted, and a tool-result becomes
+  a user turn describing what the tool did. opts: :context-budget (default 40) caps
+  the transcript entries sent; older ones fold into one summary line so a long
+  conversation stays inside the model's window and the prefix stays cache-friendly."
+  [system entries & {:keys [context-budget] :or {context-budget 40}}]
+  (let [n (count entries)
+        entries (if (> n context-budget)
+                  (let [dropped (- n context-budget)]
+                    (into [{:role :user :content (fold-summary (take dropped entries))}]
+                          (drop dropped entries)))
+                  entries)]
+    (into [{:role "system" :content system}]
+          (mapcat
+           (fn [e]
+             (case (:role e)
+               :user [{:role "user" :content (or (:content e) (:text e))}]
+               :assistant [{:role "assistant" :content (or (:content e) (:text e))}]
+               :tool-call [{:role "assistant"
+                            :content (pr-str {:tool-call {:name (:name e) :args (:args e)}})}]
+               :tool-result [{:role "user" :content (format-tool-result e)}]
+               ;; a wrap-compress fold lands as one :compressed entry carrying
+               ;; the summary (a string from :summarize, or the deterministic
+               ;; {:count n :kinds {..}} fallback); render it as a user turn.
+               :compressed [{:role "user" :content (let [c (:content e)]
+                                                      (if (string? c) c (pr-str c)))}]
+               [{:role "user" :content (str (or (:content e) (:text e)))}]))
+           entries))))
+
+(defn parse-action
+  "The EDN action a model content string carries, or nil when it is plain text."
+  [content]
+  (try
+    (let [a (llm/content->action content)]
+      (when (map? a) a))
+    (catch Exception _ nil)))
+
+(defn tool-call-attempt?
+  "True when a model reply that failed to parse as an action still looks like
+  it was trying to call a tool (a tool-call keyword, invoke/parameter markup, or
+  a bare known-tool-name key), so the turn can feed it back for repair instead
+  of silently treating it as the final answer."
+  [content]
+  (boolean
+   (and (string? content)
+        (re-find #"(?i):tool[-_]calls?|<\s*/?\s*(?:｜DSML｜\s*)?(?:invoke|parameter)\b|｜DSML｜|\{\s*:(?:run_|read_file|edit_file|write_file|list_tools|board|task_|scope_|hook_|cell|loop_|pool_|vm_)"
+                 (str content)))))
+
+(defn- normalize-chat-action
+  "Normalize the chat model step's reply into the spine's action vocabulary.
+  `call` returns a canonical action map ({:tool-call ..} {:tool-calls [..]}
+  {:done ..}) or a plain-text string; the base handler turns the string into
+  {:done text} (an answer), {:repair {:raw text}} (a reply that looked like a
+  tool call but did not parse), or {:fault msg} (empty/transport)."
+  [resp]
+  (cond
+    (map? resp) resp
+    (string? resp)
+    (let [a (parse-action resp)]
+      (cond
+        a a
+        (tool-call-attempt? resp) {:repair {:raw resp}}
+        (str/blank? resp) {:fault "model returned an empty response"}
+        :else {:done resp}))
+    :else {:fault (str "model step returned a non-string, non-map reply: " (pr-str resp))}))
+
+(defn- compile-chat-step-fn
+  "Compile the mw spine for run-turn!: the chat's own model step (build
+  messages, call the :call seam, normalize) is the base handler; wrap-compress
+  folds the transcript against the token window when :cfg resolves one (the
+  entry-count fold in build-messages remains the no-cfg fallback), wrap-memory
+  indexes the thread (FTS5) and injects :salient/:breadcrumbs into the ctx, and
+  wrap-goal supplies the goal judge (task-done-goal). run-turn! keeps its
+  streaming seams, multi-tool batch, per-tool guard/memo and budget/stall
+  nudges. wrap-guardrails is intentionally NOT in this stack: the chat has no
+  per-cell hooks vector, and its guard/classify is per-tool-call (run-one), a
+  finer granularity than the per-cell fire! engine. Returns (fn [ctx] action)."
+  [{:keys [call system goal-fn context-budget cfg memory hooks summarize on-compress!]}]
+  (let [base (fn [ctx]
+               (let [msgs (build-messages system (:transcript ctx)
+                                          :context-budget (* 3 (or context-budget 40)))]
+                 (normalize-chat-action (call msgs))))]
+    (mw/compile-step-fn
+     {:v 2 :loop-id "chat-turn" :name "chat-turn"
+      :agent {:kind "model"} :max-turns 96
+      :budget {:window "learned"}}
+     {:goal-fn goal-fn :cfg cfg :memory memory :hooks hooks :summarize summarize
+      :on-compress! on-compress!}
+     :base-step-fn base
+     :stack [mw/wrap-compress mw/wrap-memory mw/wrap-goal])))
+
+(defn- truncate-tool-out
+  "Cap a tool's output so a whole-file dump cannot flood the model's context.
+  The marker tells the model to re-read the needed part with sed/grep."
+  [s]
+  (let [s (str s)
+        lines (str/split-lines s)
+        max-lines 80
+        max-chars 10000]
+    (cond
+      (> (count lines) max-lines)
+      (str (str/join "\n" (take max-lines lines))
+           "\n… [truncated " (- (count lines) max-lines) " more lines — use sed -n / grep -n for the part you need]")
+      (> (count s) max-chars)
+      (str (subs s 0 max-chars)
+           "\n… [truncated — use sed -n / grep -n for the part you need]")
+      :else s)))
+
+(defn- force-final-answer!
+  "The turn budget ran out or the agent stalled: make one more model call that is
+  forbidden to use tools, and record its answer. The transcript never ends on a
+  bare 'max tool turns' error — the operator always gets the best answer that
+  could still be produced."
+  [call system es state reason]
+  (let [msgs (conj (build-messages system es)
+                   {:role "user"
+                    :content (str reason
+                                  " Give your best final answer now, as exactly one EDN map "
+                                  "{:done \"...\"} or plain text; do not call tools.")})
+        resp (try (call msgs) (catch Exception _ nil))
+        action (if (string? resp) (parse-action resp) resp)
+        done? (and action (:done action))
+        tool? (or (:tool-call action) (:tool-calls action))
+        text (cond
+               done? (let [d (:done action)] (if (string? d) d (pr-str d)))
+               (and (not tool?) (string? resp) (seq (str/trim resp))) (str/trim resp)
+               :else "I ran out of tool turns before reaching an answer.")]
+    (emit! state (stream/completion text))
+    (swap! state assoc :busy? false :error nil)
+    text))
+
+(defn run-turn!
+  "Drive one agentic turn: loop model call -> tool exec until the model answers.
+  opts: :call (fn messages -> content), :exec (fn name args -> result), :system,
+  :max-turns, :max-stall (consecutive no-progress tool steps before stopping).
+  Appends entries to `state` and clears :busy?; on a fault or stall sets :error.
+  Safe to run on a worker thread (only ratom swaps, no widget touches)."
+  [opts state entries]
+  (let [{:keys [call exec system max-turns max-stall max-repairs goal-fn context-budget guard cfg memory hooks summarize on-compress! thread-id]} opts
+        ;; :system may be a 0-arity fn so standing cells/loop rules are re-read
+        ;; each user turn (they ride every request); normalize to a string here.
+        system (if (ifn? system) (system) system)
+        ;; :cfg may likewise be a 0-arity fn (the chat's settings ratom), so a
+        ;; mid-session settings change takes effect on the next turn; normalize
+        ;; once per turn (the compiled spine is rebuilt each run-turn!). A map
+        ;; (a plain resolved cfg) is already a value, and maps are IFn, so fn?
+        ;; — not ifn? — is the discriminator.
+        cfg (if (fn? cfg) (cfg) cfg)
+        interrupt (or *interrupt* (:interrupt opts) (atom false))
+        max-stall (or max-stall 3)
+        max-repairs (or max-repairs 3)
+        context-budget (or context-budget 40)
+        step-fn (compile-chat-step-fn {:call call :system system
+                                       :goal-fn goal-fn
+                                       :context-budget context-budget
+                                       :cfg cfg :memory memory :hooks hooks :summarize summarize
+                                       :on-compress! on-compress!})
+        start-count (count entries)
+        seen (atom {})
+        mutates? (fn [name args]
+                   (if (contains? #{"run_shell" "shell" "exec"} name)
+                     (guard/mutating-shell? (:argv args))
+                     (not (tools/read-only-tools name))))
+        run-one (fn [name args es]
+                  (let [key [name args]
+                        prior (get @seen key)
+                        mk-call (fn [] {:role :tool-call :name name :args args})
+                        mk-result (fn [res]
+                                    {:role :tool-result :name name
+                                     :status (:status res)
+                                     :exit (:exit res)
+                                     :text (truncate-tool-out (or (:stdout res) (:stderr res) ""))
+                                     :error (:error res)
+                                     :fatal? (true? (:fatal? res))
+                                     :interrupted? (true? (:interrupted? res))
+                                     :progress? (if (contains? res :progress?)
+                                                  (:progress? res)
+                                                  (and (= :ok (:status res))
+                                                       (mutates? name args)))})
+                        live-call! (fn []
+                                     (emit! state (stream/tool-call-event name args)))
+                        live-entry! (fn [re]
+                                      (emit! state re)
+                                      (when *on-eval* (*on-eval* nil))
+                                      re)]
+                    (live-call!)
+                    (if prior
+                      ;; exact repeat of a call already made this turn: replay the
+                      ;; prior outcome instead of re-running. A read-only re-read
+                      ;; returns a short "unchanged" note; a failed call is refused
+                      ;; with its earlier error rather than re-failing. This turns
+                      ;; the loop away from thrash/re-failure and toward acting.
+                      (if (:ok prior)
+                        [(mk-call)
+                         (live-entry! (assoc (:result prior)
+                                             :text "(repeat this turn — result unchanged from your earlier identical call; act on it, don't re-read)"
+                                             :cached? true))]
+                        [(mk-call)
+                         (live-entry! (mk-result {:status :error
+                                                  :error (str "you already tried this exact call this turn and it errored: "
+                                                              (:error prior)
+                                                              ". Do not repeat it — fix the args/path or inspect what exists first.")}))])
+                      ;; fresh call: guard, exec, record. Remember the outcome so a
+                      ;; repeat short-circuits; a successful non-read-only tool may
+                      ;; have changed state, so it drops the memo.
+                      (let [refusal (and guard (guard {:name name :args args} es))
+                            res1 (if refusal {:status :error :error refusal} (exec name args))
+                            [res-final call1 re1 call2 re2]
+                            (if (and (true? (:retryable? res1)) (not (:interrupted? res1)))
+                              ;; the sandbox recycled itself; replay once on the fresh
+                              ;; VM and record both attempts so the trace shows the
+                              ;; recycle + retry instead of a bare error
+                              (let [re1 (live-entry! (mk-result res1))
+                                    _ (live-call!)
+                                    res2 (exec name args)
+                                    re2 (live-entry! (mk-result res2))]
+                                [res2 (mk-call) re1 (mk-call) re2])
+                              [res1 (mk-call) (live-entry! (mk-result res1)) nil nil])]
+                        (cond
+                          (= :ok (:status res-final))
+                          (if (tools/read-only-tools name)
+                            (swap! seen assoc key {:ok true :result (or re2 re1)})
+                            (when (mutates? name args)
+                              (reset! seen {})))
+                          (= :error (:status res-final))
+                          (swap! seen assoc key {:ok false :error (:error res-final)}))
+                        (if re2
+                          [call1 re1 call2 re2]
+                          [call1 re1])))))
+        budget-note (fn [left]
+                       (cond
+                         (<= left 2)
+                         "Only 2 tool turns left: do not read any more files — make the edit (or give the answer) now with what you already have."
+                         (<= left 4)
+                         "A few tool turns left: start editing now; only read a file if one targeted read unblocks the edit."
+                         :else nil))
+        error-note (fn [es]
+                     (let [tail (vec (take-last 2 es))]
+                       (when (and (= 2 (count tail))
+                                  (every? #(and (= :tool-result (:role %))
+                                                (= :error (:status %)))
+                                          tail))
+                         (str "Your last 2 tool calls both errored"
+                              (when-let [codes (seq (keep :exit tail))]
+                                (str " (exit " (str/join ", " codes) ")"))
+                              ". Stop and reconsider: prefer read_file/edit_file over sed/grep, each argv element is already one argument (do not wrap in sh -c unless necessary), and run one simple command to verify before the next attempt."))))
+        stall-note (fn [es stall progressed?]
+                     (when (and progressed?
+                                (>= stall (dec max-stall))
+                                (< stall max-stall))
+                       "You already made progress this turn, then kept reading without changing anything further — act now: finish the edit, mark the stale tasks done (task_set_status <id> done), or run the verification you have been preparing. Do not re-read anything you have already seen; if you are truly blocked, say so in your final answer."))
+        progress-report? (fn [text]
+                           (boolean
+                            (and (string? text)
+                                 (re-find #"(?i)(not finished|unfinished|not done|not yet|remaining|progress made|still need|to do:)" (str text)))))
+        terminal-answer! (fn [es text]
+                           (let [answer {:role :assistant :content text}]
+                             (emit! state (stream/completion text))
+                             (if (progress-report? text)
+                               {:cont (conj es
+                                            answer
+                                            {:role :user
+                                             :content "That is a status report, not a finished answer. Keep working: make the edits you listed now, verify them, and only stop when they are actually done — do not re-read files you have already read."})
+                                :reported? true}
+                               :done)))
+        step! (fn [es left stall progressed?]
+                (let [ctx {:transcript (cond-> (vec es)
+                                         (budget-note left)
+                                         (conj {:role :user :content (budget-note left)})
+                                         (stall-note es stall progressed?)
+                                         (conj {:role :user :content (stall-note es stall progressed?)})
+                                         (error-note es)
+                                         (conj {:role :user :content (error-note es)}))
+                           :entries es
+                           :thread-id thread-id}
+                      action (step-fn ctx)
+                      t (turn/interpret (assoc ctx :max-turns Long/MAX_VALUE :turns 0
+                                               :nudges 0 :max-nudges 8)
+                                        action)]
+                  (cond
+                    ;; the operator interrupted the turn while the model was
+                    ;; thinking: stop now instead of acting on a partial reply
+                    (and interrupt @interrupt)
+                    {:cont es :interrupted true}
+
+                    ;; the goal judge (wrap-goal) ruled the goal met before the
+                    ;; step; the chat still asks the model for a final answer
+                    (get-in action [:done :goal-met])
+                    {:goal-met true :es es}
+
+                    ;; one tool call (EDN/DSML or a single native tool_call)
+                    (= :tool-call (:t t))
+                    (let [tc (:call t)
+                          entries (vec (run-one (:name tc) (:args tc) es))
+                          fatal (some (fn [e] (when (:fatal? e) (or (:error e) "fatal tool error"))) entries)
+                          interrupted (boolean (some :interrupted? entries))]
+                      {:cont (into es entries)
+                       :progress? (boolean (some :progress? entries))
+                       :fatal fatal
+                       :interrupted interrupted})
+
+                    ;; several tool calls (native multi-tool batch)
+                    (= :tool-calls (:t t))
+                    (let [tcs (:calls t)
+                          entries (vec (mapcat (fn [tc] (run-one (:name tc) (:args tc) es)) tcs))
+                          fatal (some (fn [e] (when (:fatal? e) (or (:error e) "fatal tool error"))) entries)
+                          interrupted (boolean (some :interrupted? entries))]
+                      {:cont (into es entries)
+                       :progress? (boolean (some :progress? entries))
+                       :fatal fatal
+                       :interrupted interrupted})
+
+                    ;; done: render the answer and stop
+                    (= :done (:t t))
+                    (let [d (:done t)
+                          text (if (string? d) d (pr-str d))]
+                      (terminal-answer! es text))
+
+                    ;; a reply that did not parse as a tool call but still
+                    ;; looks like one: feed it back so the model repairs its own
+                    ;; call instead of the turn silently ending on garbage
+                    (= :repair (:t t))
+                    (let [resp (:raw t)]
+                      {:cont (conj es
+                                   {:role :assistant :content (str resp)}
+                                   {:role :user
+                                    :content (str "That reply did not parse as a tool call. "
+                                               "Re-emit it as exactly one valid EDN map: "
+                                               "{:tool-call {:name \"...\" :args {...}}} "
+                                               "or {:done \"...\"}, with nothing else around it.")})
+                       :repair? true})
+
+                    ;; the model returned an empty string (its transport failed
+                    ;; three times and the circuit has not opened yet): that is a
+                    ;; fault, not an empty answer
+                    (= :fault (:t t))
+                    {:fault (:fault t)}
+
+                    ;; transitions the chat's reduced stack never produces
+                    ;; (nudge/spawn/step-error/invalid/max-turns), but the
+                    ;; shared interpreter knows: stop honestly rather than act
+                    ;; on an unknown transition
+                    :else
+                    {:fault (str "turn transition " (:t t) ": " (pr-str t))})))]
+    (loop [left (or max-turns 96)
+           stall 0
+           reported 0
+           repairs 0
+           progressed? false
+           es entries]
+      (cond
+        (>= reported 3)
+        (force-final-answer! call system es state
+          "You have reported progress three times without finishing — do the actual work now, or state plainly what is blocking you.")
+
+        (>= repairs max-repairs)
+        (force-final-answer! call system es state
+          "Your tool calls keep failing to parse — stop calling tools and give your best final answer now, as plain text or {:done \"...\"}.")
+
+        (> (- (count es) start-count) (* 3 context-budget))
+        (force-final-answer! call system es state
+          "You've used most of your tool turns — give your best final answer now, and say plainly if it is unfinished.")
+
+        (zero? left)
+        (force-final-answer! call system es state
+          "You have used every tool turn.")
+
+        ;; stall bites only after the turn already made progress: a pure-read
+        ;; task is bounded by budget/turns, but a fix task that mutates then
+        ;; drifts back into reading is forced to act (dirge's "arm after first
+        ;; progress").
+        (and progressed? (>= stall max-stall))
+        (force-final-answer! call system es state
+          "You already made progress, then kept making calls that changed nothing — stop reading and finish: run the verification, make the last edit, or state plainly what is blocking you.")
+
+        @interrupt
+        (do (emit! state (stream/completion "Stopped."))
+            (swap! state assoc :busy? false :error nil))
+
+        :else
+        (let [outcome (try (step! es left stall progressed?)
+                           (catch Exception e
+                             {:fault (or (ex-message e) "turn failed") :ex e}))]
+          (cond
+            (:goal-met outcome)
+            (force-final-answer! call system es state
+              "The goal is met — give your final answer now.")
+
+            (:fault outcome)
+            (let [msg (:fault outcome)
+                  ex (:ex outcome)]
+              (emit! state (stream/completion (str "Turn stopped: " msg)))
+              (swap! state assoc :busy? false :error msg)
+              (binding [*out* *err*]
+                (println "TURN FAULT:" msg)
+                (when ex (.printStackTrace ^Throwable ex))))
+            (= :done outcome) (swap! state assoc :busy? false)
+            (:fatal outcome)
+            (let [msg (:fatal outcome)]
+              ;; fail fast: the turn ends with a final assistant answer carrying
+              ;; the fatal error, not a bare :error with no answer.
+              (emit! state (stream/error-event msg))
+              (swap! state assoc :busy? false))
+            (:cont outcome)
+            (if (:interrupted outcome)
+              (do (emit! state (stream/completion "Stopped."))
+                  (swap! state assoc :busy? false :error nil))
+              (recur (dec left)
+                     (if (:progress? outcome) 0 (inc stall))
+                     (if (:reported? outcome) (inc reported) 0)
+                     (if (:repair? outcome) (inc repairs) 0)
+                     (or progressed? (:progress? outcome))
+                     (:cont outcome)))
+            :else            (swap! state assoc :busy? false)))))))

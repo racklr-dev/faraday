@@ -8,6 +8,7 @@
 ;; and /spawn <manifest.edn> [N] commands: no taskboard, no hooks, N agents.
 (ns faraday.harness.run
   (:require [faraday.harness :as h]
+            [faraday.harness.gates :as gates]
             [faraday.harness.config :as config]
             [faraday.harness.llm :as llm]
             [faraday.agent.scheduler :as sched]
@@ -25,6 +26,16 @@
 
 (defn- open-db [root]
   (h/new-harness {:path (str root "/.faraday/harness.db")}))
+
+(defn- resolve-predicate
+  "Resolve a predicate hook's symbol to its fn for make-fire!'s :resolve seam:
+  requiring-resolve loads the namespace, resolve reads an already-loaded one.
+  A symbol that cannot resolve returns nil, so the hook records :skip instead
+  of throwing."
+  [sym]
+  (try
+    (or (requiring-resolve sym) (resolve sym))
+    (catch Exception _ nil)))
 
 (defn default-task-manifest
   "The scripted fallback loop for a task with no manifest override: one echo
@@ -150,9 +161,17 @@
                           :hooks hooks
                           :record-hook-run! (fn [run-map] (h/record-hook-run! hd run-map))
                           :run-command h/run-command
+                          :resolve resolve-predicate
                           :turn-id turn-id
                           :task-id task-id}
                    model? (assoc :model-agent (model-agent-deps!))))
+        ;; the finalization gates read live taskboard state; inject the counts
+        ;; re-read each step so todo/open-issues see the backlog as the agent
+        ;; works it down (not a stale snapshot).
+        step-fn (fn [ctx]
+                  (let [tasks (h/task-list hd (:project started))]
+                    (step-fn (merge ctx {:unfinished-count (gates/unfinished-count tasks task-id)
+                                         :blocked-count (gates/blocked-count tasks)}))))
         run! (case (or exec "shell")
                "shell" host-scheduler-run!
                "sandbox" sandbox-scheduler-run!
@@ -185,7 +204,8 @@
         rt (fanout/new-runtime {:ledger l :memo m})
         goal-fn (when-let [g (:goal manifest)] (loop/goal-fn g))
         model? (= "model" (some-> manifest :agent :kind name))
-        deps (cond-> {:memory memy :goal-fn goal-fn :hooks nil :run-command h/run-command}
+        deps (cond-> {:memory memy :goal-fn goal-fn :hooks nil :run-command h/run-command
+                      :resolve resolve-predicate}
                model? (assoc :model-agent (model-agent-deps!)))
         step-fns (mapv (fn [_] (mw/compile-step-fn manifest deps)) (range n))
         goal-fns (vec (repeat n goal-fn))

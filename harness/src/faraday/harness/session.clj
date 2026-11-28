@@ -55,9 +55,10 @@
                                 {:faraday.session/ambiguous-id true
                                  :matches (vec (sort matches))})))))))
 
-(defn- entry->msg [thread-id idx e]
+(defn- entry->msg [thread-id parent-id idx e]
   {:v 1
    :thread-id thread-id
+   :parent-id parent-id
    :msg-id (str thread-id "-" idx)
    :kind (case (:role e)
            :user "user-input"
@@ -67,15 +68,59 @@
            "system")
    :payload e})
 
-(defn persist!
-  "Append each transcript entry to the ledger (idempotent by msg-id) and
-  checkpoint the full transcript under thread-id. Returns the transcript."
+(defn checkpoint!
+  "Durably checkpoint the full transcript under thread-id (the identity key for
+  resume) without appending to the ledger. Used at rotation: the new thread
+  resumes from the full transcript while its ledger records only the compacted
+  marker plus the entries that follow."
   [stores thread-id messages]
-  (doseq [[idx e] (map-indexed vector messages)]
-    (try (ledger/append! (:ledger stores) (entry->msg thread-id idx e))
-         (catch Exception _ nil)))
   (memory/checkpoint! (:memory stores) thread-id messages)
   messages)
+
+(defn persist!
+  "Append transcript entries [from ..) to the ledger (idempotent by msg-id) and
+  checkpoint the full transcript under thread-id. :parent-id (nil at the root)
+  is stamped on every appended message, so a rotated thread's entries carry the
+  parent chain. Returns the transcript."
+  ([stores thread-id messages]
+   (persist! stores thread-id messages :from 0 :parent-id nil))
+  ([stores thread-id messages & {:keys [from parent-id]}]
+   (let [from (or from 0)]
+     (doseq [[i e] (map-indexed vector (drop from messages))]
+       (let [idx (+ from i)]
+         (try (ledger/append! (:ledger stores)
+                              (entry->msg thread-id parent-id idx e))
+              (catch Exception _ nil)))))
+   (memory/checkpoint! (:memory stores) thread-id messages)
+   messages))
+
+(defn rotate!
+  "Mint a new thread continuing old-thread-id: append a 'compacted' system
+  Thread Message (parent-id = old-thread-id) to the ledger and remember the
+  old->new link in a durable pointer. The ledger is authoritative: 'context got
+  compacted' is an append, not a silent mutation. Returns the new thread id;
+  the caller then checkpoints the full transcript under it."
+  [stores old-thread-id]
+  (let [ledger' (:ledger stores)
+        new-id (default-thread-id)
+        msg {:v 1
+             :thread-id new-id
+             :parent-id old-thread-id
+             :msg-id (str new-id "-compacted")
+             :kind "system"
+             :ts (str (java.time.Instant/now))
+             :payload {:event "compacted"
+                       :data {:from-thread-id old-thread-id
+                              :new-thread-id new-id}}}]
+    (ledger/append! ledger' msg)
+    (ledger/put-pointer! ledger' (str "parent:" new-id) old-thread-id)
+    new-id))
+
+(defn parent-of
+  "The thread thread-id continues from (its rotation parent), or nil at the
+  root."
+  [stores thread-id]
+  (ledger/pointer (:ledger stores) (str "parent:" thread-id)))
 
 (defn resume
   "The checkpointed transcript for thread-id, or nil."

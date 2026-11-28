@@ -8,7 +8,7 @@
             [clojure.edn :as edn]
             [clojure.string :as str]
             [faraday.harness :as h]
-            [faraday.harness.context :as ctx]))
+            [faraday.calculus.budget :as ctx]))
 
 (def default-system
   "You are faraday's agent loop. Decide the next action.")
@@ -108,7 +108,7 @@
   usage frame, calls (on-delta running-thinking-text) per delta, and returns the
   reassembled response map (the shape resp->result reads). A torn last frame is
   flushed at EOF."
-  [cfg messages on-delta]
+  [cfg messages on-delta & [interrupt]]
   (let [body (json/write-str (assoc (request-body cfg messages) :stream true))
         pb (doto (ProcessBuilder.
                   (java.util.ArrayList.
@@ -189,7 +189,24 @@
                  (catch Throwable _ (deliver result nil)))))]
       (.setDaemon t true)
       (.start t))
-    (let [exited? (.waitFor p 300 java.util.concurrent.TimeUnit/SECONDS)
+    (let [interrupt-fn (fn []
+                         (when (and interrupt @interrupt)
+                           (when-not @done? (.destroyForcibly p))))
+          exited? (if interrupt
+                    (loop [deadline (+ (System/currentTimeMillis) 300000)]
+                      (cond
+                        (and interrupt @interrupt)
+                        (do (interrupt-fn) false)
+
+                        (.waitFor p 100 java.util.concurrent.TimeUnit/MILLISECONDS)
+                        true
+
+                        (> (System/currentTimeMillis) deadline)
+                        (do (.destroyForcibly p) false)
+
+                        :else
+                        (recur deadline)))
+                    (.waitFor p 300 java.util.concurrent.TimeUnit/SECONDS))
           _ (when-not exited? (.destroyForcibly p))
           resp (deref result 10000 nil)
           exit (when exited? (.exitValue p))]
@@ -239,11 +256,16 @@
   stream-http and calls (on-delta running-thinking-text) per SSE delta;
   otherwise the plain curl transport. Either way the response runs through
   resp->result."
-  ([cfg messages] (completion->result cfg messages nil))
-  ([cfg messages on-delta]
+  ([cfg messages] (completion->result cfg messages nil nil))
+  ([cfg messages on-delta] (completion->result cfg messages on-delta nil))
+  ([cfg messages on-delta interrupt]
    (let [resp (if (and on-delta (:stream cfg))
-                (stream-http cfg messages on-delta)
-                (json/read-str (curl-http cfg messages) :key-fn keyword))]
+                (if interrupt
+                  (stream-http cfg messages on-delta interrupt)
+                  (stream-http cfg messages on-delta))
+                (if interrupt
+                  (json/read-str (curl-http cfg messages interrupt) :key-fn keyword)
+                  (json/read-str (curl-http cfg messages) :key-fn keyword)))]
      (resp->result cfg messages resp))))
 
 (defn completion->action
@@ -266,14 +288,16 @@
   :api-key :model :temperature :reasoning}. Returns the raw response body
   string; throws on a non-zero curl exit or timeout. The Authorization header
   never appears in the error."
-  [cfg messages]
+  [cfg messages & [interrupt]]
   (let [body (json/write-str (request-body cfg messages))
         argv ["curl" "-fsS" "-m" "120"
               (str (:base-url cfg) "/chat/completions")
               "-H" "Content-Type: application/json"
               "-H" (str "Authorization: Bearer " (:api-key cfg))
               "--data-binary" body]
-        r (h/run-command argv 120000)]
+        r (if interrupt
+            (h/run-command-interruptible argv 120000 interrupt)
+            (h/run-command argv 120000))]
     (when (or (:timeout? r) (not= 0 (:exit r)))
       (throw (ex-info "llm chat/completions failed"
                       {:exit (:exit r)
@@ -327,11 +351,15 @@
     {:name (tool-name x) :args {}}
 
     (map? x)
-    (let [name (tool-name (or (:name x)
+    (let [bare (when (= 1 (count x)) (first x))
+          name (tool-name (or (:name x)
                               (:tool x)
                               (when (or (string? (:tool-call x)) (keyword? (:tool-call x)))
-                                (:tool-call x))))
-          args (or (:args x) (:arguments x) {})]
+                                (:tool-call x))
+                              (when (and bare (map? (val bare))) (key bare))))
+          args (or (:args x) (:arguments x)
+                   (when (and bare (map? (val bare))) (val bare))
+                   {})]
       (if (and (#{"tool_call" "tool-call"} (str name))
                (map? args)
                (or (:name args) (:tool args)))
@@ -347,8 +375,12 @@
   (when (map? a)
     (cond
       (:done a) {:done (:done a)}
-      (:tool-calls a) {:tool-calls (vec (keep normalize-tool-call (:tool-calls a)))}
-      (:tool-call a) (when-let [tc (normalize-tool-call (:tool-call a))] {:tool-call tc})
+      (or (:tool-calls a) (:tool_calls a))
+      (let [tcs (or (:tool-calls a) (:tool_calls a))
+            tcs (if (map? tcs) [tcs] tcs)]
+        {:tool-calls (vec (keep normalize-tool-call tcs))})
+      (or (:tool-call a) (:tool_call a))
+      (when-let [tc (normalize-tool-call (or (:tool-call a) (:tool_call a)))] {:tool-call tc})
       (:tool a) (when-let [tc (normalize-tool-call {:name (:tool a) :args (:args a)})] {:tool-call tc})
       :else
       (when (= 1 (count a))
@@ -377,17 +409,14 @@
   (let [content (strip-fences content)]
     (when (str/blank? content)
       (throw (ex-info "llm returned empty content" {})))
-    (cond
-      (or (str/includes? content "｜DSML｜")
-          (re-find #"<\s*invoke\b|<\s*parameter\b" content))
-      (let [calls (markup-tool-calls content)]
-        (when (seq calls)
-          (if (= 1 (count calls))
-            {:tool-call (first calls)}
-            {:tool-calls calls})))
-
-      :else
-      (normalize-action (edn/read-string (extract-edn content))))))
+    (or (when (or (str/includes? content "｜DSML｜")
+                  (re-find #"<\s*invoke\b|<\s*parameter\b" content))
+          (let [calls (markup-tool-calls content)]
+            (when (seq calls)
+              (if (= 1 (count calls))
+                {:tool-call (first calls)}
+                {:tool-calls calls}))))
+        (normalize-action (edn/read-string (extract-edn content))))))
 
 (defn request->messages
   "Turn a model-agent provider request {:role :context :guidance :system} into

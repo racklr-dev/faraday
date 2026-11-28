@@ -12,6 +12,8 @@
             [jolt.microvm :as microvm]
             [faraday.rap :as rap]))
 
+(jolt.host/agent-threads-daemon!)
+
 (def failures (atom 0))
 (defn check [label expected got]
   (if (= expected got)

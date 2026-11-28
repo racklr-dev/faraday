@@ -137,7 +137,7 @@
 
 (defn- word-wrap
   "Wrap `s` into lines no wider than `width` chars, preserving newlines and
-  hard-breaking words longer than `width`. Mirrors chat/word-wrap."
+  hard-breaking words longer than `width`. Mirrors render/word-wrap."
   [s width]
   (let [w (max 1 (long width))]
     (vec

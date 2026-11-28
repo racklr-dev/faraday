@@ -10,7 +10,7 @@
             [faraday.console.board :as board]
             [faraday.console.handler :as handler]
             [faraday.console.runtime :as crt]
-            [faraday.harness.chat :as chat]
+            [faraday.harness.app :as app]
             [ring-chez.adapter :as adapter]
             [clojure.string :as str]))
 
@@ -18,7 +18,7 @@
   "The terminal surface: the chat component. The dashboard is served by the web
   gateway started in run!."
   [chat-opts]
-  (chat/chat-app chat-opts))
+  (app/chat-app chat-opts))
 
 (defn- start-gateway!
   "Start the web gateway on `port` if nothing is listening there; return true if
@@ -51,6 +51,6 @@
     ;; restored as it was instead of leaving the transcript on screen.
     (print "\u001b[?1049h") (flush)
     (try
-      (ui/run (chat/chat-app chat-opts) :title "faraday" :mouse? false)
+      (ui/run (app/chat-app chat-opts) :title "faraday" :mouse? false)
       (finally
         (print "\u001b[?1049l") (flush)))))

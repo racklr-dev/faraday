@@ -15,3 +15,4 @@ result-*
 
 # clj-kondo lint cache
 .clj-kondo/.cache/
+PLAN.md

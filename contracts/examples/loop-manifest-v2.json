@@ -1,0 +1,16 @@
+{
+  "v": 2,
+  "loop-id": "loop_demo",
+  "name": "echo loop v2",
+  "agent": { "kind": "script", "script": [ { "done": "ok" } ] },
+  "max-turns": 8,
+  "timeout-ms": 120000,
+  "cells": { "orient": {}, "step": {}, "invoke": {}, "compress": {}, "judge": {}, "finalize": {} },
+  "budget": { "window": "learned", "trigger": 0.75, "prune-bytes": 500, "summary-budget": "(clamp (* 0.3 tokens) 200 2000)" },
+  "gates": {
+    "critic": { "cell": "finalize", "position": "pre", "verdict": ["pass", "fail", "nudge"], "gate": "advisory" },
+    "todo": { "cell": "finalize", "position": "pre", "verdict": ["pass", "nudge"], "gate": "blocking" },
+    "open-issues": { "cell": "finalize", "position": "pre", "verdict": ["pass", "nudge", "block"], "gate": "blocking" }
+  },
+  "hooks": {}
+}

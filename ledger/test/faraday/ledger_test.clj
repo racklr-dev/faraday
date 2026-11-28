@@ -4,6 +4,8 @@
 (ns jolt.test.ledger
   (:require [faraday.ledger :as ledger]))
 
+(jolt.host/agent-threads-daemon!)
+
 (def failures (atom 0))
 
 (defn check [label expected got]

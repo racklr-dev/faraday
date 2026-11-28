@@ -25,7 +25,7 @@
 (defn call [name & [args]] (tools/dispatch hd root nil name (or args {})))
 
 (check "board starts empty"
-       "open (0)\nin_progress (0)\nblocked (0)\ndone (0)\ncancelled (0)"
+       "stale = open/in_progress idle >= 14d (move them to done/cancelled)\nopen (0)\nin_progress (0)\nblocked (0)\ndone (0)\ncancelled (0)"
        (:stdout (call "board")))
 
 (def added (call "task_add" {:title "wire tools into chat" :priority "high" :scope "src"}))

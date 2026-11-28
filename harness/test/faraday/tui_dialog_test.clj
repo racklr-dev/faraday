@@ -4,7 +4,7 @@
 ;; closes it — the nodecode-style sheet over the composer.
 ;; Run: cd harness && jolt run test/faraday/tui_dialog_test.clj
 (ns jolt.test.tui-dialog
-  (:require [faraday.harness.chat :as chat]
+  (:require [faraday.harness.app :as app]
             [clojure.string :as str]
             [glimmer.core :as ui]
             [glimmer-tui.core :as tui]
@@ -28,7 +28,7 @@
       (some #(find-widget tag %) (:children @w)))))
 
 (defn- mount! [screen]
-  (let [app (chat/chat-app {:call (fn [_] "{:done \"ok\"}")
+  (let [app (app/chat-app {:call (fn [_] "{:done \"ok\"}")
                             :exec (fn [_ _] {:status :ok :exit 0 :stdout ""})
                             :wrap 40})
         root (w/node :window {})]

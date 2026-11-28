@@ -13,6 +13,8 @@
             [faraday.memo :as memo]
             [jolt.microvm :as microvm]))
 
+(jolt.host/agent-threads-daemon!)
+
 (defn check [label expected got]
   (if (= expected got)
     (println (str "PASS " label))

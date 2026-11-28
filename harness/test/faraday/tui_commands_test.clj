@@ -6,7 +6,7 @@
 ;; Run: cd harness && jolt run test/faraday/tui_commands_test.clj
 (ns jolt.test.tui-commands
   (:require [faraday.harness :as h]
-            [faraday.harness.chat :as chat]
+            [faraday.harness.app :as app]
             [clojure.string :as str]
             [glimmer.core :as ui]
             [glimmer-tui.core :as tui]
@@ -30,7 +30,7 @@
 (defn- screen-text [screen] (apply str (scr/lines screen)))
 
 (defn- mount! [screen & [extra]]
-  (let [app (chat/chat-app (merge {:call (fn [_] "{:done \"ok\"}")
+  (let [app (app/chat-app (merge {:call (fn [_] "{:done \"ok\"}")
                                   :exec (fn [_ _] {:status :ok :exit 0 :stdout ""})
                                   :wrap 40}
                                  extra))

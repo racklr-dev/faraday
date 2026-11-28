@@ -50,9 +50,13 @@
 
 (defn register!
   "Put a contract declaration on the registry under cname, replacing a
-  declaration of the same name in place."
-  [cname fields]
-  (let [c {:name cname :fields (vec fields)}]
+  declaration of the same name in place. opts: :version (the envelope v this
+  contract pins; decode/encode reject any other) and :check (a predicate over
+  the whole decoded record, for cross-field invariants)."
+  [cname fields & {:keys [version check]}]
+  (let [c (cond-> {:name cname :fields (vec fields)}
+            version (assoc :version version)
+            check (assoc :check check))]
     (swap! registry assoc cname c)
     c))
 
@@ -154,26 +158,36 @@
    (let [c (contract contract-name)]
      (if-not (map? obj)
        (refusal c path "an object" obj)
-       (loop [fields (:fields c) acc {}]
-         (if-let [f (first fields)]
-           (let [[presence v] (read-field obj f)]
-             (if (= presence :present)
-               (if (nil? v)
-                 (if (:nullable f)
-                   (recur (rest fields) (assoc acc (:key f) nil))
-                   (refusal c (conj path (:wire f)) (str "a " (name (:type f)) ", not null") v))
-                 (let [r (decode-value c f v path)]
-                   (if (= :refusal (first r))
-                     (second r)
-                     (recur (rest fields) (assoc acc (:key f) (second r))))))
-               (if (:required f)
-                 (if (contains? f :default)
-                   (recur (rest fields) (assoc acc (:key f) (:default f)))
-                   (refusal c (conj path (:wire f)) "present (required)" ::missing))
-                 (if (contains? f :default)
-                   (recur (rest fields) (assoc acc (:key f) (:default f)))
-                   (recur (rest fields) acc)))))
-           acc))))))
+       (let [r (loop [fields (:fields c) acc {}]
+                 (if-let [f (first fields)]
+                   (let [[presence v] (read-field obj f)]
+                     (if (= presence :present)
+                       (if (nil? v)
+                         (if (:nullable f)
+                           (recur (rest fields) (assoc acc (:key f) nil))
+                           (refusal c (conj path (:wire f)) (str "a " (name (:type f)) ", not null") v))
+                         (let [r (decode-value c f v path)]
+                           (if (= :refusal (first r))
+                             (second r)
+                             (recur (rest fields) (assoc acc (:key f) (second r))))))
+                       (if (:required f)
+                         (if (contains? f :default)
+                           (recur (rest fields) (assoc acc (:key f) (:default f)))
+                           (refusal c (conj path (:wire f)) "present (required)" ::missing))
+                         (if (contains? f :default)
+                           (recur (rest fields) (assoc acc (:key f) (:default f)))
+                           (recur (rest fields) acc)))))
+                   acc))]
+         (if (refusal? r)
+           r
+           (cond
+             (and (:version c) (contains? r :v) (not= (:version c) (:v r)))
+             (refusal c ["v"] (str "version " (:version c)) (:v r))
+
+             (and (:check c) (not ((:check c) r)))
+             (refusal c path "contract invariant" r)
+
+             :else r)))))))
 
 (defn- encode-element [c of v path]
   (if (contains? type-table of)
@@ -214,8 +228,17 @@
   ([contract-name record] (encode contract-name record []))
   ([contract-name record path]
    (let [c (contract contract-name)]
-     (if-not (map? record)
+     (cond
+       (not (map? record))
        (refusal c path "a record (map)" record)
+
+       (and (:version c) (contains? record :v) (not= (:version c) (:v record)))
+       (refusal c ["v"] (str "version " (:version c)) (:v record))
+
+       (and (:check c) (not ((:check c) record)))
+       (refusal c path "contract invariant" record)
+
+       :else
        (loop [fields (:fields c) acc {}]
          (if-let [f (first fields)]
            (if (contains? record (:key f))
@@ -284,11 +307,24 @@
   "Declare the boundary payload cname-sym: its members with their literal wire
   keys and their types, and -- derived from that, never restated -- the record
   it materializes as, the decoder that materializes it, the encoder that is the
-  decoder inverse, and the JSON-Schema projection a catalog advertises."
+  decoder inverse, and the JSON-Schema projection a catalog advertises.
+
+  Leading clauses may pin contract-level options before the first member:
+  :version N (the envelope v this contract emits; decode/encode reject any
+  other) and :check pred (a predicate over the whole decoded record, for
+  cross-field invariants)."
   [cname-sym & clauses]
   (let [cname (keyword (clojure.core/name cname-sym))
-        fields (map (fn [[k t & kvs]] `(field ~k ~t (hash-map ~@kvs))) clauses)]
-    `(do (def ~cname-sym (register! ~cname [~@fields])) ~cname)))
+        [opts field-clauses]
+        (loop [cs clauses opts []]
+          (cond
+            (empty? cs) [opts nil]
+            (= :version (first cs)) (recur (drop 2 cs) (conj opts [:version (second cs)]))
+            (= :check (first cs)) (recur (drop 2 cs) (conj opts [:check (second cs)]))
+            :else [opts cs]))
+        fields (map (fn [[k t & kvs]] `(field ~k ~t (hash-map ~@kvs))) field-clauses)
+        opt-args (mapcat identity opts)]
+    `(do (def ~cname-sym (register! ~cname [~@fields] ~@opt-args)) ~cname)))
 
 ;; -- shared nested shapes ----------------------------------------------------
 
@@ -317,6 +353,8 @@
 ;; -- the six SPEC.md shapes --------------------------------------------------
 
 (define-contract thread-message
+  :version 1
+  :check (fn [r] (not= (:thread-id r) (:parent-id r)))
   (:v :integer :required true :doc "always 1")
   (:thread-id :string :required true :doc "root thread this message belongs to")
   (:parent-id :string :required true :nullable true
@@ -338,6 +376,9 @@
   (:host-path :string :required false :doc "existing host worktree for :direct"))
 
 (define-contract sandbox-request
+  :version 1
+  :check (fn [r] (let [tags (map :tag (:mounts r))]
+                 (= (count tags) (count (set tags)))))
   (:v :integer :required true :doc "always 1")
   (:request-id :string :required true :doc "idempotency key for this boot")
   (:image :string :required true :doc "OCI ref or local path")
@@ -359,6 +400,7 @@
    :doc "full stdin; null or absent means closed"))
 
 (define-contract egress-contract
+  :version 1
   (:v :integer :required true :doc "always 1")
   (:egress-id :string :required true :doc "identity of this policy")
   (:dns :array :required true :of :string :doc "upstream DNS servers the guest may query")
@@ -369,6 +411,7 @@
    :doc "deny (only deny in v1)"))
 
 (define-contract tool-invocation
+  :version 1
   (:v :integer :required true :doc "always 1")
   (:call-id :string :required true :doc "idempotency key for this invocation")
   (:thread-id :string :required true :doc "owning thread")
@@ -379,6 +422,7 @@
   (:display-as :string :required false :doc "human summary shown by UIs"))
 
 (define-contract tool-result
+  :version 1
   (:v :integer :required true :doc "always 1")
   (:call-id :string :required true :doc "idempotency key for this invocation")
   (:status :string :required true :enum #{"ok" "error" "cancelled"}
@@ -391,6 +435,7 @@
    :doc "present on error"))
 
 (define-contract budget-permit
+  :version 1
   (:v :integer :required true :doc "always 1")
   (:permit-id :string :required true :doc "idempotency key")
   (:owner :string :required true :doc "thread holding the permit")
@@ -401,8 +446,78 @@
    :doc "permit status"))
 
 (define-contract policy-set
+  :version 1
   (:v :integer :required true :doc "always 1")
   (:policies :array :required true :of :string :doc "Cedar policy source texts")
   (:schema :string :required false :doc "Cedar schema JSON")
   (:entities :array :required false :of :object :doc "Cedar entity JSON array")
   (:context :object :required false :doc "Cedar request context"))
+
+;; -- agent-loop v2 shapes (Edit 0: the narrow waist) -------------------------
+
+(define-contract stream-event
+  :version 1
+  :check (fn [{:keys [kind text tool-call error]}]
+           (case kind
+             "tool-call" (and (some? tool-call) (nil? text) (nil? error))
+             "error" (and (some? error) (nil? text) (nil? tool-call))
+             (and (some? text) (nil? tool-call) (nil? error))))
+  (:v :integer :required true :doc "always 1")
+  (:kind :string :required true
+   :enum #{"text-chunk" "thinking-chunk" "completion" "tool-call" "error"}
+   :doc "event variant")
+  (:text :string :required false
+   :doc "text for text-chunk/thinking-chunk/completion")
+  (:tool-call :object :required false :nullable true
+   :doc "tool call for kind tool-call; call-id/thread-id assigned at dispatch")
+  (:error :object :required false :nullable true :of :tool-error
+   :doc "error for kind error"))
+
+(define-contract transcript-entry
+  (:role :string :required true
+   :enum #{"user" "assistant" "tool-call" "tool-result" "subagent-results"}
+   :doc "entry role")
+  (:content :string :required false :doc "prose for user/assistant")
+  (:name :string :required false :doc "tool name for tool-call/tool-result")
+  (:args :object :required false :doc "tool args for tool-call")
+  (:status :string :required false :enum #{"ok" "error" "cancelled"}
+   :doc "tool-result terminal status")
+  (:text :string :required false :doc "tool-result output text")
+  (:error :object :required false :nullable true :of :tool-error
+   :doc "tool-result error")
+  (:exit :integer :required false :nullable true :doc "tool-result exit code")
+  (:fatal? :boolean :required false :doc "tool-result fatal flag")
+  (:interrupted? :boolean :required false :doc "tool-result interrupted flag")
+  (:children :array :required false :of :object
+   :doc "subagent-results child outcomes"))
+
+(define-contract budget-calc
+  (:window :string :required true :enum #{"learned" "fixed"}
+   :doc "window source: learned belief or fixed prior")
+  (:trigger :number :required false :default 0.75
+   :doc "compress trigger as a share of the window")
+  (:prune-bytes :integer :required false :default 500
+   :doc "tool-result prune floor in chars")
+  (:summary-budget :string :required false
+   :doc "summary budget formula as EDN, e.g. (clamp (* 0.3 tokens) 200 2000)"))
+
+(define-contract loop-manifest-v2
+  :version 2
+  (:v :integer :required true :doc "always 2")
+  (:loop-id :string :required true :doc "stable loop identity")
+  (:name :string :required true :doc "human-readable loop name")
+  (:agent :object :required true :doc "agent spec (script|model)")
+  (:task :string :required false :doc "initial user task")
+  (:thread-id :string :required false :doc "owning thread id")
+  (:max-turns :integer :required false :default 32
+   :doc "cap on tool-calls per run")
+  (:timeout-ms :integer :required false :default 120000
+   :doc "per-invocation terminal wait")
+  (:cells :object :required false :doc "cell lattice: cell -> spec")
+  (:budget :object :required false :of :budget-calc
+   :doc "context budget calculus")
+  (:gates :object :required false :doc "finalization gates: name -> gate spec")
+  (:hooks :object :required false
+   :doc "per-cell hook lattice: cell -> position -> hooks")
+  (:goal :object :required false :doc "stop condition as data (predicate spec)")
+  (:soak :object :required false :doc "soak gate: {:n runs}"))

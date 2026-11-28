@@ -15,8 +15,8 @@
   again. On a terminal state the thread's now-idle sandbox is hibernated to a
   snapshot and a yield Thread Message records the rest state (state-hash +
   snapshot-ref), so the thread can be resumed later with no live VM."
-  (:require [faraday.agent :as agent]
-            [faraday.agent.loop :as loop]
+  (:require [faraday.agent.loop :as loop]
+            [faraday.agent.turn :as turn]
             [faraday.rap :as rap]
             [faraday.thread :as thread]
             [faraday.fanout :as fanout]
@@ -39,7 +39,8 @@
   manifest and its derived fns, which the scheduler re-attaches on resume."
   [l]
   (select-keys l [:thread-id :task :turns :transcript :pending-call-id
-                  :pending-name :snapshot-ref :max-turns :timeout-ms :children]))
+                  :pending-name :snapshot-ref :max-turns :max-nudges :nudges
+                  :timeout-ms :children]))
 
 (defn checkpoint!
   "Durably checkpoint the loop's resumable state under its thread-id (the
@@ -89,6 +90,8 @@
        :turns 0
        :transcript (if task [{:role :user :content task}] [])
        :max-turns (or (:max-turns opts) (:max-turns m) 32)
+       :max-nudges (or (:max-nudges opts) 8)
+       :nudges 0
        :timeout-ms (or (:timeout-ms opts) (:timeout-ms m) 120000)
        :status :launched
        :pending-call-id nil
@@ -100,83 +103,76 @@
   "Advance loop by one action over deps {:srv :store :rt :mem}. When the agent
   wants a tool-call, invoke it async, checkpoint, and park (returns loop with
   :status :yielded). Otherwise return loop with a terminal :status. On a
-  terminal the idle sandbox is hibernated."
+  terminal the idle sandbox is hibernated. The action interpretation is the
+  shared faraday.agent.turn/interpret; this strategy realizes it as a parked
+  loop."
   [deps l]
-  (let [srv (:srv deps) mem (:mem deps)]
-    (if (and (:goal-fn l) ((:goal-fn l) l))
-      (-> (assoc l :status :done
-                   :outcome {:status :done :stop-reason :goal :result {:goal-met true}
-                             :met true :transcript (:transcript l) :turns (:turns l)})
-          (hibernate-sandbox! deps))
-      (let [action (try ((:step-fn l) l) (catch Exception e {:step-error e}))]
-        (cond
-          (contains? action :done)
-          (let [entry {:role :assistant :content (:done action)}
-                transcript (conj (:transcript l) entry)]
-            (-> (assoc l :transcript transcript :status :done
-                         :outcome {:status :done :stop-reason :agent :result (:done action)
-                                   :transcript transcript :turns (:turns l)})
-                (hibernate-sandbox! deps)))
+  (let [srv (:srv deps) mem (:mem deps)
+        terminal! (fn [l2 status outcome]
+                    (-> (assoc l2 :status status :outcome outcome)
+                        (hibernate-sandbox! deps)))]
+    (if (turn/goal-met? l)
+      (terminal! l :done {:status :done :stop-reason :goal :result {:goal-met true}
+                          :met true :transcript (:transcript l) :turns (:turns l)})
+      (let [action (turn/step (:step-fn l) l)
+            t (turn/interpret l action)]
+        (case (:t t)
+          :nudge
+          (step! deps (-> l (update :transcript conj (:entry t)) (assoc :nudges (:nudges t))))
 
-          (contains? action :tool-call)
-          (if (>= (:turns l) (:max-turns l))
-            (-> (assoc l :status :max-turns
-                         :outcome {:status :max-turns :transcript (:transcript l)
+          :nudge-limit
+          (let [l2 (-> l (update :transcript conj (:entry t)) (assoc :nudges (:nudges t)))]
+            (terminal! l2 :max-turns {:status :max-turns :stop-reason :nudge-limit
+                                      :transcript (:transcript l2) :turns (:turns l2)}))
+
+          :done
+          (let [transcript (conj (:transcript l) (:entry t))
+                l2 (assoc l :transcript transcript)]
+            (terminal! l2 :done {:status :done :stop-reason :agent :result (:done t)
+                                 :transcript transcript :turns (:turns l)}))
+
+          :tool-call
+          (let [call (:call t)
+                cid (rap/invoke srv (assoc call :thread-id (:thread-id l)))
+                l2 (assoc l :transcript (conj (:transcript l) (:entry t))
+                            :turns (inc (:turns l))
+                            :pending-call-id cid
+                            :pending-name (:name call)
+                            :status :yielded)]
+            (checkpoint! mem l2)
+            l2)
+
+          :spawn
+          (let [spawn-fn (:spawn! deps)]
+            (if-not (ifn? spawn-fn)
+              (terminal! l :error {:status :error
+                                   :error ":spawn action requires deps :spawn! (the scheduler seam)"
+                                   :transcript (:transcript l) :turns (:turns l)})
+              (let [entry {:role :spawn :children (mapv #(select-keys % [:task]) (:children t))}
+                    child-tids (spawn-fn l (:children t))
+                    l2 (assoc l :transcript (conj (:transcript l) entry)
+                                :turns (inc (:turns l))
+                                :children (vec child-tids)
+                                :status :awaiting-children)]
+                (checkpoint! mem l2)
+                l2)))
+
+          :spawn-invalid
+          (terminal! l :error {:status :error
+                               :error ":spawn requires a non-empty :children vector of {:task ..} maps"
+                               :transcript (:transcript l) :turns (:turns l)})
+
+          :max-turns
+          (terminal! l :max-turns {:status :max-turns :transcript (:transcript l)
                                    :turns (:turns l)})
-                (hibernate-sandbox! deps))
-            (let [call (:tool-call action)
-                  call-entry {:role :tool-call :name (:name call) :args (:args call)
-                              :display-as (:display-as call)}
-                  cid (rap/invoke srv (assoc call :thread-id (:thread-id l)))
-                  l2 (assoc l :transcript (conj (:transcript l) call-entry)
-                              :turns (inc (:turns l))
-                              :pending-call-id cid
-                              :pending-name (:name call)
-                              :status :yielded)]
-              (checkpoint! mem l2)
-              l2))
 
-          (contains? action :spawn)
-          (let [children (:children (:spawn action))]
-            (if (and (vector? children) (seq children)
-                     (every? #(and (map? %) (string? (:task %)) (seq (:task %))) children))
-              (if (>= (:turns l) (:max-turns l))
-                (-> (assoc l :status :max-turns
-                             :outcome {:status :max-turns :transcript (:transcript l)
-                                       :turns (:turns l)})
-                    (hibernate-sandbox! deps))
-                (let [spawn-fn (:spawn! deps)]
-                  (if-not (ifn? spawn-fn)
-                    (-> (assoc l :status :error
-                                 :outcome {:status :error
-                                           :error ":spawn action requires deps :spawn! (the scheduler seam)"
-                                           :transcript (:transcript l) :turns (:turns l)})
-                        (hibernate-sandbox! deps))
-                    (let [entry {:role :spawn :children (mapv #(select-keys % [:task]) children)}
-                          child-tids (spawn-fn l children)
-                          l2 (assoc l :transcript (conj (:transcript l) entry)
-                                      :turns (inc (:turns l))
-                                      :children (vec child-tids)
-                                      :status :awaiting-children)]
-                      (checkpoint! mem l2)
-                      l2))))
-              (-> (assoc l :status :error
-                           :outcome {:status :error :error ":spawn requires a non-empty :children vector of {:task ..} maps"
-                                     :transcript (:transcript l) :turns (:turns l)})
-                  (hibernate-sandbox! deps))))
+          :step-error
+          (terminal! l :error {:status :error :error (:error t)
+                               :transcript (:transcript l) :turns (:turns l)})
 
-          (contains? action :step-error)
-          (-> (assoc l :status :error
-                       :outcome {:status :error
-                                 :error (or (ex-message (:step-error action)) "step failed")
-                                 :transcript (:transcript l) :turns (:turns l)})
-              (hibernate-sandbox! deps))
-
-          :else
-          (-> (assoc l :status :error
-                       :outcome {:status :error :error (str "invalid action: " (pr-str action))
-                                 :transcript (:transcript l) :turns (:turns l)})
-              (hibernate-sandbox! deps)))))))
+          :invalid
+          (terminal! l :error {:status :error :error (str "invalid action: " (pr-str (:raw t)))
+                               :transcript (:transcript l) :turns (:turns l)}))))))
 
 (defn resume!
   "Resume loop after its pending tool result frame arrived. Appends the result

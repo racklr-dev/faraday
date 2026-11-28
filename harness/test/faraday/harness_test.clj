@@ -18,6 +18,13 @@
 
 (defn check-true [label got] (check label true got))
 
+;; a predicate hook target: nudges once, then passes (M6 todo gate)
+(def todo-gate-calls (atom 0))
+(defn todo-clear-pred [_ctx]
+  (if (= 1 (swap! todo-gate-calls inc))
+    {:verdict :nudge :reason "3 TODOs left"}
+    true))
+
 (defn tmp-root []
   (str (System/getProperty "java.io.tmpdir") "/faraday-harness-" (System/nanoTime)))
 
@@ -175,6 +182,21 @@
       out (main/run-task! root (:id task))]
   (check-true "advisory failure is still green" (:green? out))
   (check "verdict recorded as fail" ["fail"] (mapcat :verdict (:verdicts out))))
+
+;; -- end-to-end: a blocking predicate gate nudges, re-enters, then passes -----
+(let [{:keys [root hd project]} (setup!)
+      src (h/scope-add! hd {:project-id (:id project) :rel-path "src"})
+      _ (reset! todo-gate-calls 0)
+      _ (h/hook-add! hd {:project-id (:id project) :scope-id (:id src)
+                         :cell :finalize :position :pre :kind :gate
+                         :how {:predicate 'jolt.test.harness/todo-clear-pred}
+                         :why "todo gate" :gate :blocking})
+      task (h/task-add! hd {:project-id (:id project) :scope-id (:id src) :title "todo me"})
+      out (main/run-task! root (:id task))]
+  (check "todo nudge re-entered and finished" :done (:agent-status out))
+  (check-true "turn is green (nudge then pass)" (:green? out))
+  (check "two hook runs recorded (nudge + pass)" 2 (:hook-runs out))
+  (check "verdicts are nudge then pass" ["nudge" "pass"] (mapcat :verdict (:verdicts out))))
 
 ;; -- end-to-end: model manifest routes through the middleware spine ---------
 (let [{:keys [root hd project]} (setup!)

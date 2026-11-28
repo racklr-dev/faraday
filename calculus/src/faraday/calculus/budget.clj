@@ -1,13 +1,15 @@
-;; faraday.harness.context — context-window + cache-usage measurement, ported
-;; from nodecode's context engine (src/engine/context.lisp + provider.lisp).
-;; Estimates are JSON chars/4; each round's measured prompt over its estimate
-;; calibrates the (provider, model) ratio so the next estimate converges to
-;; what the server actually counted. The window budget is a learned belief:
-;; successful rounds prove a floor, hard context rejections bound a ceiling.
-;; Pressure is :unknown/:ok/:pressure against that budget at the 0.85 trigger.
-;; Pure functions plus two in-image atoms (calibration, window observations);
-;; every fn takes an optional state atom first so tests stay hermetic.
-(ns faraday.harness.context
+;; faraday.calculus.budget — context-window + cache-usage measurement,
+;; moved from faraday.harness.context (the budget half of faraday.calculus).
+;; Ported from nodecode's context engine (src/engine/context.lisp +
+;; provider.lisp). Estimates are JSON chars/4; each round's measured prompt
+;; over its estimate calibrates the (provider, model) ratio so the next
+;; estimate converges to what the server actually counted. The window budget
+;; is a learned belief: successful rounds prove a floor, hard context
+;; rejections bound a ceiling. Pressure is :unknown/:ok/:pressure against that
+;; budget at the 0.85 trigger. Pure functions plus two in-image atoms
+;; (calibration, window observations); every fn takes an optional state atom
+;; first so tests stay hermetic.
+(ns faraday.calculus.budget
   (:require [clojure.data.json :as json]))
 
 (def trigger-ratio

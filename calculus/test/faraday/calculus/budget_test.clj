@@ -1,12 +1,12 @@
-;; faraday.harness.context test: context-window measurement, ported from
-;; nodecode's context engine. Estimate = chars/4 of JSON, calibrated per
+;; faraday.calculus.budget test: context-window measurement, moved from
+;; faraday.harness.context. Estimate = chars/4 of JSON, calibrated per
 ;; (provider, model) by each round's measured prompt over its estimate; the
 ;; window is a learned belief (floor from processed prompts, ceiling from
 ;; refusals); pressure is :unknown/:ok/:pressure at the 0.85 trigger.
 ;; Hermetic: every stateful fn takes an explicit atom, so no globals are read.
-;; Run: cd harness && jolt run test/faraday/context_test.clj
-(ns jolt.test.context
-  (:require [faraday.harness.context :as ctx]))
+;; Run: cd calculus && jolt run test/faraday/calculus/budget_test.clj
+(ns jolt.test.budget
+  (:require [faraday.calculus.budget :as ctx]))
 
 (defn check [label expected got]
   (if (= expected got)
@@ -124,4 +124,4 @@
            9000
            (:floor r))))
 
-(println "ALL CONTEXT TESTS PASSED")
+(println "ALL BUDGET TESTS PASSED")

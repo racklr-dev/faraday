@@ -36,8 +36,29 @@
 (defn- ok [s] {:status :ok :exit 0 :stdout (str s) :stderr ""})
 (defn- err [s] {:status :error :exit 1 :stdout "" :stderr (str s) :error (str s)})
 
+(def ^:const stale-idle-days
+  "An open/in_progress task idle at least this many days is flagged STALE in the
+  board, so the model can move it without probing every task first."
+  14)
+
+(defn idle-days
+  "Whole days since `instant-str` (an ISO-8601 Instant); nil when unparseable."
+  [instant-str]
+  (try
+    (let [then (java.time.Instant/parse (str instant-str))
+          now (java.time.Instant/now)]
+      (long (Math/floor (/ (double (- (.toEpochMilli now) (.toEpochMilli then)))
+                           86400000.0))))
+    (catch Exception _ nil)))
+
 (defn- task-line [t]
-  (str (:id t) "  [" (:priority t) "]  (" (:status t) ") " (:title t)))
+  (let [age (idle-days (:updated_at t))
+        stale? (and age
+                    (>= age stale-idle-days)
+                    (contains? #{"open" "in_progress"} (:status t)))]
+    (str (:id t) "  [" (:priority t) "]  (" (:status t) ") " (:title t)
+         (when age (str "  · idle " age "d"))
+         (when stale? "  [STALE]"))))
 
 (defn- hook-line [hk]
   (str (:id hk) "  [" (:cell hk) "/" (:position hk) "] " (:kind hk)
@@ -83,7 +104,8 @@
                        (cons (str status " (" (count ts) ")")
                              (map #(str "  " (task-line %)) ts))))
                    ["open" "in_progress" "blocked" "done" "cancelled"])]
-        (ok (if (empty? lines) "(board empty)" (str/join "\n" lines))))
+        (ok (str "stale = open/in_progress idle >= " stale-idle-days "d (move them to done/cancelled)\n"
+                 (if (empty? lines) "(board empty)" (str/join "\n" lines)))))
 
       "task_list"
       (let [p (current-project hd root)

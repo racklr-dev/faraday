@@ -147,4 +147,14 @@
        {:tool-call {:name "run_shell" :args {:argv ["ls"]}}}
        (llm/content->action (pr-str {:tool-call {:name "run_shell" :args {:argv ["ls"]}}})))
 
+(check "content->action reads a bare-key map under :tool-calls"
+       {:tool-calls [{:name "read_file" :args {:path "harness/src/faraday/harness/tools.clj" :start 260 :end 420}}]}
+       (llm/content->action
+        "{:tool_calls {:read_file {:path \"harness/src/faraday/harness/tools.clj\", :start 260, :end 420}}}"))
+
+(check "content->action falls through to EDN when DSML markers carry no <invoke>"
+       {:tool-calls [{:name "read_file" :args {:path "a.clj" :start 260 :end 420}}]}
+       (llm/content->action
+        "{:tool_calls {:read_file {:path \"a.clj\", :start 260, :end 420}}}</｜｜DSML｜｜parameter>\n</｜｜DSML｜｜invoke>\n</｜｜DSML｜｜tool_calls>"))
+
 (println "ALL LLM TESTS PASSED")

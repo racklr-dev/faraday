@@ -9,6 +9,8 @@
             [faraday.ledger :as ledger]
             [jolt.microvm :as microvm]))
 
+(jolt.host/agent-threads-daemon!)
+
 (def failures (atom 0))
 (defn check [label expected got]
   (if (= expected got)

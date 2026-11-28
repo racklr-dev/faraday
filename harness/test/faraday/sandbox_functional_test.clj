@@ -4,7 +4,9 @@
 ;; libkrun 2.0 artifacts are present, else it skips so CI stays green.
 ;; Run (real KVM): cd harness && sudo -u jm --preserve-env jolt run test/faraday/sandbox_functional_test.clj
 (ns jolt.test.sandbox-functional
-  (:require [faraday.harness.chat :as chat]
+  (:require [faraday.harness.app :as app]
+            [faraday.harness.exec :as exec]
+            [faraday.harness.turn :as turn]
             [clojure.string :as str]
             [glimmer.core :as ui]
             [glimmer.ratom :as r]
@@ -32,7 +34,7 @@
              (.exists (File. (str dir "/libkrun.so.2")))))))
 
 ;; -- host-exec (always runs, hermetic) ---------------------------------------
-(let [exec chat/host-exec]
+(let [exec exec/host-exec]
   (check "host-exec: echo ok"
          {:status :ok :exit 0 :stdout "host-ok\n"}
          (select-keys (exec "run_shell" {:argv ["echo" "host-ok"]}) [:status :exit :stdout]))
@@ -55,7 +57,7 @@
         _ (.mkdirs (File. cfg-dir))
         _ (spit (str cfg-dir "/settings.json") "{\"answer\": 42}\n")
         project-dir (or (System/getenv "FARADAY_HARNESS_DIR") (System/getProperty "user.dir"))
-        sb (chat/sandbox-exec-factory {:workspace ws :project-dir project-dir
+        sb (exec/sandbox-exec-factory {:workspace ws :project-dir project-dir
                                        :mounts [{:host cfg-dir :guest "/home/sandbox/.faraday" :readonly? true}]})
         exec (:exec sb)]
     (try
@@ -67,7 +69,7 @@
              (select-keys (exec "run_shell" {:argv ["pwd"]}) [:status :exit :stdout]))
       (check "sandbox: extra mount readable in-guest"
              {:status :ok :exit 0 :stdout "{\"answer\": 42}\n"}
-             (select-keys (exec "run_shell" {:argv ["cat" "/home/sandbox/.faraday/settings.json"]}) [:status :exit :stdout]))
+             (select-keys (exec "run_shell" {:argv ["head" "-n" "1" "/home/sandbox/.faraday/settings.json"]}) [:status :exit :stdout]))
       (check "sandbox: read-only mount rejects writes"
              :error
              (:status (exec "run_shell" {:argv ["touch" "/home/sandbox/.faraday/nope.txt"]})))
@@ -94,15 +96,15 @@
                           "{:tool-call {:name \"run_shell\" :args {:argv [\"echo\" \"sandbox-loop-ok\"]}}}"
                           "{:done \"loop answer\"}"))
             state (r/atom {:messages []})
-            entries [{:role :user :text "run it"}]]
-        (chat/run-turn! {:call fake-call :exec exec :system "S" :max-turns 8} state entries)
+            entries [{:role :user :content "run it"}]]
+        (turn/run-turn! {:call fake-call :exec exec :system "S" :max-turns 8} state entries)
         (let [msgs (:messages @state)
               tr (last (filter #(= :tool-result (:role %)) msgs))]
           (check "loop: two model calls" 2 (count @calls))
           (check "loop: tool ran in the real sandbox"
                  {:status :ok :exit 0 :text "sandbox-loop-ok\n"}
                  (select-keys tr [:status :exit :text]))
-          (check "loop: assistant answered" "loop answer" (-> msgs last :text))))
+          (check "loop: assistant answered" "loop answer" (-> msgs last :content))))
 
       ;; the chat component itself mounted headlessly, driven with the REAL
       ;; sandbox exec: type a message, press Enter, and the transcript must
@@ -113,7 +115,7 @@
                         (if (= 1 (count @calls))
                           "{:tool-call {:name \"run_shell\" :args {:argv [\"echo\" \"chat-app-sandbox-ok\"]}}}"
                           "{:done \"chat app answer\"}"))
-            app (chat/chat-app {:call fake-call :exec exec :wrap 40})
+            app (app/chat-app {:call fake-call :exec exec :wrap 40})
             root (w/node :window {})
             screen (scr/buffer-screen 60 20)]
         (tui/attach! root screen)
@@ -123,7 +125,9 @@
         (tui/press! 117) ; u
         (tui/press! 110) ; n
         (tui/press! 10)  ; Enter
-        (Thread/sleep 150)
+        ;; let the agentic future finish (incl. the real-VM exec + second
+        ;; model call), then apply its queued re-renders
+        (Thread/sleep 500)
         (tui/drain!)
         (tui/frame!)
         (let [text (apply str (scr/lines screen))]

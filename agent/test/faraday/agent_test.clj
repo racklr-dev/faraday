@@ -4,11 +4,14 @@
 ;; Run: cd agent && jolt run test/faraday/agent_test.clj
 (ns jolt.test.agent
   (:require [faraday.agent :as agent]
+            [faraday.agent.mw :as mw]
             [faraday.rap :as rap]
             [faraday.ledger :as ldg]
             [faraday.fanout :as fanout]
             [faraday.pool :as pool]
             [jolt.microvm :as microvm]))
+
+(jolt.host/agent-threads-daemon!)
 
 (defn check [label expected got]
   (if (= expected got)
@@ -206,5 +209,50 @@
         err (try (agent/run! {:rap srv :agent a :goal "not-a-fn"}) ::no-throw
                  (catch Exception e (ex-message e)))]
     (check "invalid goal throws" "run! :goal must be a predicate fn of ctx" err)))
+
+;; -- gate nudge re-enters the blocking loop ---------------------------------
+(with-fakes
+  (reset-fakes!)
+  (let [srv (new-srv)
+        a (agent/scripted-agent [{:nudge {:reason "keep going"}}
+                                 {:done "done after nudge"}])
+        out (agent/run! {:rap srv :agent a :thread-id "thr_nudge"})]
+    (check "nudge then done still finishes" :done (:status out))
+    (check "nudge entry landed in the transcript" "keep going"
+           (:content (first (:transcript out))))
+    (check "nudge entry role is user" :user (:role (first (:transcript out))))))
+
+;; -- a gate nudge that never passes is bounded ---------------------------------
+(with-fakes
+  (reset-fakes!)
+  (let [srv (new-srv)
+        a (fn [_] {:nudge {:reason "always more"}})
+        out (agent/run! {:rap srv :agent a :thread-id "thr_nudge_loop" :max-nudges 3})]
+    (check "unbounded nudge stops at the nudge limit" :max-turns (:status out))
+    (check "nudge limit is the stop reason" :nudge-limit (:stop-reason out))))
+
+;; -- a blocking finalize predicate nudges once, then passes (full spine) -------
+(with-fakes
+  (reset-fakes!)
+  (let [srv (new-srv)
+        calls (atom 0)
+        runs (atom [])
+        hooks [{:id "h-todo" :cell "finalize" :position "pre" :kind "gate"
+                :gate "blocking" :how {:predicate 'todo-clear?} :why "todo gate"}]
+        step (mw/compile-step-fn
+              {:v 1 :loop-id "t" :name "t" :agent {:kind "script" :script [{:done {:result :ok}}]}}
+              {:hooks hooks
+               :record! (fn [r] (swap! runs conj r))
+               :resolve (fn [sym]
+                          (when (= sym 'todo-clear?)
+                            (fn [_] (if (= 1 (swap! calls inc))
+                                      {:verdict :nudge :reason "3 TODOs left"}
+                                      true))))})
+        out (agent/run! {:rap srv :agent step :task "finish it" :thread-id "thr_todo"})]
+    (check "todo gate nudge re-enters and finishes" :done (:status out))
+    (check "nudge entry was fed back" true
+           (boolean (some #(= "3 TODOs left" (:content %)) (:transcript out))))
+    (check "todo predicate ran twice (nudge then pass)" 2 @calls)
+    (check "nudge and pass both recorded" #{:nudge :pass} (set (map :verdict @runs)))))
 
 (println "ALL AGENT TESTS PASSED")

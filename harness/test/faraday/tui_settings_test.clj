@@ -5,7 +5,7 @@
 ;; value editor, esc cancels back to the list, and /config browses read-only.
 ;; Run: cd harness && jolt run test/faraday/tui_settings_test.clj
 (ns jolt.test.tui-settings
-  (:require [faraday.harness.chat :as chat]
+  (:require [faraday.harness.app :as app]
             [clojure.data.json :as json]
             [clojure.string :as str]
             [glimmer.core :as ui]
@@ -24,7 +24,7 @@
 (defn- screen-text [screen] (apply str (scr/lines screen)))
 
 (defn- mount! [screen settings-file]
-  (let [app (chat/chat-app {:call (fn [_] "{:done \"ok\"}")
+  (let [app (app/chat-app {:call (fn [_] "{:done \"ok\"}")
                             :exec (fn [_ _] {:status :ok :exit 0 :stdout ""})
                             :wrap 40
                             :settings-file settings-file})
@@ -106,7 +106,7 @@
       user (tmp-file)
       _ (spit user "{\"chat\":{\"quiet\":true}}")
       screen (scr/buffer-screen 72 30)
-      _ (let [app (chat/chat-app {:call (fn [_] "{:done \"ok\"}")
+      _ (let [app (app/chat-app {:call (fn [_] "{:done \"ok\"}")
                                    :exec (fn [_ _] {:status :ok :exit 0 :stdout ""})
                                    :wrap 40
                                    :settings-file user

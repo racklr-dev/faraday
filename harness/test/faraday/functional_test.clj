@@ -11,6 +11,8 @@
             [faraday.harness.tools :as tools]
             [clojure.data.json :as json]))
 
+(jolt.host/agent-threads-daemon!)
+
 (defn check [label expected got]
   (if (= expected got)
     (println (str "PASS " label))

@@ -4,7 +4,7 @@
 ;; no terminal: deterministic.
 ;; Run: cd harness && jolt run test/faraday/footer_test.clj
 (ns jolt.test.footer
-  (:require [faraday.harness.chat :as chat]))
+  (:require [faraday.harness.render :as render]))
 
 (defn check [label expected got]
   (if (= expected got)
@@ -15,41 +15,41 @@
         (System/exit 1))))
 
 ;; -- token humanization -------------------------------------------------------
-(check "human-tokens under 1000 stays as-is" "999" (chat/human-tokens 999))
-(check "human-tokens 1234 is 1.2k" "1.2k" (chat/human-tokens 1234))
-(check "human-tokens strips a trailing .0" "2k" (chat/human-tokens 2000))
+(check "human-tokens under 1000 stays as-is" "999" (render/human-tokens 999))
+(check "human-tokens 1234 is 1.2k" "1.2k" (render/human-tokens 1234))
+(check "human-tokens strips a trailing .0" "2k" (render/human-tokens 2000))
 
 ;; -- home shortening ----------------------------------------------------------
 (check "shorten-home abbreviates the user's home"
        (str "~" "/x")
-       (chat/shorten-home (str (System/getProperty "user.home") "/x")))
+       (render/shorten-home (str (System/getProperty "user.home") "/x")))
 (check "shorten-home leaves a foreign path unchanged"
        "/opt/x"
-       (chat/shorten-home "/opt/x"))
+       (render/shorten-home "/opt/x"))
 
 ;; -- usage + cache ------------------------------------------------------------
 (check "usage-readout with a cache read"
        "↑1.2k(310c) ↓480"
-       (chat/usage-readout {:prompt_tokens 1234 :completion_tokens 480 :cached-input-tokens 310}))
+       (render/usage-readout {:prompt_tokens 1234 :completion_tokens 480 :cached-input-tokens 310}))
 (check "usage-readout without a cache read"
        "↑1.2k ↓480"
-       (chat/usage-readout {:prompt_tokens 1234 :completion_tokens 480}))
+       (render/usage-readout {:prompt_tokens 1234 :completion_tokens 480}))
 
 ;; -- context readout ----------------------------------------------------------
 (check "ctx-readout with a window"
        "ctx 24k/64k 38%"
-       (chat/ctx-readout {:estimated 24000 :budget 64000}))
+       (render/ctx-readout {:estimated 24000 :budget 64000}))
 (check "ctx-readout unknown window"
        "ctx 24k/?"
-       (chat/ctx-readout {:estimated 24000}))
+       (render/ctx-readout {:estimated 24000}))
 (check "ctx-readout floor only"
        "ctx 24k/≥12k"
-       (chat/ctx-readout {:estimated 24000 :floor 12000}))
+       (render/ctx-readout {:estimated 24000 :floor 12000}))
 
 ;; -- the joined footer --------------------------------------------------------
 (check "footer-readout shortens a full thread id to its trailing 8 chars"
        "main  #567890ab  /tmp/proj  ↑1.2k(310c) ↓480  ctx 24k/64k 38%  deepseek-flash"
-       (chat/footer-readout {:branch "main" :thread-id "chat-5412f8b3-9c6d-4e0a-b7f1-1234567890ab" :cwd "/tmp/proj"
+       (render/footer-readout {:branch "main" :thread-id "chat-5412f8b3-9c6d-4e0a-b7f1-1234567890ab" :cwd "/tmp/proj"
                              :usage {:prompt_tokens 1234 :completion_tokens 480 :cached-input-tokens 310}
                              :ctx {:estimated 24000 :budget 64000}
                              :model "deepseek-flash"}))

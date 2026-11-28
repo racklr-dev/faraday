@@ -24,6 +24,12 @@
         racklr-dev/faraday-agent
         {:local/root "../agent"}
 
+        racklr-dev/faraday-contracts
+        {:local/root "../contracts"}
+
+        racklr-dev/faraday-calculus
+        {:local/root "../calculus"}
+
         racklr-dev/faraday-ledger
         {:local/root "../ledger"}
 
@@ -47,7 +53,7 @@
 
         racklr-dev/jolt-sandbox
         {:git/url "https://github.com/racklr-dev/jolt-sandbox"
-         :git/sha "593139f42a98d128f7fba1aa541b342b55078b20"}
+         :git/sha "7d3ef4ac3216b66e40932742beb6ae67d97922b8"}
 
         racklr-dev/faraday-console
         {:local/root "../console"}}}

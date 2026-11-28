@@ -2,7 +2,8 @@
 ;; to a header (open on Enter/click), and Ctrl+Y copies the last answer through
 ;; OSC 52. Hermetic, no network, no terminal.
 (ns jolt.test.tui-fold-copy
-  (:require [faraday.harness.chat :as chat]
+  (:require [faraday.harness.app :as app]
+            [faraday.harness.render :as render]
             [faraday.harness.console :as c]
             [glimmer.core :as ui]
             [glimmer-tui.core :as tui]
@@ -10,6 +11,8 @@
             [glimmer-tui.terminal :as term]
             [glimmer-tui.widget :as w]
             [clojure.string :as str]))
+
+(jolt.host/agent-threads-daemon!)
 
 (defn check [label expected got]
   (if (= expected got)
@@ -47,7 +50,7 @@
                     "{:tool-call {:name \"run_shell\" :args {:argv [\"echo\" \"hi\"]}}}"
                     "{:done \"ok\"}"))
       fake-exec (fn [_ _] {:status :ok :exit 0 :stdout "line one\nline two\nline three\n"})
-      app (chat/chat-app {:call fake-call :exec fake-exec :wrap 40})
+      app (app/chat-app {:call fake-call :exec fake-exec :wrap 40})
       root (w/node :window {})
       screen (scr/buffer-screen 80 24)]
   (tui/attach! root screen)
@@ -57,7 +60,7 @@
   (tui/press! 104)
   (tui/press! 105)
   (tui/press! 10)
-  (Thread/sleep 150)
+  (Thread/sleep 500)
   (tui/drain!)
   (tui/frame!)
   (let [text (apply str (scr/lines screen))]
@@ -78,7 +81,7 @@
 (let [code-lines (str/join "\n" (repeat 13 "(defn x [] 1)"))
       fake-call (fn [_] (str "{:done \"ok\"}"))
       fake-exec (fn [_ _] {:status :ok :exit 0 :stdout ""})
-      app (chat/chat-app {:call fake-call :exec fake-exec :wrap 40})
+      app (app/chat-app {:call fake-call :exec fake-exec :wrap 40})
       root (w/node :window {})
       screen (scr/buffer-screen 90 30)]
   (tui/attach! root screen)
@@ -86,11 +89,11 @@
   (tui/frame!)
   ;; Fold the 13-line code block by rendering the entry directly: the header is
   ;; a button, and the verbatim lines are absent until it is opened.
-  (let [h ((var chat/entry-hiccup) (atom #{}) 60 false 0 {:role :assistant :text (str "```\n" code-lines "\n```")})
+  (let [h ((var render/entry-hiccup) (atom #{}) 60 false 0 {:role :assistant :content (str "```\n" code-lines "\n```")})
         s (pr-str h)]
     (check "entry-hiccup folds a long code block" true (str/includes? s "code · 13 lines"))
     (check "folded code body is hidden" false (str/includes? s "(defn x [] 1)")))
-  (let [h2 ((var chat/entry-hiccup) (atom #{}) 60 true 0 {:role :assistant :text (str "```\n" code-lines "\n```")})
+  (let [h2 ((var render/entry-hiccup) (atom #{}) 60 true 0 {:role :assistant :content (str "```\n" code-lines "\n```")})
         s2 (pr-str h2)]
     (check "latest answer renders a long code block open" false (str/includes? s2 "code · 13 lines"))
     (check "latest answer shows the code body" true (str/includes? s2 "(defn x [] 1)"))))
@@ -103,7 +106,7 @@
                     "{:tool-call {:name \"run_shell\" :args {:argv [\"echo\" \"hi\"]}}}"
                     "{:done \"done\"}"))
       fake-exec (fn [_ _] {:status :ok :exit 0 :stdout "secret line"})
-      app (chat/chat-app {:call fake-call :exec fake-exec :wrap 40})
+      app (app/chat-app {:call fake-call :exec fake-exec :wrap 40})
       root (w/node :window {})
       screen (scr/buffer-screen 80 24)]
   (tui/attach! root screen)
@@ -112,7 +115,7 @@
   (tui/press! 104) ; h
   (tui/press! 105) ; i
   (tui/press! 10)  ; Enter -> send
-  (Thread/sleep 150)
+  (Thread/sleep 500)
   (tui/drain!)
   (tui/frame!)
   (check "kb: folded tool body hidden before open"
@@ -133,7 +136,7 @@
                     (pr-str {:done prose})
                     (pr-str {:done "short final answer"})))
       fake-exec (fn [_ _] {:status :ok :exit 0 :stdout ""})
-      app (chat/chat-app {:call fake-call :exec fake-exec :wrap 40})
+      app (app/chat-app {:call fake-call :exec fake-exec :wrap 40})
       root (w/node :window {})
       screen (scr/buffer-screen 90 30)]
   (tui/attach! root screen)
@@ -142,7 +145,7 @@
   (doseq [_ (range 2)]            ; two turns: a long answer, then a short one
     (tui/press! 104)
     (tui/press! 10)
-    (Thread/sleep 150)
+    (Thread/sleep 500)
     (tui/drain!)
     (tui/frame!))
   (let [text (apply str (scr/lines screen))]

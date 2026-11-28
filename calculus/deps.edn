@@ -1,0 +1,6 @@
+{:paths ["src"]
+
+ ;; test.check powers the property suite in test/faraday/calculus/props_test.clj:
+ ;; the lemmas (budget pressure, prune floor, summary clamp) are pinned as
+ ;; quantified invariants over generated transcripts, not just fixed vectors.
+ :deps {org.clojure/test.check {:mvn/version "1.1.1"}}}

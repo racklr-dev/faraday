@@ -64,6 +64,24 @@
 (defn- command [argv]
   (str/join " " (map str argv)))
 
+(def ^:private mutating-git-re
+  "Repo-mutating git verbs the guard does not itself refuse, but which still
+  change workspace files (so a memoized read-only result goes stale after one)."
+  #"\bgit\s+(checkout|reset|stash|switch|restore|merge|rebase|cherry-pick|clean|apply)\b")
+
+(defn mutating-shell?
+  "True when a shell argv can change files or repo state: either a :mutating
+  guard rule or a repo-mutating git verb. The tool loop uses this to know when a
+  successful run_shell invalidates memoized read-only results; read-only shell
+  commands (ls, grep, git log/status/diff) do not."
+  [argv]
+  (let [cmd (command argv)]
+    (boolean
+     (or (re-find mutating-git-re cmd)
+         (some (fn [{:keys [re kind]}]
+                 (and (= :mutating kind) (re-find re cmd)))
+               shell-rules)))))
+
 (def no-claimed-task-hint
   "The remedy the model sees whenever a mutation is refused for want of a
   claimed task: claim a related task, or create one when none exists."
@@ -72,14 +90,30 @@
   :priority \"normal\"}), then claim it in_progress.")
 
 (defn claimed?
-  "True when the transcript shows a task moved to in_progress."
+  "True when the transcript shows a task actually moved to in_progress — the
+  claim call must have succeeded (:ok result), so a refused claim cannot open
+  the mutation gates for later tool calls."
   [entries]
   (boolean
-   (some (fn [e]
-           (and (= :tool-call (:role e))
-                (= "task_set_status" (:name e))
-                (= "in_progress" (:status (:args e)))))
-         entries)))
+   (some (fn [[call result]]
+           (and (= :tool-call (:role call))
+                (= "task_set_status" (:name call))
+                (= "in_progress" (:status (:args call)))
+                (= :tool-result (:role result))
+                (= "task_set_status" (:name result))
+                (= :ok (:status result))))
+         (partition 2 1 entries))))
+
+(defn- task-status-refusal
+  "The refusal when a direct task_set_status transition is refused for want of
+  a claimed task: echo the refused id and spell the claim-then-transition
+  sequence, so the model acts on the specific task instead of giving up."
+  [args]
+  (if-let [id (not-empty (str (:id args)))]
+    (str "No task is claimed. To set " id " to " (str (:status args))
+         ", first claim it: " (pr-str {:id id :status "in_progress"})
+         ", then " (pr-str {:id id :status (str (:status args))}) ".")
+    (str "No task is claimed. " no-claimed-task-hint)))
 
 (defn- shell-refusal
   "The first shell rule argv trips, as a refusal string, or nil."
@@ -103,7 +137,7 @@
     (cond
       (= "task_set_status" name)
       (when (and (not claimed?) (not= "in_progress" (:status args)))
-        (str "No task is claimed. " no-claimed-task-hint))
+        (task-status-refusal args))
 
       (contains? #{"run_shell" "shell" "exec"} name)
       (shell-refusal (:argv args) claimed?)

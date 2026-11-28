@@ -16,6 +16,8 @@
             [jolt.microvm :as microvm]
             [clojure.string :as str]))
 
+(jolt.host/agent-threads-daemon!)
+
 (defn check [label expected got]
   (if (= expected got)
     (println (str "PASS " label))

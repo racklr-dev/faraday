@@ -6,7 +6,7 @@
 ;; their honest state; /compact summarizes the prefix and drops the oldest turns.
 ;; Run: cd harness && jolt run test/faraday/tui_sheets_test.clj
 (ns jolt.test.tui-sheets
-  (:require [faraday.harness.chat :as chat]
+  (:require [faraday.harness.app :as app]
             [clojure.data.json :as json]
             [clojure.string :as str]
             [glimmer.core :as ui]
@@ -25,7 +25,7 @@
 (defn- screen-text [screen] (apply str (scr/lines screen)))
 
 (defn- mount! [screen settings-file & [extra]]
-  (let [app (chat/chat-app (merge {:call (fn [_] "{:done \"ok\"}")
+  (let [app (app/chat-app (merge {:call (fn [_] "{:done \"ok\"}")
                                    :exec (fn [_ _] {:status :ok :exit 0 :stdout ""})
                                    :wrap 40
                                    :settings-file settings-file}

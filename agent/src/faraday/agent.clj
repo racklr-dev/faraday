@@ -23,7 +23,8 @@
   args, policy veto) becomes an error tool-result so the agent can recover."
   (:refer-clojure :exclude [run!])
   (:require [faraday.rap :as rap]
-            [faraday.contracts :as contracts]))
+            [faraday.contracts :as contracts]
+            [faraday.agent.turn :as turn]))
 
 ;; -- helpers -----------------------------------------------------------------
 
@@ -123,6 +124,7 @@
     :task      optional initial user task string
     :thread-id optional owning thread id (default a fresh thr_)
     :max-turns cap on tool-calls executed (default 32)
+    :max-nudges cap on gate-nudge re-entries per run (default 8)
     :timeout-ms per-invocation terminal wait (default 120000)
     :goal      optional predicate (fn [ctx] -> truthy): when it passes, the
                loop stops at once with {:status :done :met true :stop-reason
@@ -150,8 +152,12 @@
           ctx0 (if (:task opts)
                  {:task (:task opts)
                   :transcript [{:role :user :content (:task opts)}]
-                  :turns 0}
-                 {:transcript [] :turns 0})
+                  :turns 0
+                  :nudges 0
+                  :max-nudges (or (:max-nudges opts) 8)}
+                 {:transcript [] :turns 0
+                  :nudges 0
+                  :max-nudges (or (:max-nudges opts) 8)})
           ctx (atom ctx0)
           out (fn [status m turns]
                 (merge {:status status
@@ -161,38 +167,47 @@
                        m
                        (when (and goal (not (contains? m :met))) {:met false})))]
       (loop []
-        (if (and goal (goal @ctx))
+        (if (turn/goal-met? (assoc @ctx :goal-fn goal))
           (out :done {:stop-reason :goal :result {:goal-met true} :met true} (:turns @ctx))
-          (let [{:keys [turns]} @ctx
-                action (try (f @ctx) (catch Exception e {:step-error e}))]
-            (cond
+          (let [action (turn/step f @ctx)
+                t (turn/interpret (assoc @ctx :max-turns max-turns) action)]
+            (case (:t t)
+              ;; a finalization gate nudged: feed it back and re-enter
+              :nudge
+              (do (swap! ctx append-entry! (:entry t) on-step)
+                  (swap! ctx assoc :nudges (:nudges t))
+                  (recur))
+
+              :nudge-limit
+              (do (swap! ctx append-entry! (:entry t) on-step)
+                  (swap! ctx assoc :nudges (:nudges t))
+                  (out :max-turns {:stop-reason :nudge-limit} (:turns @ctx)))
+
               ;; agent finished
-              (contains? action :done)
-              (let [entry {:role :assistant :content (:done action)}]
-                (swap! ctx append-entry! entry on-step)
-                (out :done {:stop-reason :agent :result (:done action)} turns))
+              :done
+              (do (swap! ctx append-entry! (:entry t) on-step)
+                  (out :done {:stop-reason :agent :result (:done t)} (:turns @ctx)))
 
               ;; agent wants one more tool invocation
-              (contains? action :tool-call)
-              (if (>= turns max-turns)
-                (out :max-turns {} turns)
-                (let [call (:tool-call action)
-                      call-entry {:role :tool-call :name (:name call) :args (:args call)
-                                  :display-as (:display-as call)}
-                      r (invoke! srv thread-id call timeout-ms on-frame frames)
-                      res-entry (result-entry call r)]
-                  (swap! ctx append-entry! call-entry on-step)
-                  (swap! ctx append-entry! res-entry on-step)
-                  (swap! ctx update :turns inc)
-                  (recur)))
+              :tool-call
+              (let [call (:call t)
+                    r (invoke! srv thread-id call timeout-ms on-frame frames)
+                    res-entry (result-entry call r)]
+                (swap! ctx append-entry! (:entry t) on-step)
+                (swap! ctx append-entry! res-entry on-step)
+                (swap! ctx update :turns inc)
+                (recur))
+
+              :max-turns
+              (out :max-turns {} (:turns @ctx))
 
               ;; step threw
-              (contains? action :step-error)
-              (out :error {:error (or (ex-message (:step-error action)) "step failed")} turns)
+              :step-error
+              (out :error {:error (:error t)} (:turns @ctx))
 
               ;; invalid action shape
-              :else
-              (out :error {:error (str "agent step returned an invalid action: " (pr-str action))} turns))))))))
+              :invalid
+              (out :error {:error (str "agent step returned an invalid action: " (pr-str (:raw t)))} (:turns @ctx)))))))))
 
 (defn run-all!
   "Run N agent tasks concurrently, one agent per sandbox exec stream, over the

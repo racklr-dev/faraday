@@ -1,7 +1,7 @@
 ;; faraday.harness.loop — the loop as data (samizdat): the agent's working
 ;; rules and turn budget live in .faraday/loop.edn and are editable through the
 ;; loop tools. The immutable core (reply shape, tool names, guardrails) stays
-;; hardcoded in chat/agentic-system; only the editable surface is data.
+;; hardcoded in app/agentic-system; only the editable surface is data.
 (ns faraday.harness.loop
   (:require [clojure.edn :as edn]
             [clojure.java.io :as io]

@@ -5,7 +5,7 @@
 
         racklr-dev/jolt-microvm
         {:git/url "https://github.com/racklr-dev/jolt-microvm"
-         :git/sha "4547630ef6ef5eebd79ae07c915d943f3ec89dad"}
+         :git/sha "318bf7d96c5305646c02f6d65d85ad8a409b13f5"}
 
         racklr-dev/jolt-oci
         {:git/url "https://github.com/racklr-dev/jolt-oci"

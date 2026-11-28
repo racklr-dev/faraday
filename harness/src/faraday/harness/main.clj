@@ -11,6 +11,7 @@
 ;; contract) are recorded honestly as :skip, so they never block a turn.
 (ns faraday.harness.main
   (:require [faraday.harness :as h]
+            [faraday.harness.gates :as gates]
             [faraday.harness.run :as run]
             [faraday.harness.supervisor :as sup]
             [faraday.harness.model-proposer :as mp]
@@ -128,7 +129,8 @@
         dm (or (flag flags :default-manifest) "default")
         hd (h/new-harness {:path (str root "/.faraday/harness.db")})
         p (h/project-add! hd {:root-path root :name name :default-manifest dm})]
-    (h/scope-add! hd {:project-id (:id p) :rel-path "" :is-root true :meta {}})
+    (let [rs (h/scope-add! hd {:project-id (:id p) :rel-path "" :is-root true :meta {}})]
+      (gates/seed-default-gates! hd (:id p) (:id rs)))
     (prn p)))
 
 (defn- cmd-project [args]

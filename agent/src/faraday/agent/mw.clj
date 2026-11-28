@@ -28,8 +28,12 @@
 
   compile-step-fn assembles them around the base step-fn the manifest declares."
   (:require [clojure.edn :as edn]
+            [clojure.string :as str]
             [faraday.agent.loop :as loop]
             [faraday.agent.model :as model]
+            [faraday.calculus.budget :as budget]
+            [faraday.calculus.prune :as prune]
+            [faraday.calculus.summary :as summary]
             [faraday.memory :as memory]))
 
 (defn- fail! [msg data]
@@ -78,33 +82,114 @@
 
 (defn default-summarize
   "Deterministic middle fold when no :summarize seam is given: the count and
-  the role frequency of the folded entries. A model summarizer is injected the
-  same way (opts :summarize (fn [middle] -> value))."
+  the role frequency of the folded entries. This is the no-model fallback —
+  L5's circuit breaker protects a missing summarizer, so a long transcript
+  still folds honestly (as a count) instead of overflowing."
   [middle]
   {:count (count middle)
    :kinds (frequencies (map :role middle))})
 
+(defn- tool-result-text
+  "The display text of a tool-result entry: its segments' content joined, or
+  the entry's :text/:content. This is what prune measures and folds."
+  [e]
+  (let [segs (:segments e)]
+    (if (seq segs)
+      (str/join "\n"
+                (map (fn [s]
+                       (let [c (:content s)]
+                         (if (string? c) c (pr-str c))))
+                     segs))
+      (str (or (:text e) (:content e) "")))))
+
+(defn- prune-entry
+  "Fold one entry that exceeds the prune floor into a one-line tool-specific
+  summary (march M2). Only tool results prune; everything else passes through."
+  [e threshold]
+  (if (and (= :tool-result (:role e))
+           (> (count (tool-result-text e)) threshold))
+    (assoc e :segments
+           [{:type "text"
+             :content (prune/prune-tool-output (:name e) (tool-result-text e)
+                                               :threshold threshold)}])
+    e))
+
+(defn- entry-text
+  "One entry as a single prompt line: role, then the prose/tool it carries."
+  [e]
+  (let [role (name (or (:role e) "entry"))]
+    (str role ": "
+         (case (:role e)
+           :tool-call (str (:name e) " " (pr-str (:args e)))
+           :tool-result (str (:name e) " " (tool-result-text e))
+           :subagent-results (pr-str (:children e))
+           :spawn (pr-str (:children e))
+           (str/trim (str (or (:content e) (:text e) "")))))))
+
+(defn- transcript-text
+  "The transcript's prose as one string for the 7-section summary prompt."
+  [entries]
+  (str/join "\n" (map entry-text entries)))
+
+(defn- resolve-window
+  "The token window W the compress cell measures against: an explicit
+  :context-window or numeric :budget :window wins (fixed budget); otherwise
+  :cfg resolves the learned/fixed belief via faraday.calculus.budget. nil =>
+  unknown => no fold."
+  [{:keys [budget context-window cfg]}]
+  (let [w (:window budget)]
+    (cond
+      (and (number? context-window) (pos? context-window)) context-window
+      (and (number? w) (pos? w)) w
+      cfg (budget/effective-context-budget cfg)
+      :else nil)))
+
 (defn wrap-compress
-  "Fold the transcript middle into a structured summary at a threshold, so a
-  long history compresses rather than overflows. opts: :compress-threshold
-  (default 24; entries beyond the threshold have their middle folded),
-  :summarize (fn [middle] -> value; default default-summarize). Runs inside
-  wrap-history, so it engages only when the history window is raised above the
-  threshold."
+  "Token-triggered compress cell (march M1/M2/M3/M4): estimate the
+  transcript's tokens (chars/4 JSON); once past :trigger·W, prune long tool
+  results to one-line summaries, summarize the middle via the 7-section prompt
+  under the summary-budget clamp, and fold head ⊕ summary ⊕ tail. Compress is
+  a cell — its handler transforms context — while the guardrail hooks stay
+  pure verdict producers around it.
+
+  opts: :context-window (fixed token budget, wins), :budget (a budget-calc
+  map; numeric :window is a fixed budget), :cfg (provider/model/context-tokens
+  for the learned window), :trigger (share of W, default 0.75), :prune-bytes
+  (default 500), :summarize ((fn [prompt] -> string); nil -> deterministic
+  default-summarize fallback), :summary-budget ((fn [tokens] -> budget),
+  default summary/summary-budget), :on-compress! ((fn [ctx] -> nil) seam
+  fired once per fold, so a caller can rotate the session on compaction)."
   [opts]
   (fn [handler]
-    (let [th (or (:compress-threshold opts) 24)
-          summarize (or (:summarize opts) default-summarize)]
+    (let [trigger (or (:trigger opts) 0.75)
+          prune-bytes (or (:prune-bytes opts) 500)
+          summarize (:summarize opts)
+          on-compress! (:on-compress! opts)
+          summary-budget (or (:summary-budget opts) summary/summary-budget)]
       (fn [ctx]
-        (let [t (:transcript ctx)
-              n (count t)]
-          (handler (if (and th (> n th))
-                     (assoc ctx :transcript
-                            (vec (concat [(first t)]
-                                         [{:role :compressed
-                                           :content (summarize (vec (butlast (rest t))))}]
-                                         [(peek t)])))
-                     ctx)))))))
+        (let [t (vec (:transcript ctx))
+              n (count t)
+              w (resolve-window opts)]
+          (if (and w (> n 2)
+                   (> (budget/estimate-messages-tokens t) (* trigger w)))
+            (let [pruned (mapv #(prune-entry % prune-bytes) t)
+                  middle (vec (butlast (rest pruned)))
+                  content (if summarize
+                            (try
+                              (summarize
+                               (summary/build-summary-prompt
+                                (transcript-text middle)
+                                (summary-budget (budget/estimate-messages-tokens middle))
+                                (:task ctx)))
+                              (catch Exception _
+                                (default-summarize middle)))
+                            (default-summarize middle))]
+              (when on-compress! (on-compress! ctx))
+              (handler (assoc ctx :transcript
+                              (vec (concat [(first pruned)]
+                                           [{:role :compressed :content content}]
+                                           [(peek pruned)])))))
+            (handler ctx)))))))
 
 ;; -- wrap-memory --------------------------------------------------------------
 
@@ -225,9 +310,9 @@
     (let [goal (:goal-fn opts)
           fire! (:fire! opts)
           judge! (fn [ctx]
-                   (let [pre (when fire! (fire! :judge :pre))
+                   (let [pre (when fire! (fire! :judge :pre ctx))
                          met (boolean (goal ctx))
-                         _ (when fire! (fire! :judge :post))]
+                         _ (when fire! (fire! :judge :post ctx))]
                      {:met met :blocked? (:blocked? pre) :vetoes (:vetoes pre)}))]
       (fn [ctx]
         (if-not goal
@@ -242,7 +327,7 @@
 
               :else
               (let [a (handler ctx)]
-                (if (and (map? a) (contains? a :done))
+                (if (and (map? a) (contains? a :done) (map? (:done a)))
                   (update a :done merge {:goal-met false :goal-judged true})
                   a)))))))))
 
@@ -262,20 +347,56 @@
   [ctx]
   (if (zero? (or (:turns ctx) 0)) :orient :step))
 
+(defn command-verdict
+  "A command hook's run result -> verdict: timeout -> :timeout, exit 0 ->
+  :pass, anything else -> :fail."
+  [rr]
+  (cond (:timeout? rr) :timeout
+        (zero? (:exit rr)) :pass
+        :else :fail))
+
+(defn predicate-verdict
+  "A predicate hook's return value -> {:verdict v :reason s}. nil/false ->
+  :fail; true or any truthy non-map -> :pass; a map {:verdict v :reason s}
+  with v in #{:pass :fail :nudge :block} -> that verdict. An unknown verdict
+  is recorded honestly as :skip, so it can never block."
+  [ret]
+  (cond
+    (map? ret)
+    (let [v (keyword (:verdict ret))]
+      (if (contains? #{:pass :fail :nudge :block} v)
+        {:verdict v :reason (or (:reason ret) (:why ret))}
+        {:verdict :skip :reason (str "predicate returned an unknown verdict: " (pr-str ret))}))
+    ret {:verdict :pass :reason nil}
+    :else {:verdict :fail :reason nil}))
+
 (defn make-fire!
-  "Build the per-cell hook engine. opts: :hooks (resolved hooks-vector),
-  :record! (fn run-map -> nil), :run-command (fn argv timeout -> {:exit :out
-  :timeout?}), :turn-id, :task-id. Returns (fn [cell position] -> {:blocked?
-  bool :vetoes [..] :runs [..]}). A command hook runs out-of-process; a
-  non-command hook is recorded honestly as :skip, so it can never block."
+  "Build the per-cell hook engine (the gate lattice, M6).
+
+  opts: :hooks (resolved hooks-vector), :record! (fn run-map -> nil),
+  :run-command (fn argv timeout -> {:exit :out :timeout?}), :resolve (fn
+  symbol -> predicate fn, for :how {:predicate sym} hooks), :turn-id,
+  :task-id. Returns (fn [cell position ctx] -> {:blocked? bool :vetoes [..]
+  :nudges [..] :runs [..]}).
+
+  A command hook runs out-of-process; its verdict is pass/fail/timeout from
+  the exit. A predicate hook runs in-process via :resolve; its verdict is
+  pass/fail/nudge/block from its return value (see predicate-verdict). A hook
+  with no runnable :how is recorded honestly as :skip, so it can never block.
+
+  Enforcement: under a blocking gate a fail/timeout/block vetoes the step and
+  a nudge re-enters it; under an advisory/fail-open gate every verdict is
+  recorded but never changes control flow (advisory vs blocking is the
+  operator's per-scope choice)."
   [opts]
   (let [hooks (or (:hooks opts) [])
         record! (or (:record! opts) (fn [_] nil))
         run-command (or (:run-command opts)
                         (fn [_ _] {:exit 1 :out "no run-command seam" :timeout? false}))
+        resolve (or (:resolve opts) (fn [_sym] nil))
         turn-id (or (:turn-id opts) "thr_unknown")
         task-id (:task-id opts)]
-    (fn [cell position]
+    (fn [cell position ctx]
       (let [matching (filter (fn [hk]
                                (and (= position (keyword (:position hk)))
                                     (or (= "*" (:cell hk))
@@ -284,21 +405,39 @@
             runs (mapv (fn [hk]
                          (let [how (:how hk)
                                cmd (:command how)
+                               pred (:predicate how)
                                timeout (or (:timeout-ms how) (:timeout_ms hk) 8000)
-                               r (if (and (vector? cmd) (seq cmd))
-                                   (let [t0 (System/nanoTime)
-                                         rr (try (run-command cmd timeout)
+                               t0 (System/nanoTime)
+                               r (cond
+                                   (and (vector? cmd) (seq cmd))
+                                   (let [rr (try (run-command cmd timeout)
                                                  (catch Exception e
-                                                   {:exit 1 :out (str "hook run threw: " (ex-message e)) :timeout? false}))
-                                         ms (long (/ (- (System/nanoTime) t0) 1000000.0))]
-                                     (assoc rr
-                                            :verdict (cond (:timeout? rr) :timeout
-                                                           (zero? (:exit rr)) :pass
-                                                           :else :fail)
-                                            :ms ms))
+                                                   {:exit 1 :out (str "hook run threw: " (ex-message e)) :timeout? false}))]
+                                     {:verdict (command-verdict rr)
+                                      :out (:out rr)
+                                      :exit (:exit rr)
+                                      :ms (long (/ (- (System/nanoTime) t0) 1000000.0))})
+
+                                   (symbol? pred)
+                                   (let [p (resolve pred)]
+                                     (if-not (ifn? p)
+                                       {:verdict :skip
+                                        :out (str "predicate " pred " not resolvable")
+                                        :exit nil
+                                        :ms (long (/ (- (System/nanoTime) t0) 1000000.0))}
+                                       (let [v (try (predicate-verdict (p ctx))
+                                                    (catch Exception e
+                                                      {:verdict :fail
+                                                       :reason (str "predicate threw: " (ex-message e))}))]
+                                         {:verdict (:verdict v)
+                                          :out (:reason v)
+                                          :exit nil
+                                          :ms (long (/ (- (System/nanoTime) t0) 1000000.0))})))
+
+                                   :else
                                    {:verdict :skip
+                                    :out (str "hook " (:id hk) " (" (:kind hk) ") is not runnable (want :command or :predicate)")
                                     :exit nil
-                                    :out (str "hook " (:id hk) " (" (:kind hk) ") is not cell-granular")
                                     :ms 0})
                                run-map {:hook-id (:id hk)
                                         :task-id task-id
@@ -313,21 +452,35 @@
                            {:hook hk :run r :run-map run-map}))
                        matching)
             vetoes (mapv (fn [r]
-                           (select-keys (:hook r) [:id :kind :gate :why :cell :position]))
+                           (merge (select-keys (:hook r) [:id :kind :gate :why :cell :position])
+                                  {:verdict (get-in r [:run :verdict])
+                                   :reason (:out (:run r))}))
                          (filter (fn [r]
-                                   (and (= "blocking" (get-in r [:hook :gate]))
-                                        (not= :pass (get-in r [:run :verdict]))))
+                                   (and (= "blocking" (:gate (:hook r)))
+                                        (contains? #{:fail :timeout :block}
+                                                   (get-in r [:run :verdict]))))
+                                 runs))
+            nudges (mapv (fn [r]
+                           (merge (select-keys (:hook r) [:id :kind :gate :why :cell :position])
+                                  {:verdict :nudge
+                                   :reason (:out (:run r))}))
+                         (filter (fn [r]
+                                   (and (= "blocking" (:gate (:hook r)))
+                                        (= :nudge (get-in r [:run :verdict]))))
                                  runs))]
         {:blocked? (boolean (seq vetoes))
          :vetoes vetoes
+         :nudges nudges
          :runs runs}))))
 
 (defn wrap-guardrails
   "Run the scope's per-cell pre/post hooks around each cell of the step.
-  opts: :fire! (fn [cell position] -> {:blocked? :vetoes}). Outermost wrapper,
-  so orient/step pre fire before the inner chain and invoke/finalize post fire
-  after it. A blocking hook that fails vetoes the step with an honest error
-  done naming the vetoes."
+  opts: :fire! (fn [cell position ctx] -> {:blocked? :vetoes :nudges}).
+  Outermost wrapper, so orient/step pre fire before the inner chain and
+  invoke/finalize post fire after it. A blocking hook that fails vetoes the
+  step with an honest error done naming the vetoes; a blocking nudge at a
+  pre position re-enters the loop as a {:nudge {:reason ..}} action instead
+  of returning the step's action (todo/open-issues M6)."
   [opts]
   (fn [handler]
     (let [fire! (:fire! opts)]
@@ -336,21 +489,35 @@
         (fn [ctx]
           ;; post for the cell that just completed (a tool result landed)
           (when (= :invoke (previous-cell ctx))
-            (fire! :invoke :post))
+            (fire! :invoke :post ctx))
           (let [curr (current-cell ctx)
-                pre (fire! curr :pre)]
-            (if (:blocked? pre)
+                pre (fire! curr :pre ctx)]
+            (cond
+              (:blocked? pre)
               {:done {:error :guardrail-blocked :cell curr :vetoes (:vetoes pre)}}
+
+              (seq (:nudges pre))
+              {:nudge {:reason (str/join " " (keep :reason (:nudges pre)))
+                       :nudges (:nudges pre)}}
+
+              :else
               (let [a (handler ctx)
-                    _ (fire! curr :post)
+                    _ (fire! curr :post ctx)
                     cell (cond (contains? a :done) :finalize
                                (contains? a :tool-call) :invoke
                                (contains? a :tool-calls) :invoke
                                :else :step)
-                    pre2 (fire! cell :pre)]
-                (if (:blocked? pre2)
+                    pre2 (fire! cell :pre ctx)]
+                (cond
+                  (:blocked? pre2)
                   {:done {:error :guardrail-blocked :cell cell :vetoes (:vetoes pre2)}}
-                  (do (when (= :finalize cell) (fire! cell :post))
+
+                  (seq (:nudges pre2))
+                  {:nudge {:reason (str/join " " (keep :reason (:nudges pre2)))
+                           :nudges (:nudges pre2)}}
+
+                  :else
+                  (do (when (= :finalize cell) (fire! cell :post ctx))
                       a))))))))))
 
 ;; -- wrap-taskboard (compile-time) ---------------------------------------------
@@ -387,12 +554,18 @@
 
   deps: {:memory faraday-memory, :goal-fn predicate, :model-agent model-agent
          opts, :hooks resolved hooks-vector, :record-hook-run! fn, :run-command
-         fn, :turn-id s, :task-id s, :decide fn, :rules [...]}
+         fn, :resolve (fn symbol -> predicate fn), :turn-id s, :task-id s,
+         :decide fn, :rules [...]}
   opts: :stack (default default-stack), :window, :task-start-fn, :task-id.
 
   When :task-start-fn + :task-id are given, resolve-task supplies the manifest
   and hooks (wrap-taskboard), splicing the task's manifest over the project
-  default. Returns (fn [ctx] action)."
+  default. Returns (fn [ctx] action).
+
+  :base-step-fn (in opts or deps) overrides the manifest's :agent realization:
+  it is the innermost handler the wrappers wrap, so a caller with its own
+  model step (the chat's native-tool-call step) can still compile the same
+  history/compress/memory/goal/guardrails spine around it."
   [manifest deps & {:as opts}]
   (let [resolved (when (and (:task-id opts) (:task-start-fn opts))
                    (resolve-task opts))
@@ -402,11 +575,16 @@
                 (make-fire! {:hooks hooks
                              :record! (or (:record! deps) (:record-hook-run! deps))
                              :run-command (:run-command deps)
+                             :resolve (:resolve deps)
                              :turn-id (:turn-id deps)
                              :task-id (:task-id deps)}))
         model-agent (merge (:model-agent deps) (:model (:agent m)))
+        budget (or (get-in m [:budget]) (:budget deps) (:budget opts))
+        cfg (or (:cfg deps) (:cfg opts))
         wrap-opts (merge deps opts {:fire! fire! :hooks hooks
-                                    :model-agent (when (seq model-agent) model-agent)})
-        base (base-step-fn m deps)
+                                    :model-agent (when (seq model-agent) model-agent)
+                                    :budget budget
+                                    :cfg cfg})
+        base (or (:base-step-fn opts) (:base-step-fn deps) (base-step-fn m deps))
         step (reduce (fn [h w] ((w wrap-opts) h)) base (or (:stack opts) default-stack))]
     step))

@@ -4,7 +4,7 @@
 ;; finishes re-pins the bottom even if the operator scrolled up while it was
 ;; working. Headless, no network, no terminal.
 (ns jolt.test.tui-scroll-follow
-  (:require [faraday.harness.chat :as chat]
+  (:require [faraday.harness.app :as app]
             [glimmer.core :as ui]
             [glimmer.backend :as b]
             [glimmer-tui.core :as tui]
@@ -48,7 +48,7 @@
   (tui/frame!))
 
 (defn- mount! [screen fake-call]
-  (let [app (chat/chat-app {:call fake-call
+  (let [app (app/chat-app {:call fake-call
                             :exec (fn [_ _] {:status :ok :exit 0 :stdout ""})
                             :wrap 60})
         root (w/node :window {})]

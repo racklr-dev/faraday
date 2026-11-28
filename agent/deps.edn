@@ -3,6 +3,9 @@
  :deps {racklr-dev/faraday-contracts
         {:local/root "../contracts"}
 
+        racklr-dev/faraday-calculus
+        {:local/root "../calculus"}
+
         racklr-dev/faraday-memo
         {:local/root "../memo"}
 

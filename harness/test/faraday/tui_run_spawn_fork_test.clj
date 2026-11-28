@@ -7,7 +7,7 @@
 ;; Run: cd harness && jolt run test/faraday/tui_run_spawn_fork_test.clj
 (ns jolt.test.tui-run-spawn-fork
   (:require [faraday.harness :as h]
-            [faraday.harness.chat :as chat]
+            [faraday.harness.app :as app]
             [faraday.harness.run :as run]
             [faraday.harness.session :as session]
             [clojure.string :as str]
@@ -33,7 +33,7 @@
 (defn- screen-text [screen] (apply str (scr/lines screen)))
 
 (defn- mount! [screen & [extra]]
-  (let [app (chat/chat-app (merge {:call (fn [_] "{:done \"ok\"}")
+  (let [app (app/chat-app (merge {:call (fn [_] "{:done \"ok\"}")
                                   :exec (fn [_ _] {:status :ok :exit 0 :stdout ""})
                                   :wrap 40}
                                  extra))

@@ -32,6 +32,9 @@ file owns the bytes between libraries.
 | 4. Egress Contract | operator/config | faraday-pool, jolt-tapmasq | yes |
 | 5. Budget Permit | jolt-admission | faraday-pool, faraday-fanout | deferred |
 | 6. Policy Set | operator/config | jolt-cedar | deferred |
+| 7. Stream Event | faraday-agent, faraday-harness | faraday-console, faraday-agent, faraday-harness | yes |
+| 8. Transcript Entry | faraday-agent, faraday-harness | faraday-agent, faraday-harness, faraday-calculus | yes |
+| 9. Loop Manifest v2 | faraday-agent | faraday-harness, faraday-agent | yes |
 
 Deferred contracts are the optional security seams: they are pinned now so the
 MVP libraries can accept them as hooks later, but nothing in the MVP path is
@@ -270,6 +273,141 @@ Optional authorization seam. Maps one-to-one onto `cedar_policy::ffi`
 | `schema` | string | ? | Cedar schema JSON |
 | `entities` | [object] | ? | Cedar entity JSON array |
 | `context` | object | ? | Cedar request context |
+
+---
+
+---
+
+## 7. Stream Event
+
+The typed event stream the agent loop emits (march's `StreamEvent*`). One turn
+is a stream of these; clients render the variants they understand and ignore
+variants they don't. This is the narrow waist the TUI, the web console, the
+ledger reporter and the summarizer all consume.
+
+```json
+{
+  "v": 1,
+  "kind": "text-chunk",
+  "text": "thinking…",
+  "tool-call": null,
+  "error": null
+}
+```
+
+| field | type | req | meaning |
+|---|---|---|---|
+| `v` | int | yes | always 1 |
+| `kind` | string | yes | `text-chunk` `thinking-chunk` `completion` `tool-call` `error` |
+| `text` | string | ? | text for `text-chunk`/`thinking-chunk`/`completion` |
+| `tool-call` | object | ? | tool call for kind `tool-call`; `call-id`/`thread-id` are assigned at dispatch |
+| `error` | object? | ? | `{ "message": string, "code": string? }` for kind `error` |
+
+Invariants: exactly the fields the `kind` names are meaningful; other variant
+fields are absent or null. A `completion` carries the final message text in
+`text`.
+
+---
+
+## 8. Transcript Entry
+
+The unified conversation entry — the ONE schema both loops read and write. It
+replaces the two divergent in-image shapes (`agent`'s `:role/:content` and
+`run-turn!`'s `:role/:text`): agent's `:role` names win, prose uses `content`,
+and tool results keep run-turn!'s richer payload.
+
+```json
+{
+  "role": "tool-result",
+  "name": "run_shell",
+  "status": "ok",
+  "text": "total 4",
+  "exit": 0
+}
+```
+
+| field | type | req | meaning |
+|---|---|---|---|
+| `role` | string | yes | `user` `assistant` `tool-call` `tool-result` `subagent-results` |
+| `content` | string | ? | prose for `user`/`assistant` |
+| `name` | string | ? | tool name for `tool-call`/`tool-result` |
+| `args` | object | ? | tool args for `tool-call` |
+| `status` | string | ? | `ok` `error` `cancelled` for `tool-result` |
+| `text` | string | ? | tool-result output text |
+| `error` | object? | ? | tool-result error |
+| `exit` | int? | ? | tool-result exit code |
+| `fatal?` | bool | ? | tool-result fatal flag |
+| `interrupted?` | bool | ? | tool-result interrupted flag |
+| `children` | [object] | ? | `subagent-results` child outcomes |
+
+---
+
+## 9. Loop Manifest v2
+
+The loop as data, v2: the v1 manifest (validated, soak-gated, ledger-rolled-
+back) plus the cell lattice, the context budget calculus, and the finalization
+gates. `budget` is a `budget-calc`; `cells`, `gates` and `hooks` are opaque
+objects at the wire layer — the mw spine interprets them as data.
+
+```json
+{
+  "v": 2,
+  "loop-id": "loop_demo",
+  "name": "echo loop v2",
+  "agent": { "kind": "script", "script": [ { "done": "ok" } ] },
+  "max-turns": 8,
+  "timeout-ms": 120000,
+  "cells": { "orient": {}, "step": {}, "invoke": {}, "compress": {}, "judge": {}, "finalize": {} },
+  "budget": { "window": "learned", "trigger": 0.75, "prune-bytes": 500, "summary-budget": "(clamp (* 0.3 tokens) 200 2000)" },
+  "gates": { "critic": { "cell": "finalize", "position": "pre", "verdict": ["pass", "fail", "nudge"], "gate": "advisory" } },
+  "hooks": {}
+}
+```
+
+| field | type | req | meaning |
+|---|---|---|---|
+| `v` | int | yes | always 2 |
+| `loop-id` | string | yes | stable loop identity |
+| `name` | string | yes | human-readable loop name |
+| `agent` | object | yes | agent spec (`script`/`model`) |
+| `task` | string | ? | initial user task |
+| `thread-id` | string | ? | owning thread id |
+| `max-turns` | int | ? | cap on tool-calls per run (default 32) |
+| `timeout-ms` | int | ? | per-invocation terminal wait (default 120000) |
+| `cells` | object | ? | cell lattice: `cell -> spec` |
+| `budget` | object | ? | `budget-calc`: window, trigger, prune-bytes, summary-budget |
+| `gates` | object | ? | finalization gates: `name -> gate spec` |
+| `hooks` | object | ? | per-cell hook lattice: `cell -> position -> hooks` |
+| `goal` | object | ? | stop condition as data (predicate spec) |
+| `soak` | object | ? | soak gate: `{ "n": runs }` |
+
+`budget-calc` members: `window` (`learned`/`fixed`, required), `trigger`
+(number, default 0.75), `prune-bytes` (int, default 500), `summary-budget`
+(EDN string). The in-image compiled form (`:nrepl/middleware`) is not on the
+wire; it is derived from the manifest by the mw spine.
+
+`gates` maps a gate name to a gate spec. A gate is a finalization hook (a row
+in `hooks` with `cell=finalize`), audited like every other hook via
+`hook_runs`; the name (`critic`/`todo`/`open-issues`) is a policy label, not a
+separate code path. Gate-spec members:
+
+| field | type | req | meaning |
+|---|---|---|---|
+| `cell` | string | yes | `finalize` (critic/todo/open-issues) |
+| `position` | string | yes | `pre` |
+| `verdict` | [string] | yes | the verdicts the check can produce: `pass` `fail` `nudge` `block` |
+| `gate` | string | ? | enforcement: `advisory` (default) or `blocking`; the operator's per-scope choice |
+
+Verdicts come from the hook's run: a command hook's exit gives `pass`/`fail`
+(`timeout` on timeout); a predicate hook's return value gives `pass`/`fail`/`nudge`/`block`.
+Enforcement is uniform: a `blocking` gate vetoes the step on `fail`/`timeout`/`block`
+and re-enters the loop on `nudge` (the reason is fed back as a transcript entry,
+bounded by `max-nudges`); an `advisory` gate records every verdict but never
+changes control flow. `block` is a strong `fail` — informational unless the
+gate is `blocking`. So `todo` (verdicts `pass nudge`) is registered `blocking`
+to make `nudge` → re-enter, `open-issues` (`pass nudge block`) `blocking` to
+make `block` → hard stop, and `critic` (`pass fail nudge`) defaults to
+`advisory` unless the operator opts a concrete check into `blocking`.
 
 ---
 
