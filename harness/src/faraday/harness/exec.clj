@@ -249,6 +249,15 @@
                     msg))))
      :pool-info (fn []
                   (when-let [p (:pool @state)] (sb-pool-info p)))
+     :sandbox-status (fn []
+                       ;; the agent-facing view: warm/cold + ip/tap + the live
+                       ;; egress allow-list, so the model sees the sandbox state
+                       ;; directly instead of reaching for the unrelated vm-pool
+                       ;; pool_stats/vm_start tools.
+                       (when-let [p (:pool @state)]
+                         (let [info (sb-pool-info p)
+                               vm (:vm @(:state p))]
+                           (assoc info :egress (when vm @(:egress vm))))))
      :close (fn []
               (when-let [p (:pool @state)]
                 (try (sb-close-pool! p) (catch Exception _ nil))))

@@ -67,7 +67,7 @@
          (str "  " (str/join " " cmd)))))
 
 (def read-only-tools
-  #{"board" "task_list" "task_show" "scope_list" "hook_list" "hooks_for" "pool_stats" "read_file"
+  #{"board" "task_list" "task_show" "scope_list" "hook_list" "hooks_for" "sandbox_status" "read_file"
     "list_tools" "cells" "cell_show" "loop_get" "snapshot" "restore"})
 
 (defn dispatch
@@ -317,14 +317,10 @@
     :desc "rewrite the editable loop surface: :rules [strings] and/or :turn-budget int"
     :args "{:rules [\"...\"] :turn-budget 96}"
     :parameters (obj {:rules {:type "array" :items {:type "string"}} :turn-budget {:type "integer"}})}
-   {:name "pool_stats"
-    :desc "warm VM pool stats"
+   {:name "sandbox_status"
+    :desc "the sandbox microVM state: warm/cold, ip, and the egress allow-list (the tools actually run in this VM, so this — not pool_stats/vm_start — is the right thing to check)"
     :args "{}"
     :parameters (obj {})}
-   {:name "vm_start"
-    :desc "start (warm) N VMs in the pool"
-    :args "{:n 3}"
-    :parameters (obj {:n {:type "integer"} :image {:type "string"}})}
    {:name "board"
     :desc "kanban board grouped by status"
     :args "{}"

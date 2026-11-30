@@ -147,7 +147,16 @@
                              (str "; the nix devShell " (:nix-flake sandbox-cfg) " is layered in (PATH + env vars)"))
                            (when (seq mounts)
                              (str "; mounts: "
-                                  (str/join ", " (map (fn [m] (str (:host m) " -> " (:guest m))) mounts))))))
+                                  (str/join ", " (map (fn [m] (str (:host m) " -> " (:guest m))) mounts))))
+                           ;; the agent must see the sandbox pool state, not the
+                           ;; unrelated vm-pool: name it warm/cold + the egress
+                           ;; allow-list so it checks sandbox_status instead of
+                           ;; re-trying vm_start/pool_stats.
+                           (let [st ((:sandbox-status sandbox))]
+                             (str "; sandbox VM is " (if (:warm? st) "warm (ready)" "cold")
+                                  "; egress allow-domains " (pr-str (get-in st [:egress :allow-domains]))
+                                  "; egress allow-ports " (pr-str (get-in st [:egress :allow-ports]))
+                                  ". Check it with sandbox_status — vm_start/pool_stats are a SEPARATE task-run pool, not this sandbox."))))
         shell-exec (if sandbox (:exec sandbox) exec/host-exec)
         hd (delay (try (tools/open proj-root) (catch Exception _ nil)))
         board (when (and (.isFile (java.io.File. (str proj-root "/.faraday/harness.db")))
@@ -194,6 +203,14 @@
                  (= "edit_file" name) (tools/edit-file proj-root args)
                  (= "write_file" name) (tools/write-file proj-root args)
                  (= "list_tools" name) (tools/list-tools)
+
+                 (= "sandbox_status" name)
+                 (if sandbox
+                   (let [st ((:sandbox-status sandbox))]
+                     (if st
+                       {:status :ok :exit 0 :stdout (pr-str st) :stderr ""}
+                       {:status :error :error "sandbox VM not booted yet"}))
+                   {:status :error :error "no sandbox (running with host exec)"})
 
                  (= "snapshot" name) (snapshot-tool @stores thread-id)
                  (= "restore" name) (restore-tool @stores thread-id args)
