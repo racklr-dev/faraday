@@ -18,6 +18,7 @@
             [faraday.harness.chat :as chat]
             [faraday.harness.config :as config]
             [faraday.harness.llm :as llm]
+            [faraday.harness.image :as image]
             [clojure.edn :as edn]
             [clojure.string :as str]
             [clojure.java.io :as io]
@@ -118,7 +119,11 @@
                 "          ~/.nodecode mounted at the sandbox user's home when present\n"
                 "  config [provider P | role R | agent A | model-step] [--check]\n"
                 "          print (or validate) the resolved settings.json surface:\n"
-                "          providers, roles, agents, and the escalation ladder\n")))
+                "          providers, roles, agents, and the escalation ladder\n"
+                "  world   scan | dump | restore [path] | stubs\n"
+                "          jolt.image migration: dump the whole faraday process to a\n"
+                "          portable world.jimg, restore it in another process, and list\n"
+                "          the open resources that travelled as stubs\n")))
 
 ;; -- commands ----------------------------------------------------------------
 
@@ -339,6 +344,36 @@
         (doseq [p (config/validate-config cfg)]
           (println "config: problem:" p))))))
 
+;; -- world: the jolt-image migration surface ----------------------------------
+
+(defn- cmd-world [args]
+  (let [{:keys [positional flags]} (parse-args args)
+        sub (first positional)
+        root (try (find-project-root) (catch Exception _ (invocation-cwd)))
+        dir (or (flag flags :dir) (str root "/.faraday/session"))]
+    (case sub
+      "scan" (let [s (image/world-scan)]
+               (if (empty? s)
+                 (println "world scan: clean — every loaded faraday var travels")
+                 (do (println (str "world scan: " (count s) " finding(s)"))
+                     (doseq [f s] (prn f)))))
+      "dump" (let [{:keys [path stubbed]} (image/world-dump! dir)]
+               (println (str "world image " path))
+               (when (seq stubbed)
+                 (println (str "  " (count stubbed) " stub(s):"))
+                 (doseq [s stubbed] (prn s))))
+      "restore" (let [path (or (second positional) (str dir "/world.jimg"))
+                      n (image/world-restore! path)]
+                  (println (str "restored " n " vars from " path))
+                  (when-let [st (seq (image/stubs))]
+                    (println (str (count st) " unresolved stub(s):"))
+                    (doseq [s st] (prn s))))
+      "stubs" (let [st (image/stubs)]
+                (if (seq st)
+                  (doseq [s st] (prn s))
+                  (println "(no unresolved stubs)")))
+      (usage))))
+
 ;; -- dispatch ----------------------------------------------------------------
 
 (defn -main [& args]
@@ -358,6 +393,7 @@
           "board" (cmd-board (rest args))
           "chat" (chat/cmd-chat (rest args))
           "config" (cmd-config (rest args))
+          "world" (cmd-world (rest args))
           "help" (usage)
           (do (println "unknown command:" (first args))
               (usage)))))

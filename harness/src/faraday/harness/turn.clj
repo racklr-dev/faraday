@@ -18,7 +18,8 @@
             [faraday.harness.guard :as guard]
             [faraday.harness.llm :as llm]
             [faraday.harness.stream :as stream]
-            [faraday.harness.tools :as tools]))
+            [faraday.harness.tools :as tools]
+            [faraday.harness.image :as image]))
 
 ;; -- dynamic seams ------------------------------------------------------------
 (def ^:dynamic *interrupt*
@@ -213,7 +214,7 @@
   Appends entries to `state` and clears :busy?; on a fault or stall sets :error.
   Safe to run on a worker thread (only ratom swaps, no widget touches)."
   [opts state entries]
-  (let [{:keys [call exec system max-turns max-stall max-repairs goal-fn context-budget guard cfg memory hooks summarize on-compress! thread-id]} opts
+  (let [{:keys [call exec system max-turns max-stall max-repairs goal-fn context-budget guard cfg memory hooks summarize on-compress! thread-id crash-dir]} opts
         ;; :system may be a 0-arity fn so standing cells/loop rules are re-read
         ;; each user turn (they ride every request); normalize to a string here.
         system (if (ifn? system) (system) system)
@@ -465,11 +466,21 @@
 
             (:fault outcome)
             (let [msg (:fault outcome)
-                  ex (:ex outcome)]
+                  ex (:ex outcome)
+                  crash-path (image/dump-crash!
+                              crash-dir thread-id
+                              {:error (when ex (Throwable->map ex))
+                               :thread-id thread-id
+                               :messages (:messages @state)
+                               :entries es
+                               :cfg (image/redact-cfg cfg)})]
               (emit! state (stream/completion (str "Turn stopped: " msg)))
               (swap! state assoc :busy? false :error msg)
               (binding [*out* *err*]
                 (println "TURN FAULT:" msg)
+                (when crash-path
+                  (println "  crash image:" crash-path)
+                  (println "  reopen it: jolt repl -> (require '[jolt.image :as i]) (def c (i/read-image " (pr-str crash-path) "))"))
                 (when ex (.printStackTrace ^Throwable ex))))
             (= :done outcome) (swap! state assoc :busy? false)
             (:fatal outcome)

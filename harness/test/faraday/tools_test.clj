@@ -52,7 +52,16 @@
   (check-true "prompt lists run_shell" (str/includes? tp "run_shell"))
   (check-true "prompt lists board" (str/includes? tp "board"))
   (check-true "prompt lists task_add" (str/includes? tp "task_add"))
-  (check-true "prompt lists run_jolt" (str/includes? tp "run_jolt")))
+  (check-true "prompt lists run_jolt" (str/includes? tp "run_jolt"))
+  (check-true "prompt lists snapshot" (str/includes? tp "snapshot"))
+  (check-true "prompt lists restore" (str/includes? tp "restore")))
+
+(check-true "snapshot and restore are read-only tools"
+            (and (contains? tools/read-only-tools "snapshot")
+                 (contains? tools/read-only-tools "restore")))
+(check-true "openai-tools carries snapshot and restore"
+            (let [names (set (map (comp :name :function) (tools/openai-tools)))]
+              (and (contains? names "snapshot") (contains? names "restore"))))
 
 (check-true "run-code-tool? knows run_jolt" (tools/run-code-tool? "run_jolt"))
 (check "run-code-tool? rejects run_shell" false (tools/run-code-tool? "run_shell"))

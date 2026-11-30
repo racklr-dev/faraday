@@ -67,6 +67,18 @@
 (check "a plain sentence is not a command"
         nil
         (cmds/resolve-command "not a command"))
+(check "/snapshot resolves to a snapshot action"
+        {:command "/snapshot" :rest nil :alias? false}
+        (update (cmds/resolve-command "/snapshot") :command :name))
+(check "/restore is an :input command"
+        :input
+        (get-in (cmds/resolve-command "/restore /tmp/x.jimg") [:command :kind]))
+(check "/load aliases /restore"
+        "/restore"
+        (get-in (cmds/resolve-command "/load") [:command :name]))
+(check "/world resolves to a world action"
+        {:command "/world" :rest nil :alias? false}
+        (update (cmds/resolve-command "/world") :command :name))
 
 ;; -- filter + picker ---------------------------------------------------------
 (check "filter-text extracts the token after the slash"
@@ -121,7 +133,7 @@
 ;; -- visible-window -------------------------------------------------------------
 (check "window: fits whole list"
         [0 (count cmds/builtin-commands)]
-        (cmds/visible-window (cmds/match-commands "") 0 25))
+        (cmds/visible-window (cmds/match-commands "") 0 (count cmds/builtin-commands)))
 (check "window: caps and centers the selection"
         [1 8]
         (cmds/visible-window (vec (range 20)) 5 8))

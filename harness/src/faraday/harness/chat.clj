@@ -12,6 +12,7 @@
             [faraday.harness.tools :as tools]
             [faraday.harness.cells :as cells]
             [faraday.harness.loop :as loop]
+            [faraday.harness.image :as image]
             [glimmer-tui.core :as tui]))
 
 (defn- chat-flags
@@ -68,6 +69,39 @@
                        (reduce (fn [mm spec] (assoc mm (:host spec) spec)) m coll))
                      {}
                      colls))))
+
+(defn- snapshot-tool
+  "snapshot: dump the session's durable transcript + salient facts to a portable
+  jolt image. The durable state is the last completed turn's checkpoint (this
+  turn's entries persist only after it ends). Returns the run_shell shape."
+  [stores thread-id]
+  (if (and stores thread-id (:dir stores))
+    (if-let [p (image/snapshot! (:dir stores)
+                                {:thread-id thread-id
+                                 :messages (session/resume stores thread-id)
+                                 :salient (session/salient stores thread-id)})]
+      {:status :ok :exit 0 :stdout (str "snapshot saved " p) :stderr ""}
+      {:status :error :exit 1 :stdout "" :stderr "snapshot failed" :error "snapshot failed"})
+    {:status :error :exit 1 :stdout "" :stderr "no session store" :error "no session store"}))
+
+(defn- restore-tool
+  "restore: read a jolt image back as this session's transcript. Returns the
+  run_shell shape."
+  [stores thread-id args]
+  (let [path (or (not-empty (str (:path args))) (str (:dir stores) "/snapshot.jimg"))]
+    (if (and stores thread-id (.isFile (java.io.File. path)))
+      (try
+        (let [v (image/restore! path)
+              msgs (or (:messages v) (when (vector? v) v) [])]
+          (session/checkpoint! stores thread-id msgs)
+          {:status :ok :exit 0 :stdout (str "restored " (count msgs) " messages from " path) :stderr ""})
+        (catch Exception e
+          {:status :error :exit 1 :stdout ""
+           :stderr (str "restore failed: " (or (ex-message e) "?"))
+           :error (str (or (ex-message e) "?"))}))
+      {:status :error :exit 1 :stdout ""
+       :stderr (str "no snapshot at " path)
+       :error (str "no snapshot at " path)})))
 
 (defn setup-chat
   "Build the chat opts + cleanup handles from flags. Returns {:opts :thread-id
@@ -160,6 +194,9 @@
                  (= "edit_file" name) (tools/edit-file proj-root args)
                  (= "write_file" name) (tools/write-file proj-root args)
                  (= "list_tools" name) (tools/list-tools)
+
+                 (= "snapshot" name) (snapshot-tool @stores thread-id)
+                 (= "restore" name) (restore-tool @stores thread-id args)
 
                  :else (tools/dispatch @hd proj-root @pool-ref name args)))
         opts (cond-> {:exec exec :session @stores :thread-id thread-id

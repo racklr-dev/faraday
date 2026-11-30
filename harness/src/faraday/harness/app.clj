@@ -31,6 +31,7 @@
             [faraday.harness.turn :as turn]
             [faraday.harness.cells :as cells]
             [faraday.harness.loop :as loop]
+            [faraday.harness.image :as image]
             [faraday.themes :as themes]
             [glimmer.core :as ui]
             [glimmer.ratom :as r]
@@ -322,6 +323,7 @@
                                       :interrupt interrupt
                                       :goal-fn (when task-id (task-done-goal task-id))
                                       :thread-id (deref-thread thread-id)
+                                      :crash-dir (some-> stores :dir)
                                       :on-compress! (fn [_] (reset! compressed? true))
                                       :cfg cfg :memory memory :hooks hooks :summarize summarize
                                       :guard (fn [tc entries]
@@ -918,6 +920,37 @@
                           (flash! (str "forked " new-id))))
                 :run (loop-run-command! (:rest resolved))
                 :spawn (spawn-command! (:rest resolved))
+                :snapshot
+                (if-let [dir (some-> stores :dir)]
+                  (let [p (image/snapshot! dir {:thread-id @thread-ref
+                                                :messages (:messages @state)
+                                                :redo (:redo @state)
+                                                :usage @usage})]
+                    (if p (flash! (str "snapshot saved " p)) (flash! "snapshot failed")))
+                  (flash! "no session store — snapshot unavailable"))
+                :restore
+                (let [dir (some-> stores :dir)
+                      path (or (not-empty (str/trim (str (:rest resolved))))
+                               (str dir "/snapshot.jimg"))]
+                  (if (and dir (.isFile (java.io.File. path)))
+                    (try
+                      (let [v (image/restore! path)
+                            msgs (or (:messages v) (when (vector? v) v) [])]
+                        (swap! state assoc :messages msgs :redo (or (:redo v) []) :error nil)
+                        (persist-transcript!)
+                        (flash! (str "restored " (count msgs) " messages from " path)))
+                      (catch Exception e
+                        (flash! (str "restore failed: " (or (ex-message e) "?")))))
+                    (flash! (str "no snapshot at " path))))
+                :world
+                (if-let [dir (some-> stores :dir)]
+                  (try
+                    (let [{:keys [path stubbed]} (image/world-dump! dir)]
+                      (flash! (str "world image " path
+                                   (when (seq stubbed) (str " · " (count stubbed) " stubs")))))
+                    (catch Exception e
+                      (flash! (str "world dump failed: " (or (ex-message e) "?")))))
+                  (flash! "no session store — world dump unavailable"))
                 (flash! (str (:name c) " — not wired yet"))))))
         close-dialog!
         (fn [] (reset! dialog nil))

@@ -69,6 +69,12 @@
         :sheet-id :effort :headless? true)
    (cmd "/tree" ["/agents" "/checkpoints"] :dialog "The agent fanout tree."
         :sheet-id :tree)
+   (cmd "/snapshot" [] :action "Save the live session as a jolt image."
+        :action-id :snapshot :headless? true)
+   (cmd "/restore" ["/load"] :input "Restore a jolt image into this session."
+        :action-id :restore :placeholder "path (default: .faraday/session/snapshot.jimg)")
+   (cmd "/world" [] :action "Dump the whole faraday process as a jolt image."
+        :action-id :world :headless? true)
    (cmd "/undo" ["/rewind" "/rollback"] :action "Rewind the last turn."
         :action-id :undo :headless? true)])
 

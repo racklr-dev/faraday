@@ -68,7 +68,7 @@
 
 (def read-only-tools
   #{"board" "task_list" "task_show" "scope_list" "hook_list" "hooks_for" "pool_stats" "read_file"
-    "list_tools" "cells" "cell_show" "loop_get"})
+    "list_tools" "cells" "cell_show" "loop_get" "snapshot" "restore"})
 
 (defn dispatch
   "Run a chat tool. `hd` is the harness DB, `root` the project root, `pool-handle`
@@ -359,7 +359,15 @@
    {:name "hooks_for"
     :desc "resolve the hooks a scope path injects"
     :args "{:rel-path \"src/db\"}"
-    :parameters (req {:rel-path {:type "string"}} ["rel-path"])}])
+    :parameters (req {:rel-path {:type "string"}} ["rel-path"])}
+   {:name "snapshot"
+    :desc "save this session's transcript + facts as a portable jolt image (.jimg)"
+    :args "{}"
+    :parameters (obj {})}
+   {:name "restore"
+    :desc "load a jolt image (.jimg) back into this session's transcript"
+    :args "{:path \".faraday/session/snapshot.jimg\"}"
+    :parameters (req {:path {:type "string"}} ["path"])}])
 
 (defn openai-tools
   "The OpenAI tools array (one {type function, function {name description
