@@ -106,6 +106,36 @@
               (println "   fix:  sudo usermod -aG kvm $USER    (then log out and back in)")))
         (System/exit 1)))))
 
+(def ^:private network-fail-re
+  #"(?i)(connection (timed out|refused)|could not resolve|network (is )?unreachable|no route to host|temporary failure in name resolution|name or service not known|getaddrinfo|resolve host)")
+
+(defn- argv-domain
+  "First hostname-looking token in an argv (URL, git@, or bare host)."
+  [argv]
+  (some (fn [a]
+          (let [s (str a)]
+            (second (re-find #"(?:https?://|git@|ssh://)?([a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.[a-z]{2,})" s))))
+        argv))
+
+(defn- argv-port
+  "First explicit :<port> in an argv, else infer from the scheme, else 443."
+  [argv]
+  (let [joined (str/join " " (map str argv))
+        explicit (second (re-find #":([0-9]{2,5})" joined))]
+    (or explicit
+        (cond (str/includes? joined "http://") 80
+              (str/includes? joined "git://") 9418
+              (str/includes? joined "ssh://") 22
+              :else 443))))
+
+(defn- egress-denied?
+  "True when a sandbox exec result looks like a network failure (the default-deny
+  egress dropped or sinkholed the request), distinct from an ordinary command
+  error."
+  [r]
+  (and (not (zero? (:exit r)))
+       (re-find network-fail-re (str (:stdout r) " " (:stderr r)))))
+
 (defn sandbox-exec-factory
   "Build a stateful tool executor over jolt.sandbox: a warm alpine microVM with
   the operator's cwd volume-mounted at its own absolute path (workspace-guest =
@@ -124,6 +154,7 @@
         sb-make-pool (requiring-resolve 'jolt.sandbox/make-pool)
         sb-pool-exec (requiring-resolve 'jolt.sandbox/pool-exec)
         sb-close-pool! (requiring-resolve 'jolt.sandbox/close-pool!)
+        sb-pool-add-egress! (requiring-resolve 'jolt.sandbox/pool-add-egress!)
         workspace (or (:workspace opts) (System/getProperty "user.dir"))
         mounts (:mounts opts)
         project-dir (or (:project-dir opts)
@@ -187,10 +218,15 @@
                                 :error "sandbox VM unreachable (recycled); retry"
                                 :fatal? false
                                 :retryable? true})
-                           {:status (if (zero? (:exit r)) :ok :error)
-                            :exit (:exit r)
-                            :stdout (:stdout r)
-                            :stderr (:stderr r)})))
+                           (let [res {:status (if (zero? (:exit r)) :ok :error)
+                                      :exit (:exit r)
+                                      :stdout (:stdout r)
+                                      :stderr (:stderr r)}]
+                             (if (and (egress-denied? r) (argv-domain argv))
+                               (assoc res :kind :egress-denied
+                                      :domain (argv-domain argv)
+                                      :port (argv-port argv))
+                               res)))))
                      (catch Exception e
                        (let [msg (str "sandbox exec failed (" (or (ex-message e) "?") ")")
                              boot? (nil? (:pool @state))]
@@ -209,5 +245,9 @@
                        msg))))
      :close (fn []
               (when-let [p (:pool @state)]
-                (try (sb-close-pool! p) (catch Exception _ nil))))}))
+                (try (sb-close-pool! p) (catch Exception _ nil))))
+     :add-egress! (fn [req]
+                    ;; live-edit the tapmasq allow-list behind a HITL 'allow'
+                    (when-let [p (:pool @state)]
+                      (sb-pool-add-egress! p {:domain (:domain req) :port (:port req)})))}))
 
