@@ -408,6 +408,7 @@
         call (or (:call opts)
                  (with-circuit-breaker breaker #(model-step @cfg strong % usage)))
         exec (or (:exec opts) exec/host-exec)
+        add-egress! (:add-egress! opts)
         ;; flash classifier is live only on the real model path; a test
         ;; :call seam means a fake model, so stay hermetic (regex floor only)
         classify (when-not (:call opts)
@@ -951,6 +952,21 @@
                     (catch Exception e
                       (flash! (str "world dump failed: " (or (ex-message e) "?")))))
                   (flash! "no session store — world dump unavailable"))
+                :allow
+                (if add-egress!
+                  (let [s (str/trim (str (:rest resolved)))
+                        [domain port] (let [[d p] (str/split s #":" 2)]
+                                        [d (when (seq p) (try (Long/parseLong p) (catch Exception _ nil)))])]
+                    (if (seq domain)
+                      (try
+                        (add-egress! {:domain domain :port (or port 443)})
+                        (flash! (str "allowed egress to " domain
+                                     (when port (str ":" port))
+                                     " — tell the agent to retry"))
+                        (catch Exception e
+                          (flash! (str "allow failed: " (or (ex-message e) "?")))))
+                      (flash! "usage: /allow github.com[:443]")))
+                  (flash! "no sandbox (start with --exec sandbox) — nothing to allow"))
                 (flash! (str (:name c) " — not wired yet"))))))
         close-dialog!
         (fn [] (reset! dialog nil))

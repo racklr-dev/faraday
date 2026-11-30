@@ -75,6 +75,8 @@
         :action-id :restore :placeholder "path (default: .faraday/session/snapshot.jimg)")
    (cmd "/world" [] :action "Dump the whole faraday process as a jolt image."
         :action-id :world :headless? true)
+   (cmd "/allow" [] :input "Allow sandbox egress to a domain (and optional port)."
+        :action-id :allow :placeholder "github.com:443")
    (cmd "/undo" ["/rewind" "/rollback"] :action "Rewind the last turn."
         :action-id :undo :headless? true)])
 
