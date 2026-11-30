@@ -409,6 +409,8 @@
                  (with-circuit-breaker breaker #(model-step @cfg strong % usage)))
         exec (or (:exec opts) exec/host-exec)
         add-egress! (:add-egress! opts)
+        pool-info (:pool-info opts)
+        warm! (:warm! opts)
         ;; flash classifier is live only on the real model path; a test
         ;; :call seam means a fake model, so stay hermetic (regex floor only)
         classify (when-not (:call opts)
@@ -967,6 +969,22 @@
                           (flash! (str "allow failed: " (or (ex-message e) "?")))))
                       (flash! "usage: /allow github.com[:443]")))
                   (flash! "no sandbox (start with --exec sandbox) — nothing to allow"))
+                :pool
+                (if pool-info
+                  (let [info (pool-info)]
+                    (if (:warm? info)
+                      (flash! (str "pool warm" (when (:busy? info) " (busy)")
+                                   " · ip " (:ip info) " · tap " (:tap info)))
+                      (flash! "pool cold — no VM booted yet (run /vm-start to warm it)")))
+                  (flash! "no sandbox (start with --exec sandbox) — no pool"))
+                :vm-start
+                (if warm!
+                  (try
+                    (warm!)
+                    (flash! "sandbox VM warmed")
+                    (catch Exception e
+                      (flash! (str "warm failed: " (or (ex-message e) "?")))))
+                  (flash! "no sandbox (start with --exec sandbox) — nothing to warm"))
                 (flash! (str (:name c) " — not wired yet"))))))
         close-dialog!
         (fn [] (reset! dialog nil))

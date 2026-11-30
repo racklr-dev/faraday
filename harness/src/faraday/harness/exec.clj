@@ -155,6 +155,8 @@
         sb-pool-exec (requiring-resolve 'jolt.sandbox/pool-exec)
         sb-close-pool! (requiring-resolve 'jolt.sandbox/close-pool!)
         sb-pool-add-egress! (requiring-resolve 'jolt.sandbox/pool-add-egress!)
+        sb-pool-warm! (requiring-resolve 'jolt.sandbox/pool-warm!)
+        sb-pool-info (requiring-resolve 'jolt.sandbox/pool-info)
         workspace (or (:workspace opts) (System/getProperty "user.dir"))
         mounts (:mounts opts)
         project-dir (or (:project-dir opts)
@@ -235,14 +237,18 @@
                            (recycle-pool!))
                          {:status :error :error msg :fatal? boot?}))))))))
      :warm! (fn []
-              ;; boot the pool eagerly so faraday starts with a warm VM
-              ;; instead of paying the boot (and any boot failure) on the
-              ;; first tool call. Returns nil on success, else the error string.
-              (try (ensure-pool!) nil
-                   (catch Exception e
-                     (let [msg (str "sandbox boot failed (" (or (ex-message e) "?") ")")]
-                       (swap! state assoc :failed? true :boot-error msg)
-                       msg))))
+              ;; boot the pool eagerly so faraday starts with a warm VM instead
+              ;; of paying the boot (and any boot failure) on the first tool
+              ;; call. Returns nil on success, else the error string.
+              (try
+                (sb-pool-warm! (ensure-pool!))
+                nil
+                (catch Exception e
+                  (let [msg (str "sandbox boot failed (" (or (ex-message e) "?") ")")]
+                    (swap! state assoc :failed? true :boot-error msg)
+                    msg))))
+     :pool-info (fn []
+                  (when-let [p (:pool @state)] (sb-pool-info p)))
      :close (fn []
               (when-let [p (:pool @state)]
                 (try (sb-close-pool! p) (catch Exception _ nil))))

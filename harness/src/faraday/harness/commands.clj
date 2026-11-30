@@ -23,8 +23,10 @@
   :input (ask for one line, then run). :headless? commands also answer outside
   the terminal shell (web console, chat room, eval) — the same contract nodecode
   keeps for its built-ins."
-  [(cmd "/help" [] :dialog "Show commands and key bindings."
-        :sheet-id :help :headless? true)
+  [(cmd "/allow" [] :input "Allow sandbox egress to a domain (and optional port)."
+        :action-id :allow :placeholder "github.com:443")
+   (cmd "/board" [] :dialog "Kanban by status."
+        :sheet-id :board)
    (cmd "/clear" ["/new" "/reset"] :action "Start a fresh session."
         :action-id :clear :headless? true)
    (cmd "/compact" [] :action "Compact the session context."
@@ -39,6 +41,8 @@
         :action-id :export :placeholder "path (default: this folder)")
    (cmd "/fork" [] :action "Fork a new session at the current head."
         :action-id :fork)
+   (cmd "/help" [] :dialog "Show commands and key bindings."
+        :sheet-id :help :headless? true)
    (cmd "/history" ["/recall"] :dialog "Pick a past prompt into the composer."
         :sheet-id :history)
    (cmd "/init" [] :action "Scaffold .faraday/settings.json."
@@ -47,38 +51,38 @@
         :sheet-id :memory)
    (cmd "/models" ["/model"] :dialog "Show or change the main and backup models."
         :sheet-id :models :headless? true)
+   (cmd "/pool" ["/vm"] :action "Show the sandbox pool and VM stats."
+        :action-id :pool :headless? true)
    (cmd "/privacy" [] :action "Where faraday sends data."
         :action-id :privacy :headless? true)
    (cmd "/quit" ["/exit" "/bye"] :action "Exit faraday."
         :action-id :quit)
    (cmd "/redo" ["/forward"] :action "Return to the branch the last rewind left."
         :action-id :redo :headless? true)
+   (cmd "/restore" ["/load"] :input "Restore a jolt image into this session."
+        :action-id :restore :placeholder "path (default: .faraday/session/snapshot.jimg)")
    (cmd "/run" [] :input "Run a task or a loop manifest end to end."
         :action-id :run :placeholder "task-id or manifest.edn")
    (cmd "/settings" ["/preferences" "/options"] :dialog "Browse and change settings."
         :sheet-id :settings)
+   (cmd "/snapshot" [] :action "Save the live session as a jolt image."
+        :action-id :snapshot :headless? true)
    (cmd "/spawn" [] :input "Fan out subagents from a loop manifest."
         :action-id :spawn :placeholder "manifest.edn (or N)")
    (cmd "/status" [] :action "Show session state."
         :action-id :status :headless? true)
    (cmd "/task" [] :input "Taskboard actions: add, list, start, close, show."
         :action-id :task :placeholder "add|list|start|close|show ...")
-   (cmd "/board" [] :dialog "Kanban by status."
-        :sheet-id :board)
    (cmd "/think" ["/effort" "/reasoning" "/thinking"] :dialog "The model's reasoning rungs."
         :sheet-id :effort :headless? true)
    (cmd "/tree" ["/agents" "/checkpoints"] :dialog "The agent fanout tree."
         :sheet-id :tree)
-   (cmd "/snapshot" [] :action "Save the live session as a jolt image."
-        :action-id :snapshot :headless? true)
-   (cmd "/restore" ["/load"] :input "Restore a jolt image into this session."
-        :action-id :restore :placeholder "path (default: .faraday/session/snapshot.jimg)")
-   (cmd "/world" [] :action "Dump the whole faraday process as a jolt image."
-        :action-id :world :headless? true)
-   (cmd "/allow" [] :input "Allow sandbox egress to a domain (and optional port)."
-        :action-id :allow :placeholder "github.com:443")
    (cmd "/undo" ["/rewind" "/rollback"] :action "Rewind the last turn."
-        :action-id :undo :headless? true)])
+        :action-id :undo :headless? true)
+   (cmd "/vm-start" ["/warm"] :action "Boot (warm) the sandbox VM."
+        :action-id :vm-start)
+   (cmd "/world" [] :action "Dump the whole faraday process as a jolt image."
+        :action-id :world :headless? true)])
 
 (defn commands
   "The command registry, ordered by name (stable across calls)."

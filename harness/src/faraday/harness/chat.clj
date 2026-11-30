@@ -202,7 +202,9 @@
         opts (cond-> {:exec exec :session @stores :thread-id thread-id
                       :cwd root :proj-root proj-root :harness hd :board board
                       :boot-context boot-context
-                      :add-egress! (when sandbox (:add-egress! sandbox))}
+                      :add-egress! (when sandbox (:add-egress! sandbox))
+                      :pool-info (when sandbox (:pool-info sandbox))
+                      :warm! (when sandbox (:warm! sandbox))}
                sandbox-ctx (assoc :sandbox-context sandbox-ctx)
                (:model flags) (assoc :model (:model flags))
                (:base-url flags) (assoc :base-url (:base-url flags))

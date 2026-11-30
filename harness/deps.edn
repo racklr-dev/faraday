@@ -60,7 +60,7 @@
 
         racklr-dev/jolt-sandbox
         {:git/url "https://github.com/racklr-dev/jolt-sandbox"
-         :git/sha "accc2ba58a9ad2866bdbd292d92a007321bdf991"}
+         :git/sha "4bf1187b96939857f76cdcc0651d0c576f6ea541"}
 
         racklr-dev/faraday-console
         {:local/root "../console"}}}
