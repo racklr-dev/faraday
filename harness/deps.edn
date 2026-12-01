@@ -62,5 +62,9 @@
         {:git/url "https://github.com/racklr-dev/jolt-sandbox"
          :git/sha "010afc68404346b467eaab5662ad30d81acce662"}
 
+        io.github.jlt-commons/ensemble
+        {:git/url "https://github.com/jlt-commons/ensemble"
+         :git/sha "40376c6c6e4c42bef44268835a916cac59a5463d"}
+
         racklr-dev/faraday-console
         {:local/root "../console"}}}
