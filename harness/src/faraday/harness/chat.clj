@@ -13,6 +13,7 @@
             [faraday.harness.cells :as cells]
             [faraday.harness.loop :as loop]
             [faraday.harness.image :as image]
+            [jolt.host :as host]
             [glimmer-tui.core :as tui]))
 
 (defn- chat-flags
@@ -211,6 +212,13 @@
                        {:status :ok :exit 0 :stdout (pr-str st) :stderr ""}
                        {:status :error :error "sandbox VM not booted yet"}))
                    {:status :error :error "no sandbox (running with host exec)"})
+
+                 (= "eval_self" name)
+                 (try
+                   (let [r (host/eval-string (str (:code args)))]
+                     {:status :ok :exit 0 :stdout (pr-str r) :stderr ""})
+                   (catch Exception e
+                     {:status :error :error (str "eval_self failed: " (ex-message e))}))
 
                  (= "snapshot" name) (snapshot-tool @stores thread-id)
                  (= "restore" name) (restore-tool @stores thread-id args)

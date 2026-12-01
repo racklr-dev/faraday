@@ -321,6 +321,10 @@
     :desc "the sandbox microVM state: warm/cold, ip, and the egress allow-list (the tools actually run in this VM, so this — not pool_stats/vm_start — is the right thing to check)"
     :args "{}"
     :parameters (obj {})}
+   {:name "eval_self"
+    :desc "evaluate a Clojure form in the running faraday harness itself — redefine faraday's own functions (hot-reload). Use it to fix the harness's behavior; use fully-qualified names like (defn faraday.harness.tools/foo ...)."
+    :args "{:code \"(defn ...)\"}"
+    :parameters (req {:code {:type "string"}} ["code"])}
    {:name "board"
     :desc "kanban board grouped by status"
     :args "{}"
