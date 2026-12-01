@@ -17,7 +17,9 @@
   (:require [ensemble.gen-server :as gs]
             [ensemble.supervisor :as sup]
             [ensemble.application :as app]
-            [jolt.sandbox :as sb]))
+            [jolt.sandbox :as sb]
+            [faraday.harness.tools :as tools]
+            [clojure.string :as str]))
 
 ;; -- the sandbox worker --------------------------------------------------------
 ;; One warm VM = one gen_server. Boot is lazy (first :exec); :warm! on init is
@@ -158,6 +160,51 @@
 (defn start! [opts]
   (app/load! (application-spec opts))
   (app/start! :faraday.sandbox))
+
+;; -- chat drop-in -------------------------------------------------------------
+;; A drop-in replacement for faraday.harness.exec/sandbox-exec-factory, so the
+;; chat can ride the OTP tree instead of the hand-rolled pool. Fail-closed and
+;; recycle-on-crash come from the supervisor (a crashed worker restarts; a
+;; failed boot is a start error), so this is thinner than the hand-rolled one.
+
+(defn- argv->cmd [argv]
+  (str/join " " (map (fn [s] (str "'" (str/replace (str s) "'" "'\\''") "'")) argv)))
+
+(defn sandbox-exec-factory
+  "Returns the same shape as faraday.harness.exec/sandbox-exec-factory:
+  {:exec :warm! :close :pool-info :sandbox-status :add-egress!}, backed by the
+  OTP pool + Sandbox workers. One held sandbox is reused across execs (matching
+  the single-warm-VM chat)."
+  [opts]
+  (let [state (atom {:pool nil :held nil})
+        ensure-pool! (fn [] (or (:pool @state)
+                                (let [p (start-pool opts)] (swap! state assoc :pool p) p)))
+        held! (fn [] (or (:held @state)
+                         (let [h (acquire (ensure-pool!) {})] (swap! state assoc :held h) h)))]
+    {:exec (fn [name args]
+             (cond
+               (not (or (contains? #{"run_shell" "shell" "exec"} name)
+                        (tools/run-code-tool? name)))
+               {:status :error :error (str "unknown tool " (pr-str name))}
+
+               :else
+               (let [argv (if (tools/run-code-tool? name)
+                            (:argv (tools/run-code-argv name (:code args)
+                                                        (or (:workspace opts) (System/getProperty "user.dir"))))
+                            (:argv args))]
+                 (if (not (and (vector? argv) (seq argv)))
+                   {:status :error :error "tool args must be {:argv [..]} or {:code \"...\"}"}
+                   (try
+                     (let [r (exec (held!) (argv->cmd argv))]
+                       {:status (if (zero? (:exit r)) :ok :error)
+                        :exit (:exit r) :stdout (:stdout r) :stderr (:stderr r)})
+                     (catch Exception e
+                       {:status :error :error (str "sandbox exec failed: " (ex-message e))}))))))
+     :warm! (fn [] (try (held!) nil (catch Exception e (str "sandbox boot failed: " (ex-message e)))))
+     :close (fn [] (when-let [p (:pool @state)] (try (gs/stop! p) (catch Exception _ nil))))
+     :pool-info (fn [] (try (status (held!)) (catch Exception _ {:warm? false})))
+     :sandbox-status (fn [] (try (status (held!)) (catch Exception _ {:warm? false})))
+     :add-egress! (fn [req] (add-egress (held!) req))}))
 
 ;; -- self-improvement as a supervised tree ------------------------------------
 ;; A hangup (fault/stall) raises an exit signal; the supervisor restarts the

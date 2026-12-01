@@ -47,6 +47,18 @@
            (fe/exec s "ls"))
     (gs/stop! s)))
 
+;; -- the chat drop-in: same shape as sandbox-exec-factory --------------------
+(with-fake-sandbox
+  (let [f (fe/sandbox-exec-factory {:image "alpine:3.20"})]
+    (check "warm! boots without error" nil ((:warm! f)))
+    (check "exec run_shell routes argv" {:status :ok :exit 0 :stdout "ran 'ls' '-la'" :stderr ""}
+           ((:exec f) "run_shell" {:argv ["ls" "-la"]}))
+    (check "add-egress! live-edits" {:domain "github.com" :port 443}
+           ((:add-egress! f) {:domain "github.com" :port 443}))
+    (check "pool-info reports the sandbox" {:warm? true :ip "10.0.0.1" :tap "jolt1"}
+           ((:pool-info f)))
+    ((:close f))))
+
 ;; -- the pool: acquire / LRU reuse / stats -----------------------------------
 (with-fake-sandbox
   (let [pool (fe/start-pool {:image "alpine:3.20" :max-warm 2})
