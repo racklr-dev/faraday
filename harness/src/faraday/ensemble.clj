@@ -2,44 +2,40 @@
 ;; jlt-commons/ensemble (actors + gen_server + supervisors + applications on
 ;; jolt's native fibers).
 ;;
-;; The mapping we stop hand-rolling and inherit from 30 years of OTP:
+;;   one warm sandbox VM (jolt.sandbox)  = one Sandbox gen_server (a worker)
+;;   the pool (acquire/release/LRU)       = one SandboxPool gen_server that
+;;                                           manages a :simple-one-for-one
+;;                                           supervisor of sandbox workers
+;;   admission / fail-closed              = :admission fn checked before boot
+;;   crash / recycle                      = the supervisor's restart strategy
+;;   idle-sandbox suspension              = :hibernate / passivate! (jolt.image)
 ;;
-;;   one warm sandbox VM (jolt.sandbox)   = one gen_server worker
-;;   the pool (acquire/release/LRU)        = a :simple-one-for-one supervisor
-;;                                             + a registry for reuse-by-key
-;;   admission / fail-closed               = the child's init guard + :restart
-;;   idle-sandbox suspension               = :hibernate (in-memory) and
-;;                                             passivate! (jolt.image -> .jimg)
-;;   self-improvement (reflect/eval/check) = a supervisor tree of workers
-;;
-;; passivate! is the fasl/jimg seam: the sandbox worker's resume continuation is
-;; written with jolt.image and read back on the next exec, exactly the primitive
+;; passivate! is the fasl/jimg seam: the worker's resume continuation is written
+;; with jolt.image and read back on the next exec, the primitive
 ;; faraday.harness.image already wraps.
 (ns faraday.ensemble
   (:require [ensemble.gen-server :as gs]
             [ensemble.supervisor :as sup]
             [ensemble.application :as app]
-            [ensemble.actor :as act]
-            [ensemble.registry :as registry]
             [jolt.sandbox :as sb]))
 
 ;; -- the sandbox worker --------------------------------------------------------
-;; One warm VM = one gen_server. The state is the jolt.sandbox handle plus the
-;; live egress allow-list. Boot is lazy (first :exec), matching today's pool;
-;; :warm! on init is the eager variant.
+;; One warm VM = one gen_server. Boot is lazy (first :exec); :warm! on init is
+;; the eager variant. An :admission fn (in opts) that returns falsy stops init
+;; with :admission-denied, which a supervisor reports as a clean start-error.
 
 (defrecord Sandbox [opts]
   gs/Server
-  (init [_]
-    ;; TODO: (sb/make-sandbox opts) here to boot eagerly, or nil for lazy boot.
-    ;; Fail fast here (admission + KVM preflight) and return [:stop reason]
-    ;; so the supervisor sees a clean start error instead of a half-live VM.
-    [:ok {:handle nil :egress {:allow-domains [] :allow-ports []}}])
+  (init [this]
+    (let [admit (:admission (:opts this))]
+      (if (and admit (not (admit (:opts this))))
+        [:stop :admission-denied]
+        [:ok {:handle nil :egress {:allow-domains [] :allow-ports []}}])))
   (handle-call [this req _from {:keys [handle] :as st}]
     (case (first req)
-      :warm  ;; boot eagerly (idempotent)
+      :warm
       [:reply :warm (assoc st :handle (or handle (sb/make-sandbox (:opts this))))]
-      :exec  ;; run a command on the VM
+      :exec
       (let [h (or handle (sb/make-sandbox (:opts this)))
             r (sb/exec h (second req))]
         [:reply r (assoc st :handle h)])
@@ -47,7 +43,6 @@
       [:reply (sb/status handle) st]
       :add-egress
       [:reply (sb/add-egress! handle (second req)) st]
-      ;; unknown call -> [:reply {:error :unknown-request} st], as OTP
       [:reply {:status :error :error (str "unknown " (pr-str req))} st]))
   (handle-cast [_ _ st] [:noreply st])
   (handle-info [_ _ st] [:noreply st])
@@ -57,25 +52,89 @@
 (defn start-sandbox [opts & {:as start-opts}]
   (gs/start-link (->Sandbox opts) (merge {:trap true} start-opts)))
 
-;; -- the pool = a :simple-one-for-one supervisor ------------------------------
-;; One spec as a template; (sup/start-child! pool args) boots a sandbox for a
-;; key (image/cache-dir). Reuse/LRU is a registry of live sandbox pids keyed by
-;; the boot-opts; the supervisor only owns restart + shutdown semantics.
+;; -- the pool = a manager gen_server over a supervisor ------------------------
+;; The pool serializes acquire/release through its mailbox (concurrency-safe),
+;; keys the warm set by the boot-opts, reuses the most-recently-released warm
+;; sandbox for a key, and evicts the LRU warm sandbox past :max-warm.
 
-(defn start-pool [opts]
-  ;; :simple-one-for-one: one spec as a template; start-child! boots a sandbox
-  ;; per key. TODO: a registry for key->pid reuse + an admission hook in init.
-  (sup/start {:strategy :simple-one-for-one :intensity 3 :period 10}
-             [{:id :sandbox
-               :start (fn [boot-opts] (start-sandbox (merge opts boot-opts)))
-               :restart :transient
-               :shutdown 5000
-               :type :worker}]))
+(defn- lru-key [warm]
+  (first (apply min-key (fn [[_ v]] (:stamp v)) warm)))
+
+(defn- evict-lru [st]
+  (if (> (count (:warm st)) (:max-warm st))
+    (let [k (lru-key (:warm st))
+          pid (get-in st [:warm k :pid])]
+      (try (sup/terminate-child! (:sup st) pid) (catch Exception _ nil))
+      (update st :warm dissoc k))
+    st))
+
+(defrecord SandboxPool [opts]
+  gs/Server
+  (init [this]
+    (let [sup (sup/start {:strategy :simple-one-for-one :intensity 3 :period 10}
+                         [{:id :sandbox
+                           :start (fn [bo] (start-sandbox (merge (:opts this) bo)))
+                           :restart :transient
+                           :shutdown 5000
+                           :type :worker}])]
+      [:ok {:sup sup
+            :warm {} :busy {} :stamp 0
+            :max-warm (or (:max-warm (:opts this)) 4)
+            :admission (:admission (:opts this))}]))
+  (handle-call [this req _from st]
+    (case (first req)
+      :acquire
+      (let [key (second req)
+            boot-opts (merge (:opts this) key)]
+        (cond
+          (and (:admission st) (not ((:admission st) boot-opts)))
+          [:reply {:error :admission-denied} st]
+
+          (contains? (:warm st) key)
+          (let [pid (get-in st [:warm key :pid])]
+            [:reply pid (-> st (update :warm dissoc key) (assoc-in [:busy pid] key))])
+
+          (< (+ (count (:busy st)) (count (:warm st))) (:max-warm st))
+          (let [pid (sup/start-child! (:sup st) [boot-opts])]
+            [:reply pid (assoc-in st [:busy pid] key)])
+
+          :else
+          [:reply {:error :pool-full} st]))
+
+      :release
+      (let [pid (second req)
+            key (get-in st [:busy pid])]
+        (if key
+          (let [stamp (inc (:stamp st))]
+            [:reply :ok (evict-lru (-> st
+                                       (update :busy dissoc pid)
+                                       (assoc-in [:warm key] {:pid pid :stamp stamp})
+                                       (assoc :stamp stamp)))])
+          [:reply {:error :not-held} st]))
+
+      :stats
+      [:reply {:warm (count (:warm st))
+               :total (+ (count (:busy st)) (count (:warm st)))} st]
+
+      [:reply {:error (str "unknown " (pr-str req))} st]))
+  (terminate [_ _reason {:keys [sup]}]
+    (when sup (try (sup/stop! sup) (catch Exception _ nil)))))
+
+(defn start-pool [opts & {:as start-opts}]
+  (gs/start (->SandboxPool opts) (merge {:trap true} start-opts)))
 
 (defn acquire [pool boot-opts]
-  ;; TODO: registry lookup by key first; else boot a fresh sandbox child.
-  ;; Returns the child actor; the caller execs through it via gs/call!.
-  (sup/start-child! pool [boot-opts]))
+  (let [r (gs/call! pool [:acquire boot-opts])]
+    (when (and (map? r) (:error r)) (throw (ex-info "acquire" {:reason (:error r)})))
+    r))
+
+(defn release [pool pid]
+  (let [r (gs/call! pool [:release pid])]
+    (when (and (map? r) (:error r)) (throw (ex-info "release" {:reason (:error r)})))
+    r))
+
+(defn stats [pool]
+  (gs/call! pool [:stats]))
 
 (defn exec [sandbox-pid cmd]
   (gs/call! sandbox-pid [:exec cmd]))
@@ -106,8 +165,6 @@
 ;; own :transient workers so a bad self-edit can't take the tree down.
 
 (defn start-improvement-tree []
-  ;; TODO: three children under a :one-for-one supervisor:
-  ;;   :reflect    (gen_server that distills a hangup -> improvement note)
-  ;;   :eval       (:transient; applies eval_self + validate-harness!)
-  ;;   :checkpoint (:transient; checkpoint! the world image)
+  ;; TODO: :reflect / :eval / :checkpoint children under a :one-for-one
+  ;; supervisor (see faraday.harness.self for the primitives they wrap).
   (sup/start {:strategy :one-for-one} []))

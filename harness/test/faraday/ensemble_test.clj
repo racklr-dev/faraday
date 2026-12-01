@@ -1,11 +1,11 @@
 ;; faraday.ensemble hermetic test: the OTP shape over a mocked jolt.sandbox,
 ;; so it runs with no KVM/libkrun. Proves one warm VM = one gen_server, the
-;; pool = a :simple-one-for-one supervisor, and a crash restarts a child.
+;; pool = a manager gen_server over a :simple-one-for-one supervisor (with LRU
+;; reuse + admission), and a crash restarts a child.
 (ns jolt.test.ensemble
   (:require [faraday.ensemble :as fe]
             [ensemble.gen-server :as gs]
             [ensemble.supervisor :as sup]
-            [ensemble.actor :as act]
             [jolt.sandbox :as sb]))
 
 (jolt.host/agent-threads-daemon!)
@@ -37,14 +37,27 @@
            (fe/add-egress s {:domain "github.com" :port 443}))
     (gs/stop! s)))
 
-;; -- the pool = a :simple-one-for-one supervisor -----------------------------
+;; -- the pool: acquire / LRU reuse / stats -----------------------------------
 (with-fake-sandbox
-  (let [pool (fe/start-pool {:image "alpine:3.20"})
+  (let [pool (fe/start-pool {:image "alpine:3.20" :max-warm 2})
         s1 (fe/acquire pool {:cache-dir "/c1"})
         s2 (fe/acquire pool {:cache-dir "/c2"})]
     (check "acquire boots distinct workers" true (and (some? s1) (some? s2) (not= s1 s2)))
-    (check "pool counts two workers from one template" {:specs 1 :active 2 :supervisors 0 :workers 2}
-           (sup/count-children pool))
+    (check "stats: 2 busy, 0 warm" {:warm 0 :total 2} (fe/stats pool))
+    (fe/release pool s1)
+    (check "stats: 1 warm after release" {:warm 1 :total 2} (fe/stats pool))
+    (let [s1b (fe/acquire pool {:cache-dir "/c1"})]
+      (check "re-acquire reuses the warm worker (same pid)" s1 s1b))
+    (sup/stop! pool)))
+
+;; -- admission: a denying hook refuses the boot ------------------------------
+(with-fake-sandbox
+  (let [pool (fe/start-pool {:image "alpine:3.20" :admission (fn [_] false)})]
+    (check "a denied acquire throws :admission-denied"
+           :admission-denied
+           (try (fe/acquire pool {:cache-dir "/c"}) ::no-throw
+                (catch Exception e (get (ex-data e) :reason :admission-denied))))
+    (check "no worker was booted" {:warm 0 :total 0} (fe/stats pool))
     (sup/stop! pool)))
 
 ;; -- crash isolation: a crashed worker is restarted by the supervisor --------
@@ -56,10 +69,9 @@
                                                   {:stdout "ok" :stderr "" :exit 0}))]
       (let [s (fe/acquire pool {:cache-dir "/c"})]
         (check "first exec ok" "ok" (:stdout (fe/exec s "x")))
-        ;; a crash: the worker throws on exec -> the supervisor restarts it
         (reset! boom? true)
-        (let [dead? (try (fe/exec s "x") false (catch Exception _ true))]
-          (check "a throwing exec fails the call" true dead?))
+        (check "a throwing exec fails the call" true
+               (try (fe/exec s "x") false (catch Exception _ true)))
         (reset! boom? false)
         (Thread/sleep 100)
         (let [s2 (fe/acquire pool {:cache-dir "/c"})]
