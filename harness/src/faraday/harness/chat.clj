@@ -8,6 +8,7 @@
             [faraday.harness.bootstrap :as bootstrap]
             [faraday.harness.config :as config]
             [faraday.harness.exec :as exec]
+            [faraday.ensemble :as ensemble]
             [faraday.harness.session :as session]
             [faraday.harness.tools :as tools]
             [faraday.harness.cells :as cells]
@@ -131,7 +132,7 @@
                                           {}))))
                     (session/default-thread-id))
         sandbox (when (= "sandbox" exec-mode)
-                  (exec/sandbox-exec-factory {:workspace (System/getProperty "user.dir")
+                  (ensemble/sandbox-exec-factory {:workspace (System/getProperty "user.dir")
                                          :mounts mounts
                                          :packages (:apk-packages sandbox-cfg)
                                          :nix-flake (:nix-flake sandbox-cfg)

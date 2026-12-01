@@ -1,4 +1,14 @@
 ;; faraday-pool: warm VM pool + snapshot hibernate.
+;;
+;; DEPRECATED — being retired onto faraday.ensemble (the OTP re-expression).
+;; The chat already runs its sandbox through faraday.ensemble (a Sandbox
+;; gen_server over a :simple-one-for-one supervisor); the only remaining live
+;; consumer of this module is faraday.harness.run (run-task! fan-out, which
+;; needs hibernate/restore). Migration: port hibernate/restore onto
+;; jolt.sandbox's save-snapshot!/restore-snapshot! (already on the sandbox),
+;; then run.clj acquires/releases faraday.ensemble sandboxes and this module
+;; is deleted. See the board task "retire faraday.pool onto faraday.ensemble".
+;;
 ;; A pool keeps a bounded set of microVMs (jolt-microvm) keyed by image:
 ;; acquire reuses the most recently released warm VM for the image, boots one
 ;; while the live count is under :max-warm, and blocks until a release when

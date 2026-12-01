@@ -167,6 +167,38 @@
 ;; recycle-on-crash come from the supervisor (a crashed worker restarts; a
 ;; failed boot is a start error), so this is thinner than the hand-rolled one.
 
+(def ^:private dump-guard-re
+  #"(?:(?:^|[;&|]\s*)|(?:bash|sh)\s+(?:-lc|-c)\s+)(?:cat\s+\S|head\s+-n\s*[0-9]{4,}\s+\S)")
+
+(defn- dump-guard
+  "A guidance message when argv would dump a whole file, else nil."
+  [argv]
+  (let [cmd (str/join " " (map str argv))]
+    (when (re-find dump-guard-re cmd)
+      (str "Don't cat/head a whole file — it floods the context. Use the read_file tool (read_file {:path \"rel/path\"}; add :start/:end for a line range on a large file)."))))
+
+(def ^:private network-fail-re
+  #"(?i)(connection (timed out|refused)|could not resolve|network (is )?unreachable|no route to host|temporary failure in name resolution|name or service not known|getaddrinfo|resolve host)")
+
+(defn- argv-domain [argv]
+  (some (fn [a]
+          (let [s (str a)]
+            (second (re-find #"(?:https?://|git@|ssh://)?([a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.[a-z]{2,})" s))))
+        argv))
+
+(defn- argv-port [argv]
+  (let [joined (str/join " " (map str argv))
+        explicit (second (re-find #":([0-9]{2,5})" joined))]
+    (or explicit
+        (cond (str/includes? joined "http://") 80
+              (str/includes? joined "git://") 9418
+              (str/includes? joined "ssh://") 22
+              :else 443))))
+
+(defn- egress-denied? [r]
+  (and (not (zero? (:exit r)))
+       (re-find network-fail-re (str (:stdout r) " " (:stderr r)))))
+
 (defn- argv->cmd [argv]
   (str/join " " (map (fn [s] (str "'" (str/replace (str s) "'" "'\\''") "'")) argv)))
 
@@ -192,12 +224,21 @@
                             (:argv (tools/run-code-argv name (:code args)
                                                         (or (:workspace opts) (System/getProperty "user.dir"))))
                             (:argv args))]
-                 (if (not (and (vector? argv) (seq argv)))
+                 (cond
+                   (not (and (vector? argv) (seq argv)))
                    {:status :error :error "tool args must be {:argv [..]} or {:code \"...\"}"}
+
+                   (dump-guard argv)
+                   {:status :error :error (dump-guard argv)}
+
+                   :else
                    (try
-                     (let [r (exec (held!) (argv->cmd argv))]
-                       {:status (if (zero? (:exit r)) :ok :error)
-                        :exit (:exit r) :stdout (:stdout r) :stderr (:stderr r)})
+                     (let [r (exec (held!) (argv->cmd argv))
+                           res {:status (if (zero? (:exit r)) :ok :error)
+                                :exit (:exit r) :stdout (:stdout r) :stderr (:stderr r)}]
+                       (if (and (egress-denied? r) (argv-domain argv))
+                         (assoc res :kind :egress-denied :domain (argv-domain argv) :port (argv-port argv))
+                         res))
                      (catch Exception e
                        {:status :error :error (str "sandbox exec failed: " (ex-message e))}))))))
      :warm! (fn [] (try (held!) nil (catch Exception e (str "sandbox boot failed: " (ex-message e)))))
@@ -205,14 +246,3 @@
      :pool-info (fn [] (try (status (held!)) (catch Exception _ {:warm? false})))
      :sandbox-status (fn [] (try (status (held!)) (catch Exception _ {:warm? false})))
      :add-egress! (fn [req] (add-egress (held!) req))}))
-
-;; -- self-improvement as a supervised tree ------------------------------------
-;; A hangup (fault/stall) raises an exit signal; the supervisor restarts the
-;; :reflect worker, which distills a structured improvement note and passivates
-;; itself (jolt.image) until the next hangup. eval_self + checkpoint are their
-;; own :transient workers so a bad self-edit can't take the tree down.
-
-(defn start-improvement-tree []
-  ;; TODO: :reflect / :eval / :checkpoint children under a :one-for-one
-  ;; supervisor (see faraday.harness.self for the primitives they wrap).
-  (sup/start {:strategy :one-for-one} []))
