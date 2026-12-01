@@ -73,7 +73,8 @@
   (init [this]
     (let [sup (sup/start {:strategy :simple-one-for-one :intensity 3 :period 10}
                          [{:id :sandbox
-                           :start (fn [bo] (start-sandbox (merge (:opts this) bo)))
+                           :start (fn [bo] (start-sandbox (merge (:opts this) bo)
+                                                          :passivate-after (:passivate-after (:opts this))))
                            :restart :transient
                            :shutdown 5000
                            :type :worker}])]

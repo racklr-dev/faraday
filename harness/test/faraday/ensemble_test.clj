@@ -6,6 +6,7 @@
   (:require [faraday.ensemble :as fe]
             [ensemble.gen-server :as gs]
             [ensemble.supervisor :as sup]
+            [ensemble.actor :as act]
             [jolt.sandbox :as sb]))
 
 (jolt.host/agent-threads-daemon!)
@@ -35,6 +36,15 @@
            (fe/status s))
     (check "add-egress live-edits" {:domain "github.com" :port 443}
            (fe/add-egress s {:domain "github.com" :port 443}))
+    (gs/stop! s)))
+
+;; -- passivate!: an idle worker suspends to disk (jolt.image) and resumes ----
+(with-fake-sandbox
+  (let [s (fe/start-sandbox {:image "alpine:3.20"} :passivate-after 50)]
+    (Thread/sleep 300)
+    (check "an idle worker passivates to disk" true (act/passivated? s))
+    (check "a message wakes it and it runs" {:stdout "ran ls" :stderr "" :exit 0}
+           (fe/exec s "ls"))
     (gs/stop! s)))
 
 ;; -- the pool: acquire / LRU reuse / stats -----------------------------------
