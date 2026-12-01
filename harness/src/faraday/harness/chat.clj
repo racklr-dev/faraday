@@ -225,6 +225,15 @@
                      ;; the persisted world image stays the last good epoch
                      {:status :error :error (str "eval_self failed (not persisted): " (ex-message e))}))
 
+                 (= "improvements" name)
+                 {:status :ok :exit 0 :stdout (pr-str (self/improvement-summaries proj-root)) :stderr ""}
+
+                 (= "improvement_show" name)
+                 (if-let [n (self/show-improvement proj-root (:id args))]
+                   {:status :ok :exit 0 :stdout (pr-str n) :stderr ""}
+                   {:status :error :error (str "no improvement " (pr-str (:id args)))})
+
+
                  (= "snapshot" name) (snapshot-tool @stores thread-id)
                  (= "restore" name) (restore-tool @stores thread-id args)
 

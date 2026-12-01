@@ -52,15 +52,82 @@
        vec))
 
 (defn reflection-prompt
-  "Build the 'distill a lesson' prompt from a turn's transcript. The lesson is
-  an imperative standing note the agent reads next time, so a hangup (and the
-  operator's correction that unblocked it) is paid for once, not re-derived."
+  "Build the 'distill an improvement' prompt from a turn's transcript. The
+  improvement is a STRUCTURED note (summary + problem + reason + pathway +
+  commands + examples) so a fresh instance or a compressed context can pick up
+  the working pathway and run it without re-deriving it."
   [entries]
   (str "The agent's turn just ended badly (it faulted or stalled). "
        "Below is the transcript: the agent's tool calls, their results, and any "
-       "operator guidance. Write ONE imperative sentence — a standing note the "
-       "agent should see next time — that would let it settle on the working "
-       "pathway instead of repeating this. State what to DO (and what to check "
-       "or call), not what went wrong. Concrete, short, no hedging.\n\n"
+       "operator guidance. Produce a STRUCTURED improvement note so a fresh "
+       "instance or a compressed context can pick up the working pathway and "
+       "run it directly, without re-deriving it.\n\n"
+       "Return ONLY an EDN map with these keys:\n"
+       "  :summary  — one imperative sentence (the quick-recall line)\n"
+       "  :problem  — what went wrong (the hangup)\n"
+       "  :reason   — why the suggested pathway is the right one\n"
+       "  :pathway  — the imperative steps to take instead\n"
+       "  :commands — a vector of the exact tool calls / slash commands to run, e.g. [\"sandbox_status\"] or [\"/allow github.com:443\"]\n"
+       "  :examples — a vector of one concrete worked example each\n"
+       "Do not add prose, code fences, or commentary — just the map.\n\n"
        "Transcript:\n"
        (str/join "\n" (map pr-str entries))))
+
+;; -- structured improvement notes ---------------------------------------------
+;; A lesson is more than a one-liner: it carries the commands to run, worked
+;; examples, and the reason, so a fresh/compressed context can re-hook it fast.
+;; Notes live under .faraday/improvements/<id>.edn (durable, inspectable); the
+;; :summary is what rides every request as a cell.
+
+(defn improvement-dir [root] (str root "/.faraday/improvements"))
+
+(defn- note-id [note]
+  (let [md (java.security.MessageDigest/getInstance "SHA-256")
+        bs (.digest md (.getBytes (str (:summary note) "|" (:pathway note)) "UTF-8"))]
+    (apply str (map (fn [b] (format "%02x" (bit-and (int b) 0xff))) (take 6 bs)))))
+
+(defn add-improvement!
+  "Persist a structured improvement note to .faraday/improvements/<id>.edn and
+  return it (with :id and :ts filled)."
+  [root note]
+  (let [note (merge {:source :hangup :kind :pathway} note)
+        note (assoc note :id (note-id note) :ts (str (System/currentTimeMillis)))
+        f (str (improvement-dir root) "/" (:id note) ".edn")]
+    (.mkdirs (io/file (improvement-dir root)))
+    (spit f (pr-str note))
+    note))
+
+(defn list-improvements
+  "All persisted improvement notes, oldest first."
+  [root]
+  (let [d (io/file (improvement-dir root))]
+    (if-not (.isDirectory d)
+      []
+      (->> (.listFiles d)
+           (filter #(str/ends-with? (.getName %) ".edn"))
+           (keep #(try (clojure.edn/read-string (slurp %)) (catch Exception _ nil)))
+           (sort-by :ts)
+           vec))))
+
+(defn show-improvement
+  "One improvement note by id, or nil."
+  [root id]
+  (let [f (io/file (str (improvement-dir root) "/" id ".edn"))]
+    (when (.isFile f)
+      (try (clojure.edn/read-string (slurp f)) (catch Exception _ nil)))))
+
+(defn improvement-summaries
+  "The one-line summaries (with ids) that ride every request."
+  [root]
+  (mapv (fn [n] (str "[" (:id n) "] " (:summary n))) (list-improvements root)))
+
+(defn parse-note
+  "Extract the EDN map from a model's reflection reply (tolerates prose and code
+  fences around it). Returns the note map or nil."
+  [text]
+  (let [text (str/trim (str text))
+        start (str/index-of text "{")
+        end (str/last-index-of text "}")]
+    (when (and start end (> end start))
+      (try (clojure.edn/read-string (subs text start (inc end)))
+           (catch Exception _ nil)))))

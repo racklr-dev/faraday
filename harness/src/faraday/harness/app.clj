@@ -464,10 +464,13 @@
         ;; persist it as a standing cell, so the same wall is paid for once.
         (fn [entries]
           (try
-            (let [lesson (str/trim (str (render/summarize-prompt strong (self/reflection-prompt entries) usage)))]
-              (when (and (seq lesson)
-                         (not (str/includes? (str/lower-case lesson) "no lesson")))
-                (cells/add-cell! (:memory stores) (str "lesson: " lesson) lesson)))
+            (let [raw (str/trim (str (render/summarize-prompt strong (self/reflection-prompt entries) usage)))
+                  note (self/parse-note raw)]
+              (when (and note (seq (:summary note)))
+                (self/add-improvement! proj-root note)
+                (cells/add-cell! (:memory stores)
+                                 (str "improvement: " (:summary note))
+                                 (pr-str note))))
             (catch Exception _ nil)))
         sess (chat-session {:call call :exec exec :system system-fn
                             :max-turns (or max-turns (:turn-budget (loop/read-loop proj-root)) 96)

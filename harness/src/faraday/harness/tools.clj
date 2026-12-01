@@ -68,7 +68,7 @@
 
 (def read-only-tools
   #{"board" "task_list" "task_show" "scope_list" "hook_list" "hooks_for" "sandbox_status" "read_file"
-    "list_tools" "cells" "cell_show" "loop_get" "snapshot" "restore"})
+    "list_tools" "cells" "cell_show" "loop_get" "snapshot" "restore" "improvements" "improvement_show"})
 
 (defn dispatch
   "Run a chat tool. `hd` is the harness DB, `root` the project root, `pool-handle`
@@ -325,6 +325,14 @@
     :desc "evaluate a Clojure form in the running faraday harness itself — redefine faraday's own functions (hot-reload). Use it to fix the harness's behavior; use fully-qualified names like (defn faraday.harness.tools/foo ...)."
     :args "{:code \"(defn ...)\"}"
     :parameters (req {:code {:type "string"}} ["code"])}
+   {:name "improvements"
+    :desc "list the harness's learned improvement notes (summary + the commands/examples/reasons) — check these before re-deriving a past fix"
+    :args "{}"
+    :parameters (obj {})}
+   {:name "improvement_show"
+    :desc "show one improvement note in full: summary, problem, reason, pathway, commands, examples"
+    :args "{:id \"...\"}"
+    :parameters (req {:id {:type "string"}} ["id"])}
    {:name "board"
     :desc "kanban board grouped by status"
     :args "{}"
