@@ -6,5 +6,5 @@
         racklr-dev/faraday-fanout
         {:local/root "../fanout"}
 
-        racklr-dev/faraday-pool
-        {:local/root "../pool"}}}
+        racklr-dev/faraday-ensemble
+        {:local/root "../ensemble"}}}

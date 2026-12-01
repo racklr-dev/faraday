@@ -18,8 +18,47 @@
             [ensemble.supervisor :as sup]
             [ensemble.application :as app]
             [jolt.sandbox :as sb]
-            [faraday.harness.tools :as tools]
             [clojure.string :as str]))
+
+;; -- run_<lang> code-tool helpers (self-contained so the module is leaf) -------
+
+(def language-runners
+  "run_<lang> code-eval tools: name -> {:prefix [exe arg...] :ext \"ext\"}."
+  {"run_jolt" {:prefix ["jolt" "run"] :ext "clj"}})
+
+(defn run-code-tool? [name]
+  (contains? language-runners name))
+
+(defn run-code-argv
+  "Write inline `code` for a run_* tool to a scratch file under `workspace` and
+  return {:argv [runner .. path] :path path}."
+  [name code workspace]
+  (let [{:keys [prefix ext]} (get language-runners name)
+        dir (str workspace "/.faraday/scratch")
+        path (str dir "/" name "-" (subs (str (java.util.UUID/randomUUID)) 0 8) "." ext)]
+    (.mkdirs (java.io.File. dir))
+    (spit path (str code))
+    {:argv (into (vec prefix) [path]) :path path}))
+
+(defn req-mount->boot [{:keys [host-path tag guest readonly]}]
+  (when-not (and tag (seq tag))
+    (throw (ex-info "request mount requires a non-empty :tag" {:mount {:host-path host-path :tag tag}})))
+  {:host host-path
+   :guest (or guest (str "/mnt/" tag))
+   :tag tag
+   :readonly? readonly})
+
+(defn request->boot-opts
+  "Map a faraday-contracts Sandbox Request to jolt-microvm start! opts, merged
+  over pool-opts (the image/cache-dir/arch defaults the pool boots with)."
+  [pool-opts request]
+  (cond-> {:image (or (:image request) (:image pool-opts))
+           :cache-dir (:cache-dir pool-opts)
+           :project-dir (or (:project-dir pool-opts) (System/getProperty "user.dir"))}
+    (:arch pool-opts) (assoc :arch (:arch pool-opts))
+    (:cpu request)    (assoc :cpus (:cpu request))
+    (:mem-mb request) (assoc :memory-mib (:mem-mb request))
+    (seq (:mounts request)) (assoc :mounts (mapv req-mount->boot (:mounts request)))))
 
 ;; -- the sandbox worker --------------------------------------------------------
 ;; One warm VM = one gen_server. Boot is lazy (first :exec); :warm! on init is
@@ -45,6 +84,12 @@
       [:reply (sb/status handle) st]
       :add-egress
       [:reply (sb/add-egress! handle (second req)) st]
+      :hibernate
+      ;; snapshot the VM's rootfs to disk, stop it, keep only the name
+      (let [snap (second req)]
+        (when handle (try (sb/save-snapshot! handle snap) (catch Exception _ nil)))
+        (when handle (try (sb/close! handle) (catch Exception _ nil)))
+        [:reply snap (assoc st :handle nil)])
       [:reply {:status :error :error (str "unknown " (pr-str req))} st]))
   (handle-cast [_ _ st] [:noreply st])
   (handle-info [_ _ st] [:noreply st])
@@ -81,7 +126,7 @@
                            :shutdown 5000
                            :type :worker}])]
       [:ok {:sup sup
-            :warm {} :busy {} :stamp 0
+            :warm {} :busy {} :snapshots {} :stamp 0
             :max-warm (or (:max-warm (:opts this)) 4)
             :admission (:admission (:opts this))}]))
   (handle-call [this req _from st]
@@ -115,6 +160,24 @@
                                        (assoc :stamp stamp)))])
           [:reply {:error :not-held} st]))
 
+      :hibernate
+      (let [pid (second req)
+            key (get-in st [:busy pid])]
+        (if key
+          (let [snap (str "snap-" (System/currentTimeMillis))]
+            (gs/call! pid [:hibernate snap])
+            [:reply snap (-> st (update :busy dissoc pid) (assoc-in [:snapshots snap] key))])
+          [:reply {:error :not-held} st]))
+
+      :restore
+      (let [snap (second req)
+            key (get-in st [:snapshots snap])]
+        (if key
+          (let [pid (sup/start-child! (:sup st) [key])]
+            (sb/restore-snapshot! (sb/make-sandbox key) snap)
+            [:reply pid (assoc-in st [:busy pid] key)])
+          [:reply {:error :unknown-snapshot} st]))
+
       :stats
       [:reply {:warm (count (:warm st))
                :total (+ (count (:busy st)) (count (:warm st)))} st]
@@ -136,8 +199,24 @@
     (when (and (map? r) (:error r)) (throw (ex-info "release" {:reason (:error r)})))
     r))
 
+(defn hibernate [pool pid]
+  "Snapshot the sandbox's VM to disk and stop it; returns the snapshot-ref."
+  (let [r (gs/call! pool [:hibernate pid])]
+    (when (and (map? r) (:error r)) (throw (ex-info "hibernate" {:reason (:error r)})))
+    r))
+
+(defn restore [pool snap]
+  "Restore a snapshot-ref into a fresh warm sandbox; returns the pid."
+  (let [r (gs/call! pool [:restore snap])]
+    (when (and (map? r) (:error r)) (throw (ex-info "restore" {:reason (:error r)})))
+    r))
+
 (defn stats [pool]
   (gs/call! pool [:stats]))
+
+(defn close! [pool]
+  "Stop the pool and its sandbox workers."
+  (gs/stop! pool))
 
 (defn exec [sandbox-pid cmd]
   (gs/call! sandbox-pid [:exec cmd]))
@@ -216,12 +295,12 @@
     {:exec (fn [name args]
              (cond
                (not (or (contains? #{"run_shell" "shell" "exec"} name)
-                        (tools/run-code-tool? name)))
+                        (run-code-tool? name)))
                {:status :error :error (str "unknown tool " (pr-str name))}
 
                :else
-               (let [argv (if (tools/run-code-tool? name)
-                            (:argv (tools/run-code-argv name (:code args)
+               (let [argv (if (run-code-tool? name)
+                            (:argv (run-code-argv name (:code args)
                                                         (or (:workspace opts) (System/getProperty "user.dir"))))
                             (:argv args))]
                  (cond

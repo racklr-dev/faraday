@@ -5,7 +5,7 @@
 (ns faraday.console.runtime
   (:require [clojure.string :as str]
             [faraday.core :as plane]
-            [faraday.pool :as pool]
+            [faraday.ensemble :as fe]
             [faraday.fanout :as fanout]
             [faraday.ledger :as ledger]
             [faraday.rap :as rap]))
@@ -52,7 +52,7 @@
   (let [root (str "/tmp/faraday-console-" (System/nanoTime))
         db (ledger/new-ledger {:path (str root "/ledger.db")})
         fan (fanout/new-runtime {:ledger db})
-        pl (pool/new-pool {:image image :cache-dir "/home/jm/.cache/jolt-microvm" :max-warm 4})
+        pl (fe/start-pool {:image image :cache-dir "/home/jm/.cache/jolt-microvm" :max-warm 4})
         plane (plane/new-plane {:budget {:cpu 4 :mem-mb 4096}
                                 :weights {:cpu 1 :mem-mb 1}
                                 :policy-set {:policies policies :schema {} :entities []}})
@@ -85,7 +85,7 @@
 (defn plane-stats [rt] (try (plane/stats (:plane rt)) (catch Exception _ {})))
 
 (defn pool-stats [rt]
-  (try (pool/stats (:pool rt)) (catch Exception _ {:warm 0 :total 0 :snapshots 0})))
+  (try (fe/stats (:pool rt)) (catch Exception _ {:warm 0 :total 0 :snapshots 0})))
 
 (defn list-sandboxes [rt]
   (try

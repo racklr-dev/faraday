@@ -15,8 +15,7 @@
             [faraday.agent.loop :as loop]
             [faraday.agent.mw :as mw]
             [faraday.thread :as thread]
-            [faraday.pool :as pool]
-            [jolt.sandbox :as sb]
+            [faraday.ensemble :as fe]
             [faraday.ledger :as ldg]
             [faraday.memo :as memo]
             [faraday.memory :as memory]
@@ -55,8 +54,9 @@
   order. step-fns and goal-fns are vectors of length n (script manifests need a
   fresh step-fn per thread; a model step-fn is reusable but the vector keeps one
   shape for both)."
-  [root ledg memo memy rt pool-handle manifest task step-fns goal-fns n]
+  [root ledg memo memy rt pool-handle pool-opts manifest task step-fns goal-fns n]
   (let [store (thread/new-store {:pool pool-handle
+                                 :pool-opts pool-opts
                                  :repo-root (str root "/.faraday/repos")})
         srv (rap/new-server {:fanout rt :run-hook (thread/rap-hook store)})
         sch (sched/new-scheduler {:srv srv :store store :rt rt :mem memy})]
@@ -66,8 +66,8 @@
 
 (defn- scheduler-run!
   "scheduler-runs! for one thread; returns the single observe map."
-  [root ledg memo memy rt pool-handle manifest task step-fn goal-fn]
-  (first (scheduler-runs! root ledg memo memy rt pool-handle manifest task
+  [root ledg memo memy rt pool-handle pool-opts manifest task step-fn goal-fn]
+  (first (scheduler-runs! root ledg memo memy rt pool-handle pool-opts manifest task
                           [step-fn] [goal-fn] 1)))
 
 (defn- host-launch!
@@ -77,24 +77,23 @@
   [root ledg memo memy rt manifest task step-fns goal-fns n]
   (let [handles (atom {})
         next-id (atom 0)
-        acquire (fn [_ _] (let [id (str "host-sb-" (swap! next-id inc))]
-                            {:id id :sandbox {:host? true :id id} :boot-opts {:image "host"}}))
-        release (fn [_ _] 0)
-        hibernate (fn [_ hnd] (let [s (str "snap_" (:id hnd))] (swap! handles assoc s hnd) s))
+        acquire (fn [_ _] (let [id (str "host-sb-" (swap! next-id inc))] (swap! handles assoc id id) id))
+        release (fn [_ _] nil)
+        hibernate (fn [_ pid] (let [s (str "snap_" pid)] (swap! handles assoc s pid) s))
         restore (fn [_ s] (or (get @handles s)
                               (throw (ex-info "host-sandbox: unknown snapshot"
                                               {:snapshot-ref s}))))
-        exec (fn [_vm cmd & {:keys [timeout-ms]}]
-               (let [r (h/run-command ["sh" "-c" cmd] (or timeout-ms 120000))]
+        exec (fn [_ cmd & _]
+               (let [r (h/run-command ["sh" "-c" cmd] 120000)]
                  (if (or (:timeout? r) (nil? (:exit r)))
                    {:exit 1 :stdout (:out r) :stderr "timed out"}
                    {:exit (:exit r) :stdout (:out r) :stderr ""})))]
-    (with-redefs [pool/acquire acquire
-                  pool/release release
-                  pool/hibernate hibernate
-                  pool/restore restore
-                  sb/exec exec]
-      (scheduler-runs! root ledg memo memy rt ::host manifest task step-fns goal-fns n))))
+    (with-redefs [fe/acquire acquire
+                  fe/release release
+                  fe/hibernate hibernate
+                  fe/restore restore
+                  fe/exec exec]
+      (scheduler-runs! root ledg memo memy rt ::host {:image "host"} manifest task step-fns goal-fns n))))
 
 (defn- host-scheduler-run!
   "host-launch! for one thread."
@@ -104,13 +103,13 @@
 (defn- sandbox-scheduler-run!
   "scheduler-run! over a real faraday-pool warm microVM (needs /dev/kvm)."
   [root ledg memo memy rt manifest task step-fn goal-fn]
-  (let [p (pool/new-pool {:image "alpine:3.20"
-                          :cache-dir (str (System/getProperty "user.home")
-                                          "/.cache/jolt-microvm")
-                          :max-warm 1})]
+  (let [pool-opts {:image "alpine:3.20"
+                   :cache-dir (str (System/getProperty "user.home")
+                                   "/.cache/jolt-microvm")}
+        p (fe/start-pool (assoc pool-opts :max-warm 1))]
     (try
-      (scheduler-run! root ledg memo memy rt p manifest task step-fn goal-fn)
-      (finally (pool/close! p)))))
+      (scheduler-run! root ledg memo memy rt p pool-opts manifest task step-fn goal-fn)
+      (finally (fe/close! p)))))
 
 (defn- model-agent-deps!
   "Build faraday.agent.model/model-agent opts from the settings surface for a

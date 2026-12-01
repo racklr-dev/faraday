@@ -6,7 +6,7 @@
 ;; .faraday/harness.db.
 (ns faraday.harness.tools
   (:require [faraday.harness :as h]
-            [faraday.pool :as pool]
+            [faraday.ensemble :as ensemble]
             [clojure.string :as str]))
 
 (defn find-root
@@ -78,23 +78,6 @@
   [hd root pool-handle name args]
   (let [base (try
     (case name
-      "pool_stats"
-      (if pool-handle
-        (ok (pr-str (pool/stats pool-handle)))
-        (err "pool is not open"))
-
-      "vm_start"
-      (if pool-handle
-        (let [n (max 1 (long (or (:n args) 1)))
-              image (:image args)
-              req (cond-> {:argv ["true"]}
-                    image (assoc :image image))]
-          (dotimes [_ n]
-            (let [h (pool/acquire pool-handle req)]
-              (pool/release pool-handle h)))
-          (ok (pr-str (pool/stats pool-handle))))
-        (err "pool is not open"))
-
       "board"
       (let [p (current-project hd root)
             tasks (h/task-list hd (:id p))
@@ -162,30 +145,10 @@
 (defn- obj [props] {:type "object" :properties props})
 (defn- req [props required] (assoc (obj props) :required (vec required)))
 
-(def language-runners
-  "run_<lang> code-eval tools: name -> {:prefix [exe arg...] :ext \"ext\"}.
-  Inline :code is written to a scratch file under the workspace (.faraday/scratch,
-  mounted at the same host path in the sandbox) and run as (prefix path). Adding
-  a language is one entry here plus one tool-spec."
-  {"run_jolt" {:prefix ["jolt" "run"] :ext "clj"}})
-
-(defn run-code-tool?
-  "True when `name` is a run_<lang> code-eval tool."
-  [name]
-  (contains? language-runners name))
-
-(defn run-code-argv
-  "Write inline `code` for a run_* tool to a scratch file under `workspace` and
-  return {:argv [runner .. path] :path path}. The scratch dir is the project's
-  .faraday/scratch, which the sandbox mounts at the same host path, so the
-  absolute path works host-side and in the guest alike."
-  [name code workspace]
-  (let [{:keys [prefix ext]} (get language-runners name)
-        dir (str workspace "/.faraday/scratch")
-        path (str dir "/" name "-" (subs (str (java.util.UUID/randomUUID)) 0 8) "." ext)]
-    (.mkdirs (java.io.File. dir))
-    (spit path (str code))
-    {:argv (into (vec prefix) [path]) :path path}))
+;; run_<lang> code-tool helpers live in faraday.ensemble (a leaf module both the
+;; harness and thread depend on); re-export so callers keep tools/run-code-tool?.
+(def run-code-tool? ensemble/run-code-tool?)
+(def run-code-argv ensemble/run-code-argv)
 
 ;; -- structured file tools (read_file / edit_file / write_file) --------------
 ;; The chat router calls these host-side instead of forcing the model to build

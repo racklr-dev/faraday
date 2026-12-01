@@ -10,9 +10,8 @@
   (:require [clojure.string :as str]
             [jolt.admission :as adm]
             [jolt.cedar :as cedar]
-            [faraday.pool :as pool]
-            [faraday.fanout :as fanout]
-            [jolt.microvm :as microvm]))
+            [faraday.ensemble :as fe]
+            [faraday.fanout :as fanout]))
 
 (defrecord Plane [config admission authorizer policy-text entities closed])
 
@@ -193,9 +192,7 @@
   "Run a sandbox request's argv on the acquired handle's live VM. Returns
   {:stdout :stderr :exit}."
   [h request]
-  (microvm/exec (:vm h)
-                (argv->command (:argv request))
-                :timeout-ms (or (:timeout-ms request) 300000)))
+  (fe/exec h (argv->command (:argv request))))
 
 (defn new-runner
   "Wire a plane, a vm-pool and a fanout runtime into a runner. opts: :plane
@@ -230,9 +227,11 @@
           (let [spawn-msg (locking (:emit-lock runner)
                             (fanout/spawn rt (:parent-id request) request (:memo-key request)))
                 thread-id (:thread-id spawn-msg)
-                h (pool/acquire p request)
+                h (fe/acquire p (fe/request->boot-opts
+                                   {:cache-dir (str (System/getProperty "user.home") "/.cache/jolt-microvm")}
+                                   request))
                 r (exec h request)]
-            (pool/release p h)
+            (fe/release p h)
             (let [status (if (zero? (:exit r)) "ok" "error")
                   report (locking (:emit-lock runner)
                            (fanout/report rt thread-id status
@@ -274,6 +273,6 @@
   ledger) are borrowed and left open."
   [runner]
   (when (map? runner)
-    (pool/close! (:pool runner))
+    (fe/close! (:pool runner))
     (close! (:plane runner)))
   nil)

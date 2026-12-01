@@ -3,5 +3,5 @@
  :deps {racklr-dev/faraday-contracts
         {:local/root "../contracts"}
 
-        racklr-dev/faraday-pool
-        {:local/root "../pool"}}}
+        racklr-dev/faraday-ensemble
+        {:local/root "../ensemble"}}}

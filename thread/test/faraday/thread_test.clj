@@ -1,10 +1,9 @@
 ;; faraday-thread unit test: thread-keyed sandbox + repo store, using fakes for
-;; faraday.pool and jolt.microvm so it runs with no KVM/libkrun.
+;; faraday.ensemble so it runs with no KVM/libkrun.
 ;; Run: cd faraday-thread && jolt run test/faraday/thread_test.clj
 (ns jolt.test.thread
   (:require [faraday.thread :as thread]
-            [faraday.pool :as pool]
-            [jolt.sandbox :as sb]
+            [faraday.ensemble :as fe]
             [clojure.string :as str]))
 
 (defn check [label expected got]
@@ -22,38 +21,38 @@
 (def execs (atom []))
 (def next-id (atom 0))
 
-(defn fake-acquire [_ request]
+(defn fake-acquire [_ boot-opts]
   (let [id (str "h" (swap! next-id inc))]
-    (swap! acquires conj request)
-    (let [h {:id id :sandbox {:fake? true :vm id}}]
-      (swap! handles assoc id h)
-      h)))
+    (swap! acquires conj boot-opts)
+    (swap! handles assoc id id)
+    id))
 
-(defn fake-release [_ handle] :released)
+(defn fake-release [_ pid] :released)
 
-(defn fake-hibernate [_ handle]
-  (let [snap (str "snap_" (:id handle))]
-    (swap! hibernates assoc snap handle)
+(defn fake-hibernate [_ pid]
+  (let [snap (str "snap_" pid)]
+    (swap! hibernates assoc snap pid)
     snap))
 
 (defn fake-restore [_ snap]
   (swap! restores conj snap)
   (get @hibernates snap))
 
-(defn fake-exec [_vm cmd & {:keys [timeout-ms]}]
+(defn fake-exec [_ cmd & _]
   (swap! execs conj cmd)
   {:exit 0 :stdout "ok" :stderr ""})
 
 (defn fresh-store []
   (thread/new-store {:pool ::pool
+                     :pool-opts {:image "img" :cache-dir "/tmp/cache"}
                      :repo-root (str (System/getProperty "java.io.tmpdir")
                                      "/thr-test-" (System/nanoTime))}))
 
-(with-redefs [pool/acquire fake-acquire
-              pool/release fake-release
-              pool/hibernate fake-hibernate
-              pool/restore fake-restore
-              sb/exec fake-exec]
+(with-redefs [fe/acquire fake-acquire
+              fe/release fake-release
+              fe/hibernate fake-hibernate
+              fe/restore fake-restore
+              fe/exec fake-exec]
   (let [store (fresh-store)
         req {:v 1 :request-id "r1" :image "img" :argv ["echo" "hi"]
              :repo {:mode "direct" :host-path "/srv/repos/demo"}}]
@@ -61,7 +60,7 @@
       (check "exec returns exit 0" 0 (:exit r))
       (check "one acquire for first call" 1 (count @acquires))
       (check "repo mount host-path" "/srv/repos/demo"
-             (get-in (last @acquires) [:mounts 0 :host-path]))
+             (get-in (last @acquires) [:mounts 0 :host]))
       (check "repo mount tag" "repo" (get-in (last @acquires) [:mounts 0 :tag]))
       (check "exec ran in repo cwd" true (str/starts-with? (last @execs) "cd /mnt/repo && ")))
     (thread/exec! store "thr-a" (assoc req :request-id "r2"))
@@ -69,12 +68,12 @@
     (thread/exec! store "thr-b" (assoc req :request-id "r3" :repo nil))
     (check "different thread acquires again" 2 (count @acquires))
     (check "no repo mount when thread has none" nil
-           (get-in (last @acquires) [:mounts 0 :host-path]))
+           (get-in (last @acquires) [:mounts 0 :host]))
     (let [snap (thread/yield! store "thr-a")]
       (check "yield returns a snap- ref" true (str/starts-with? snap "snap_"))
       (check "store now hibernated" 1 (:hibernated (thread/stats store)))
       (let [h (thread/resume! store "thr-a")]
-        (check "resume restored the handle" "h1" (:id h))
+        (check "resume restored the handle" "h1" h)
         (check "store live again" 2 (:live (thread/stats store)))
         (check "nothing hibernated now" 0 (:hibernated (thread/stats store)))))
     (let [hook (thread/rap-hook store)

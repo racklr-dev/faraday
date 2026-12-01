@@ -13,8 +13,7 @@
   streams results to subscribers, and adapts them to MCP. Each invocation has
   exactly one terminal result, keyed by call-id."
   (:refer-clojure :exclude [close])
-  (:require [faraday.pool :as pool]
-            [jolt.microvm :as microvm]
+  (:require [faraday.ensemble :as fe]
             [faraday.fanout :as fanout]
             [faraday.contracts :as contracts]
             [clojure.string :as str]))
@@ -141,16 +140,17 @@
                       (let [request (call->request call-id call)]
                         (if hook
                           (hook-result->frame call-id (hook (assoc request :thread-id thread-id)))
-                          (let [h (pool/acquire (:vm-pool srv) request)]
+                          (let [h (fe/acquire (:vm-pool srv)
+                                              (fe/request->boot-opts
+                                                {:cache-dir (str (System/getProperty "user.home") "/.cache/jolt-microvm")}
+                                                request))]
                             (try
-                              (let [r (microvm/exec (:vm h)
-                                                    (argv->cmd (get-in call [:args :argv]))
-                                                    :timeout-ms (or (:timeout-ms request) 300000))
+                              (let [r (fe/exec h (argv->cmd (get-in call [:args :argv])))
                                     segs (result->segments r)
                                     ok? (zero? (:exit r))]
                                 (terminal-frame call-id (if ok? "ok" "error") segs (:exit r)
                                                 (when-not ok? {:message (str "command exited " (:exit r)) :code "exit"})))
-                              (finally (pool/release (:vm-pool srv) h))))))
+                              (finally (fe/release (:vm-pool srv) h))))))
                       (catch Exception e
                         (terminal-frame call-id "error" [] nil
                                         {:message (or (ex-message e) "invocation failed")})))]

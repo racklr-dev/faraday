@@ -17,9 +17,8 @@
   seam: a rap server opened with :run-hook (thread/rap-hook store) executes
   every invocation against its owning thread's sandbox instead of a per-call
   VM."
-  (:require [faraday.pool :as pool]
+  (:require [faraday.ensemble :as fe]
             [faraday.contracts :as contracts]
-            [jolt.sandbox :as sb]
             [clojure.java.shell :as shell]
             [clojure.string :as str])
   (:import [java.io File]))
@@ -81,7 +80,8 @@
       (fail! "unknown repo mode" {:mode mode}))))
 
 (defn new-store
-  "Open a thread store over opts: :pool (faraday-pool handle, required),
+  "Open a thread store over opts: :pool (a faraday.ensemble pool handle,
+  required), :pool-opts (the image/cache-dir defaults the pool boots with),
   :repo-root (host dir for worktrees, required), :repo-fn (fn repo-map root
   thread-id -> host path; default handles :direct/:git/:jj)."
   [opts]
@@ -131,11 +131,12 @@
       (cond
         (:sandbox entry) (:sandbox entry)
         (:snapshot-ref entry)
-        (let [h (pool/restore (:pool (:opts store)) (:snapshot-ref entry))]
+        (let [h (fe/restore (:pool (:opts store)) (:snapshot-ref entry))]
           (update-thread! store thread-id :sandbox h :snapshot-ref nil)
           h)
         :else
-        (let [h (pool/acquire (:pool (:opts store)) request)]
+        (let [h (fe/acquire (:pool (:opts store))
+                           (fe/request->boot-opts (:pool-opts (:opts store)) request))]
           (update-thread! store thread-id :sandbox h)
           h)))))
 
@@ -148,7 +149,7 @@
         cmd (if repo-dir
               (str "cd /mnt/repo && " (argv->cmd (:argv request)))
               (argv->cmd (:argv request)))]
-    (sb/exec (:sandbox h) cmd :timeout-ms (or (:timeout-ms request) 300000))))
+    (fe/exec h cmd)))
 
 (defn yield!
   "Hibernate the thread's live sandbox to a snapshot-ref and return it. If the
@@ -158,7 +159,7 @@
     (let [entry (thread-entry store thread-id)]
       (cond
         (:sandbox entry)
-        (let [snap (pool/hibernate (:pool (:opts store)) (:sandbox entry))]
+        (let [snap (fe/hibernate (:pool (:opts store)) (:sandbox entry))]
           (update-thread! store thread-id :sandbox nil :snapshot-ref snap)
           snap)
         (:snapshot-ref entry) (:snapshot-ref entry)
@@ -173,7 +174,7 @@
       (cond
         (:sandbox entry) (:sandbox entry)
         (:snapshot-ref entry)
-        (let [h (pool/restore (:pool (:opts store)) (:snapshot-ref entry))]
+        (let [h (fe/restore (:pool (:opts store)) (:snapshot-ref entry))]
           (update-thread! store thread-id :sandbox h :snapshot-ref nil)
           h)
         :else (fail! "thread has no snapshot to resume" {:thread-id thread-id})))))
@@ -186,7 +187,7 @@
   (locking (:lock store)
     (let [entry (thread-entry store thread-id)]
       (when (:sandbox entry)
-        (pool/release (:pool (:opts store)) (:sandbox entry)))
+        (fe/release (:pool (:opts store)) (:sandbox entry)))
       (swap! (:state store) update :threads dissoc thread-id)))
   nil)
 
@@ -224,6 +225,6 @@
   (locking (:lock store)
     (doseq [entry (vals (get-in @(:state store) [:threads]))]
       (when (:sandbox entry)
-        (try (pool/release (:pool (:opts store)) (:sandbox entry)) (catch Exception _ nil))))
+        (try (fe/release (:pool (:opts store)) (:sandbox entry)) (catch Exception _ nil))))
     (swap! (:state store) assoc :threads {}))
   nil)

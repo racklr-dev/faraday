@@ -8,8 +8,8 @@
         {:git/url "https://github.com/racklr-dev/jolt-cedar"
          :git/sha "f95e57a078e4ec9fff1e9dbd2d682b6a57f5cc71"}
 
-        racklr-dev/faraday-pool
-        {:local/root "../pool"}
+        racklr-dev/faraday-ensemble
+        {:local/root "../ensemble"}
 
         racklr-dev/faraday-fanout
         {:local/root "../fanout"}
