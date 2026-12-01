@@ -118,8 +118,8 @@
   a boot slot under the pool monitor first, then call this OUTSIDE the monitor
   so concurrent acquires can boot in parallel. Returns a jolt.sandbox pool."
   [boot-opts]
-  (let [p (sb/make-pool boot-opts)]
-    (sb/pool-warm! p)
+  (let [p (sb/make-sandbox boot-opts)]
+    (sb/warm! p)
     p))
 
 (defn- evict-over!
@@ -132,7 +132,7 @@
       (when (> (count (:warm @state)) max-warm)
         (let [e (lru-entry (:warm @state))
               id (-> e :handle :id)]
-          (try (sb/close-pool! (:sandbox (:handle e))) (catch Exception _ nil))
+          (try (sb/close! (:sandbox (:handle e))) (catch Exception _ nil))
           (swap! state (fn [s] (-> s
                                    (assoc :warm (remove-warm (:warm s) id))
                                    (update :total dec))))
@@ -256,7 +256,7 @@
       (let [snap-ref (next-id! state "snap-")
             sandbox (:sandbox handle)]
         (sb/save-snapshot! sandbox snap-ref)
-        (try (sb/close-pool! sandbox) (catch Exception _ nil))
+        (try (sb/close! sandbox) (catch Exception _ nil))
         (swap! state (fn [s]
                        (let [s (if (contains? (:busy s) id)
                                  (update s :busy dissoc id)
@@ -277,7 +277,7 @@
         (when-not meta
           (fail! "snapshot-ref is not held by this pool" {:snapshot-ref snapshot-ref}))
         (let [{:keys [image boot-opts]} meta
-              _ (sb/restore-snapshot! (sb/make-pool boot-opts) snapshot-ref)
+              _ (sb/restore-snapshot! (sb/make-sandbox boot-opts) snapshot-ref)
               sandbox (boot-vm! boot-opts)
               h (->Sandbox (next-id! state "sb-") image sandbox boot-opts)]
           (swap! state (fn [s]
@@ -302,9 +302,9 @@
     (locking lock
       (let [s @state]
         (doseq [e (:warm s)]
-          (try (sb/close-pool! (:sandbox (:handle e))) (catch Exception _ nil)))
+          (try (sb/close! (:sandbox (:handle e))) (catch Exception _ nil)))
         (doseq [h (vals (:busy s))]
-          (try (sb/close-pool! (:sandbox h)) (catch Exception _ nil)))
+          (try (sb/close! (:sandbox h)) (catch Exception _ nil)))
         (rm-rf! (str (:cache-dir (:opts pool)) "/snapshots"))
         (reset! state {:warm [] :busy {} :total 0 :booting 0 :snapshots {} :id-seq 0 :stamp 0})
         :closed))))

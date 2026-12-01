@@ -53,7 +53,7 @@
               pool/release fake-release
               pool/hibernate fake-hibernate
               pool/restore fake-restore
-              sb/pool-exec fake-exec]
+              sb/exec fake-exec]
   (let [store (fresh-store)
         req {:v 1 :request-id "r1" :image "img" :argv ["echo" "hi"]
              :repo {:mode "direct" :host-path "/srv/repos/demo"}}]

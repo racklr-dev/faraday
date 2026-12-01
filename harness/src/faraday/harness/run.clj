@@ -93,7 +93,7 @@
                   pool/release release
                   pool/hibernate hibernate
                   pool/restore restore
-                  sb/pool-exec exec]
+                  sb/exec exec]
       (scheduler-runs! root ledg memo memy rt ::host manifest task step-fns goal-fns n))))
 
 (defn- host-scheduler-run!

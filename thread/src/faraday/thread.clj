@@ -148,7 +148,7 @@
         cmd (if repo-dir
               (str "cd /mnt/repo && " (argv->cmd (:argv request)))
               (argv->cmd (:argv request)))]
-    (sb/pool-exec (:sandbox h) cmd :timeout-ms (or (:timeout-ms request) 300000))))
+    (sb/exec (:sandbox h) cmd :timeout-ms (or (:timeout-ms request) 300000))))
 
 (defn yield!
   "Hibernate the thread's live sandbox to a snapshot-ref and return it. If the

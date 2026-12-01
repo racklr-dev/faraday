@@ -151,12 +151,12 @@
   devShell ref layered into the VM, e.g. \".#default\")."
   [opts]
   (let [state (atom {:pool nil :failed? false :boot-error nil})
-        sb-make-pool (requiring-resolve 'jolt.sandbox/make-pool)
-        sb-pool-exec (requiring-resolve 'jolt.sandbox/pool-exec)
-        sb-close-pool! (requiring-resolve 'jolt.sandbox/close-pool!)
-        sb-pool-add-egress! (requiring-resolve 'jolt.sandbox/pool-add-egress!)
-        sb-pool-warm! (requiring-resolve 'jolt.sandbox/pool-warm!)
-        sb-pool-info (requiring-resolve 'jolt.sandbox/pool-info)
+        sb-make-sandbox (requiring-resolve 'jolt.sandbox/make-sandbox)
+        sb-exec (requiring-resolve 'jolt.sandbox/exec)
+        sb-close! (requiring-resolve 'jolt.sandbox/close!)
+        sb-add-egress! (requiring-resolve 'jolt.sandbox/add-egress!)
+        sb-warm! (requiring-resolve 'jolt.sandbox/warm!)
+        sb-status (requiring-resolve 'jolt.sandbox/status)
         workspace (or (:workspace opts) (System/getProperty "user.dir"))
         mounts (:mounts opts)
         project-dir (or (:project-dir opts)
@@ -170,7 +170,7 @@
         egress (:egress opts)
         ensure-pool! (fn []
                        (or (:pool @state)
-                           (let [p (sb-make-pool {:image image
+                           (let [p (sb-make-sandbox {:image image
                                                   :cache-dir cache-dir
                                                   :project-dir project-dir
                                                   :workspace workspace
@@ -184,7 +184,7 @@
                              p)))
         recycle-pool! (fn []
                         (when-let [p (:pool @state)]
-                          (try (sb-close-pool! p) (catch Exception _ nil))
+                          (try (sb-close! p) (catch Exception _ nil))
                           (swap! state dissoc :pool)))]
     {:exec (fn [name args]
              (cond
@@ -205,7 +205,7 @@
                      {:status :error :error guard}
                      (try
                        (let [p (ensure-pool!)
-                           r (sb-pool-exec p (argv->cmd argv) :timeout-ms 120000 :cwd workspace :interrupt turn/*interrupt*)]
+                           r (sb-exec p (argv->cmd argv) :timeout-ms 120000 :cwd workspace :interrupt turn/*interrupt*)]
                        (if (:interrupted? r)
                          {:status :error :error "interrupted" :interrupted? true}
                          (if (and (contains? #{126 127 255} (:exit r))
@@ -241,28 +241,28 @@
               ;; of paying the boot (and any boot failure) on the first tool
               ;; call. Returns nil on success, else the error string.
               (try
-                (sb-pool-warm! (ensure-pool!))
+                (sb-warm! (ensure-pool!))
                 nil
                 (catch Exception e
                   (let [msg (str "sandbox boot failed (" (or (ex-message e) "?") ")")]
                     (swap! state assoc :failed? true :boot-error msg)
                     msg))))
      :pool-info (fn []
-                  (when-let [p (:pool @state)] (sb-pool-info p)))
+                  (when-let [p (:pool @state)] (sb-status p)))
      :sandbox-status (fn []
                        ;; the agent-facing view: warm/cold + ip/tap + the live
                        ;; egress allow-list, so the model sees the sandbox state
                        ;; directly instead of reaching for the unrelated vm-pool
                        ;; pool_stats/vm_start tools.
                        (when-let [p (:pool @state)]
-                         (let [info (sb-pool-info p)
+                         (let [info (sb-status p)
                                vm (:vm @(:state p))]
                            (assoc info :egress (when vm @(:egress vm))))))
      :close (fn []
               (when-let [p (:pool @state)]
-                (try (sb-close-pool! p) (catch Exception _ nil))))
+                (try (sb-close! p) (catch Exception _ nil))))
      :add-egress! (fn [req]
                     ;; live-edit the tapmasq allow-list behind a HITL 'allow'
                     (when-let [p (:pool @state)]
-                      (sb-pool-add-egress! p {:domain (:domain req) :port (:port req)})))}))
+                      (sb-add-egress! p {:domain (:domain req) :port (:port req)})))}))
 
