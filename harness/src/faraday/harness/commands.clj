@@ -47,6 +47,8 @@
         :sheet-id :history)
    (cmd "/init" [] :action "Scaffold .faraday/settings.json."
         :action-id :init)
+   (cmd "/learn" [] :input "Teach the harness a lesson — a standing note the agent reads every request."
+        :action-id :learn :placeholder "use sandbox_status, not pool_stats")
    (cmd "/memory" [] :dialog "Session memory notes."
         :sheet-id :memory)
    (cmd "/models" ["/model"] :dialog "Show or change the main and backup models."

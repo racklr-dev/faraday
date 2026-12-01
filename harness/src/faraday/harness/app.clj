@@ -30,6 +30,7 @@
             [faraday.harness.tools :as tools]
             [faraday.harness.turn :as turn]
             [faraday.harness.cells :as cells]
+            [faraday.harness.self :as self]
             [faraday.harness.loop :as loop]
             [faraday.harness.image :as image]
             [faraday.themes :as themes]
@@ -293,7 +294,7 @@
   :interrupt! (fn)}. The terminal TUI renders :state; the web console can
   render and drive the same :state, so both clients see one conversation.
   interrupt! asks a running turn to stop at the next step boundary."
-  [{:keys [call exec system max-turns max-stall stores thread-id classify cfg memory hooks summarize]}]
+  [{:keys [call exec system max-turns max-stall stores thread-id classify cfg memory hooks summarize reflect]}]
   (let [state (r/atom {:messages (or (when (and stores thread-id)
                                       (try (session/resume stores (deref-thread thread-id))
                                            (catch Exception _ nil)))
@@ -347,6 +348,11 @@
 
                                      state es)
                         (swap! state assoc :thinking nil :eval nil))
+                        ;; learn-from-hangup: a faulted/stalled turn distills one
+                        ;; lesson (with the operator's guidance in the transcript)
+                        ;; into a standing cell, so the wall is paid for once.
+                        (when (and reflect (:error @state))
+                          (reflect (take-last 8 (:messages @state))))
                         (when (and stores thread-id)
                           (try
                             (let [tid (deref-thread thread-id)
@@ -452,6 +458,17 @@
         ;; ratom /cost reads. Throws on transport failure; wrap-compress falls
         ;; back to its deterministic fold.
         (fn [prompt] (render/summarize-prompt strong prompt usage))
+        reflect!
+        ;; learn-from-hangup: after a turn that faults/stalls, distill one
+        ;; imperative lesson (with the operator's in-transcript guidance) and
+        ;; persist it as a standing cell, so the same wall is paid for once.
+        (fn [entries]
+          (try
+            (let [lesson (str/trim (str (render/summarize-prompt strong (self/reflection-prompt entries) usage)))]
+              (when (and (seq lesson)
+                         (not (str/includes? (str/lower-case lesson) "no lesson")))
+                (cells/add-cell! (:memory stores) (str "lesson: " lesson) lesson)))
+            (catch Exception _ nil)))
         sess (chat-session {:call call :exec exec :system system-fn
                             :max-turns (or max-turns (:turn-budget (loop/read-loop proj-root)) 96)
                             :stores stores :thread-id thread-ref :classify classify
@@ -460,7 +477,8 @@
                             ;; a /settings change to the model/context window takes
                             ;; effect on the next turn (run-turn! derefs it once).
                             :cfg (fn [] @cfg)
-                            :summarize summarize-prompt})
+                            :summarize summarize-prompt
+                            :reflect reflect!})
         state (:state sess)
         interrupt! (:interrupt! sess)
         pending? (r/atom false)
@@ -882,6 +900,11 @@
                                      " · model " (or (:model @cfg) "faraday")))
                 :init (let [p (settings/scaffold! settings-path)]
                         (flash! (str "settings at " p)))
+                :learn (let [lesson (str/trim (str (:rest resolved)))]
+                         (if (seq lesson)
+                           (do (cells/add-cell! (:memory stores) (str "lesson: " lesson) lesson)
+                               (flash! (str "learned: " lesson)))
+                           (flash! "usage: /learn <lesson>")))
                 :privacy (flash! "prompts go to the configured model provider; tools run locally")
                 :cost (let [u @usage
                             p (long (or (:prompt_tokens u) 0))

@@ -12,6 +12,7 @@
             [faraday.harness.commands :as commands]
             [faraday.harness.exec :as exec]
             [faraday.agent.mw :as mw]
+            [clojure.string :as str]
             [clojure.java.io :as io]))
 
 (def canary-forms
@@ -49,3 +50,17 @@
        (sort)
        reverse
        vec))
+
+(defn reflection-prompt
+  "Build the 'distill a lesson' prompt from a turn's transcript. The lesson is
+  an imperative standing note the agent reads next time, so a hangup (and the
+  operator's correction that unblocked it) is paid for once, not re-derived."
+  [entries]
+  (str "The agent's turn just ended badly (it faulted or stalled). "
+       "Below is the transcript: the agent's tool calls, their results, and any "
+       "operator guidance. Write ONE imperative sentence — a standing note the "
+       "agent should see next time — that would let it settle on the working "
+       "pathway instead of repeating this. State what to DO (and what to check "
+       "or call), not what went wrong. Concrete, short, no hedging.\n\n"
+       "Transcript:\n"
+       (str/join "\n" (map pr-str entries))))
