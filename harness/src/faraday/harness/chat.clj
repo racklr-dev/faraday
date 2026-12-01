@@ -13,6 +13,7 @@
             [faraday.harness.cells :as cells]
             [faraday.harness.loop :as loop]
             [faraday.harness.image :as image]
+            [faraday.harness.self :as self]
             [jolt.host :as host]
             [glimmer-tui.core :as tui]))
 
@@ -215,10 +216,14 @@
 
                  (= "eval_self" name)
                  (try
-                   (let [r (host/eval-string (str (:code args)))]
+                   (let [r (host/eval-string (str (:code args)))
+                         _ (self/validate-harness!)
+                         _ (self/checkpoint! (some-> @stores :dir))]
                      {:status :ok :exit 0 :stdout (pr-str r) :stderr ""})
                    (catch Exception e
-                     {:status :error :error (str "eval_self failed: " (ex-message e))}))
+                     ;; fail fast: a broken self-edit is never checkpointed, so
+                     ;; the persisted world image stays the last good epoch
+                     {:status :error :error (str "eval_self failed (not persisted): " (ex-message e))}))
 
                  (= "snapshot" name) (snapshot-tool @stores thread-id)
                  (= "restore" name) (restore-tool @stores thread-id args)
