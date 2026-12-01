@@ -81,9 +81,11 @@
             r (sb/exec h (second req))]
         [:reply r (assoc st :handle h)])
       :status
-      [:reply (sb/status handle) st]
+      [:reply (if handle (sb/status handle) {:warm? false :busy? false}) st]
       :add-egress
-      [:reply (sb/add-egress! handle (second req)) st]
+      [:reply (if handle
+                (sb/add-egress! handle (second req))
+                {:status :error :error "sandbox not booted"}) st]
       :hibernate
       ;; snapshot the VM's rootfs to disk, stop it, keep only the name
       (let [snap (second req)]

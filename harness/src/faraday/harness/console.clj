@@ -4,6 +4,7 @@
 ;; (board + chat tools/session), so the terminal spends its screen on the
 ;; conversation rather than on chrome.
 (ns faraday.harness.console
+  (:refer-clojure :exclude [run!])
   (:require [glimmer.core :as ui]
             [glimmer-tui.core]
             [jolt.datastar.core :as datastar]

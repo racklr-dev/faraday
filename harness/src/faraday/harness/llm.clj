@@ -164,7 +164,7 @@
                     (str (:base-url cfg) "/chat/completions")
                     "-H" "Content-Type: application/json"
                     "-H" (str "Authorization: Bearer " (:api-key cfg))
-                    "--data-binary" body]))
+                    "--data-binary" "@-"]))
              (.redirectErrorStream true))
         p (.start pb)
         result (promise)
@@ -177,6 +177,10 @@
                     (when stop-curl?
                       (try (.destroy p) (catch Exception _ nil)))
                     (deliver result (stream-acc->response @acc*))))]
+    ;; write the request body over stdin (not argv) so a large transcript can't
+    ;; exceed ARG_MAX and fail the curl spawn with E2BIG
+    (with-open [w (java.io.OutputStreamWriter. (.getOutputStream p))]
+      (.write w body))
     (let [t (Thread.
              (fn []
                (try
@@ -350,10 +354,10 @@
               (str (:base-url cfg) "/chat/completions")
               "-H" "Content-Type: application/json"
               "-H" (str "Authorization: Bearer " (:api-key cfg))
-              "--data-binary" body]
+              "--data-binary" "@-"]
         r (if interrupt
-            (h/run-command-interruptible argv 120000 interrupt)
-            (h/run-command argv 120000))]
+            (h/run-command-interruptible argv 120000 interrupt :input body)
+            (h/run-command argv 120000 :input body))]
     (when (or (:timeout? r) (not= 0 (:exit r)))
       (throw (ex-info "llm chat/completions failed"
                       {:exit (:exit r)

@@ -283,26 +283,32 @@
   "Run argv out-of-process; returns {:exit int|nil :out string :timeout? bool}.
   stderr is merged into :out. Shared by the must-be-able-to-fail proof at
   registration and by the CLI harness when it fires a command hook."
-  [argv timeout-ms]
+  [argv timeout-ms & {:keys [input]}]
   (let [pb (doto (ProcessBuilder. ^java.util.List (java.util.ArrayList. (map str argv)))
              (.redirectErrorStream true))
-        p (.start pb)
-        reader (stream-reader (.getInputStream p))
-        exited? (.waitFor p (long (or timeout-ms 8000)) java.util.concurrent.TimeUnit/MILLISECONDS)]
-    (if exited?
-      {:exit (.exitValue p) :out (deref reader 8000 "") :timeout? false}
-      (do (.destroyForcibly p)
-          {:exit nil :out (deref reader 2000 "") :timeout? true}))))
+        p (.start pb)]
+    (when input
+      (with-open [w (java.io.OutputStreamWriter. (.getOutputStream p))]
+        (.write w (str input))))
+    (let [reader (stream-reader (.getInputStream p))
+          exited? (.waitFor p (long (or timeout-ms 8000)) java.util.concurrent.TimeUnit/MILLISECONDS)]
+      (if exited?
+        {:exit (.exitValue p) :out (deref reader 8000 "") :timeout? false}
+        (do (.destroyForcibly p)
+            {:exit nil :out (deref reader 2000 "") :timeout? true})))))
 
 (defn run-command-interruptible
   "Like run-command, but polls `interrupt` (an atom) every `poll-ms` while the
   process runs; when it turns truthy the process is killed and the result is
   {:exit nil :out partial :timeout? false :interrupted? true}."
-  [argv timeout-ms interrupt & {:keys [poll-ms] :or {poll-ms 50}}]
+  [argv timeout-ms interrupt & {:keys [poll-ms input] :or {poll-ms 50}}]
   (let [pb (doto (ProcessBuilder. ^java.util.List (java.util.ArrayList. (map str argv)))
              (.redirectErrorStream true))
-        p (.start pb)
-        reader (stream-reader (.getInputStream p))]
+        p (.start pb)]
+    (when input
+      (with-open [w (java.io.OutputStreamWriter. (.getOutputStream p))]
+        (.write w (str input))))
+    (let [reader (stream-reader (.getInputStream p))]
     (loop [deadline (+ (System/currentTimeMillis) timeout-ms)]
       (if (.waitFor p poll-ms java.util.concurrent.TimeUnit/MILLISECONDS)
         {:exit (.exitValue p) :out (deref reader 8000 "") :timeout? false :interrupted? false}
@@ -315,7 +321,7 @@
           (do (.destroyForcibly p)
               {:exit nil :out (deref reader 2000 "") :timeout? true :interrupted? false})
 
-          :else (recur deadline))))))
+          :else (recur deadline)))))))
 
 (defn run-command-streaming
   "Like run-command, but calls (on-line line) with each line of merged
