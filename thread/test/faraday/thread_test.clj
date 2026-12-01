@@ -4,7 +4,7 @@
 (ns jolt.test.thread
   (:require [faraday.thread :as thread]
             [faraday.pool :as pool]
-            [jolt.microvm :as microvm]
+            [jolt.sandbox :as sb]
             [clojure.string :as str]))
 
 (defn check [label expected got]
@@ -25,7 +25,7 @@
 (defn fake-acquire [_ request]
   (let [id (str "h" (swap! next-id inc))]
     (swap! acquires conj request)
-    (let [h {:id id :vm {:fake? true :vm id}}]
+    (let [h {:id id :sandbox {:fake? true :vm id}}]
       (swap! handles assoc id h)
       h)))
 
@@ -53,7 +53,7 @@
               pool/release fake-release
               pool/hibernate fake-hibernate
               pool/restore fake-restore
-              microvm/exec fake-exec]
+              sb/pool-exec fake-exec]
   (let [store (fresh-store)
         req {:v 1 :request-id "r1" :image "img" :argv ["echo" "hi"]
              :repo {:mode "direct" :host-path "/srv/repos/demo"}}]

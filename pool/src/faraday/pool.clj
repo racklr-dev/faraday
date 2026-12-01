@@ -20,16 +20,17 @@
   live VMs and nothing warm is available, so the pool never boots more than
   :max-warm live VMs. To run a request's argv, callers execute against the
   handle's live VM: (jolt.microvm/exec (:vm handle) ...)."
-  (:require [jolt.microvm :as microvm]
+  (:require [jolt.sandbox :as sb]
             [clojure.java.shell :as shell]
             [faraday.contracts :as contracts])
   (:import [java.io File]))
 
 (defrecord Pool [opts state lock])
 
-;; An opaque sandbox handle: a live jolt-microvm VM plus the metadata the
-;; pool needs to release/hibernate it and to restore its snapshot.
-(defrecord Sandbox [id image vm boot-opts])
+;; An opaque sandbox handle: a warm jolt.sandbox (one VM) plus the metadata
+;; the pool needs to release/hibernate it and to restore its snapshot. The
+;; pool owns N sandboxes; each sandbox owns its one VM.
+(defrecord Sandbox [id image sandbox boot-opts])
 
 ;; -- validation + ids --------------------------------------------------------
 
@@ -113,11 +114,13 @@
         (some #(= id (-> % :handle :id)) (:warm s)))))
 
 (defn- boot-vm!
-  "Start a microVM for boot-opts (slow; no state mutation). Callers reserve a
-  boot slot under the pool monitor first, then call this OUTSIDE the monitor
-  so concurrent acquires can boot in parallel."
+  "Boot a warm sandbox for boot-opts (slow; no state mutation). Callers reserve
+  a boot slot under the pool monitor first, then call this OUTSIDE the monitor
+  so concurrent acquires can boot in parallel. Returns a jolt.sandbox pool."
   [boot-opts]
-  (microvm/start! boot-opts))
+  (let [p (sb/make-pool boot-opts)]
+    (sb/pool-warm! p)
+    p))
 
 (defn- evict-over!
   "While the warm set exceeds :max-warm, stop and drop the LRU warm VM.
@@ -129,7 +132,7 @@
       (when (> (count (:warm @state)) max-warm)
         (let [e (lru-entry (:warm @state))
               id (-> e :handle :id)]
-          (try (microvm/stop! (:vm (:handle e))) (catch Exception _ nil))
+          (try (sb/close-pool! (:sandbox (:handle e))) (catch Exception _ nil))
           (swap! state (fn [s] (-> s
                                    (assoc :warm (remove-warm (:warm s) id))
                                    (update :total dec))))
@@ -203,8 +206,8 @@
             :handle (second reservation)
             :boot (let [[_ id bo] reservation]
                     (try
-                      (let [vm (boot-vm! bo)  ; slow; outside the monitor
-                            h (->Sandbox id image vm bo)]
+                      (let [sandbox (boot-vm! bo)  ; slow; outside the monitor
+                            h (->Sandbox id image sandbox bo)]
                         (locking lock
                           (swap! state (fn [s] (-> s (update :total inc)
                                                    (update :booting dec)
@@ -251,9 +254,9 @@
       (when-not (live-handle? pool handle)
         (fail! "handle is not held by this pool" {:id id}))
       (let [snap-ref (next-id! state "snap-")
-            vm (:vm handle)]
-        (microvm/save-snapshot! vm snap-ref)
-        (try (microvm/stop! vm) (catch Exception _ nil))
+            sandbox (:sandbox handle)]
+        (sb/save-snapshot! sandbox snap-ref)
+        (try (sb/close-pool! sandbox) (catch Exception _ nil))
         (swap! state (fn [s]
                        (let [s (if (contains? (:busy s) id)
                                  (update s :busy dissoc id)
@@ -274,12 +277,9 @@
         (when-not meta
           (fail! "snapshot-ref is not held by this pool" {:snapshot-ref snapshot-ref}))
         (let [{:keys [image boot-opts]} meta
-              template {:image image
-                        :cache-dir (:cache-dir (:opts pool))
-                        :opts {:arch (:arch boot-opts)}}
-              _ (microvm/restore-snapshot! template snapshot-ref)
-              vm (microvm/start! boot-opts)
-              h (->Sandbox (next-id! state "sb-") image vm boot-opts)]
+              _ (sb/restore-snapshot! (sb/make-pool boot-opts) snapshot-ref)
+              sandbox (boot-vm! boot-opts)
+              h (->Sandbox (next-id! state "sb-") image sandbox boot-opts)]
           (swap! state (fn [s]
                          (let [s (-> s (update :total inc) (update :stamp inc))]
                            (update s :warm (fn [w] (conj (vec w)
@@ -302,9 +302,9 @@
     (locking lock
       (let [s @state]
         (doseq [e (:warm s)]
-          (try (microvm/stop! (:vm (:handle e))) (catch Exception _ nil)))
+          (try (sb/close-pool! (:sandbox (:handle e))) (catch Exception _ nil)))
         (doseq [h (vals (:busy s))]
-          (try (microvm/stop! (:vm h)) (catch Exception _ nil)))
+          (try (sb/close-pool! (:sandbox h)) (catch Exception _ nil)))
         (rm-rf! (str (:cache-dir (:opts pool)) "/snapshots"))
         (reset! state {:warm [] :busy {} :total 0 :booting 0 :snapshots {} :id-seq 0 :stamp 0})
         :closed))))

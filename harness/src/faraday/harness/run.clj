@@ -16,7 +16,7 @@
             [faraday.agent.mw :as mw]
             [faraday.thread :as thread]
             [faraday.pool :as pool]
-            [jolt.microvm :as microvm]
+            [jolt.sandbox :as sb]
             [faraday.ledger :as ldg]
             [faraday.memo :as memo]
             [faraday.memory :as memory]
@@ -78,7 +78,7 @@
   (let [handles (atom {})
         next-id (atom 0)
         acquire (fn [_ _] (let [id (str "host-sb-" (swap! next-id inc))]
-                            {:id id :vm {:host? true :id id} :boot-opts {:image "host"}}))
+                            {:id id :sandbox {:host? true :id id} :boot-opts {:image "host"}}))
         release (fn [_ _] 0)
         hibernate (fn [_ hnd] (let [s (str "snap_" (:id hnd))] (swap! handles assoc s hnd) s))
         restore (fn [_ s] (or (get @handles s)
@@ -93,7 +93,7 @@
                   pool/release release
                   pool/hibernate hibernate
                   pool/restore restore
-                  microvm/exec exec]
+                  sb/pool-exec exec]
       (scheduler-runs! root ledg memo memy rt ::host manifest task step-fns goal-fns n))))
 
 (defn- host-scheduler-run!

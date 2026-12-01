@@ -60,6 +60,11 @@
                  jolt.microvm/restore-snapshot! fake-restore-snapshot!]
      ~@body))
 
+(defn fake-vm [h]
+  "The fake jolt.microvm VM held inside a handle's jolt.sandbox (the pool now
+  wraps each sandbox, not a bare VM)."
+  (-> h :sandbox :state deref :vm))
+
 (defn new-test-pool [& [overrides]]
   (let [dir (str (System/getProperty "java.io.tmpdir") "/faraday-pool-test-" (System/nanoTime))]
     (pool/new-pool (merge {:image "img-a" :cache-dir dir} overrides))))
@@ -82,14 +87,14 @@
   (reset-fakes!)
   (let [p (new-test-pool)
         h (pool/acquire p (req))]
-    (check "acquire returns a handle with a live vm" true (some? (:vm h)))
+    (check "acquire returns a handle with a live vm" true (some? (fake-vm h)))
     (check "acquire boots when none warm" 1 (count @boots))
     (check "stats: total 1, warm 0" {:warm 0 :total 1 :snapshots 0} (pool/stats p))
     (check "release returns warm count 1" 1 (pool/release p h))
     (check "stats: warm 1 after release" {:warm 1 :total 1 :snapshots 0} (pool/stats p))
     (let [h2 (pool/acquire p (req))]
       (check "re-acquire reuses the warm VM (no new boot)" 1 (count @boots))
-      (check "re-acquire returns the same VM" (:vm-id (:vm h)) (:vm-id (:vm h2)))
+      (check "re-acquire returns the same VM" (:vm-id (fake-vm h)) (:vm-id (fake-vm h2)))
       (pool/release p h2))))
 
 (with-fake-microvm
@@ -102,13 +107,13 @@
     (pool/release p h1)
     (let [h3 (pool/acquire p (req))]
       (check "acquire after release reuses the warm VM (no new boot)" 2 (count @boots))
-      (check "reuses the released VM" (:vm-id (:vm h1)) (:vm-id (:vm h3)))
+      (check "reuses the released VM" (:vm-id (fake-vm h1)) (:vm-id (fake-vm h3)))
       (pool/release p h2)
       (pool/release p h3)
       (check "stats: both VMs warm" {:warm 2 :total 2 :snapshots 0} (pool/stats p))
       (let [h4 (pool/acquire p (req))]
         (check "reuse is MRU: newest released VM, not the older one"
-               (:vm-id (:vm h3)) (:vm-id (:vm h4)))
+               (:vm-id (fake-vm h3)) (:vm-id (fake-vm h4)))
         (check "no new boot on MRU reuse" 2 (count @boots))
         (pool/release p h4)))))
 
@@ -145,7 +150,7 @@
       (pool/release p ha))
     (let [hb2 (pool/acquire p (req {:image "img-b"}))]
       (check "reuse is keyed by image (img-b reuses, no boot)" 2 (count @boots))
-      (check "reuses the img-b VM" (:vm-id (:vm hb)) (:vm-id (:vm hb2)))
+      (check "reuses the img-b VM" (:vm-id (fake-vm hb)) (:vm-id (fake-vm hb2)))
       (pool/release p hb2))))
 
 ;; -- concurrent acquire blocks at :max-warm until a release ------------------
@@ -161,7 +166,7 @@
     (let [h2 (deref blocked 5000 :timeout)]
       (check "blocked acquire unblocks after release" true (not= :timeout h2))
       (check "unblocked acquire reused the warm VM (no new boot)" 1 (count @boots))
-      (check "reused the released VM" (:vm-id (:vm h1)) (:vm-id (:vm h2)))
+      (check "reused the released VM" (:vm-id (fake-vm h1)) (:vm-id (fake-vm h2)))
       (pool/release p h2))))
 
 ;; -- hibernate / restore -----------------------------------------------------
@@ -169,17 +174,18 @@
   (reset-fakes!)
   (let [p (new-test-pool)
         h (pool/acquire p (req))
+        vm-id (:vm-id (fake-vm h))
         snap (pool/hibernate p h)]
     (check "hibernate returns a snap- ref" true (boolean (re-find #"^snap-" snap)))
     (check "hibernate saved the snapshot" [snap] @saves)
-    (check "hibernate stopped the VM" [(:vm-id (:vm h))] @stops)
+    (check "hibernate stopped the VM" [vm-id] @stops)
     (check "stats after hibernate" {:warm 0 :total 0 :snapshots 1} (pool/stats p))
     (check "handle no longer live after hibernate"
             true (instance? Exception (err-of #(pool/release p h))))
     (let [h2 (pool/restore p snap)]
       (check "restore boots a fresh VM from the snapshot" 2 (count @boots))
       (check "restore restored the snapshot" [snap] @restores)
-      (check "restore returns a live handle" true (some? (:vm h2)))
+      (check "restore returns a live handle" true (some? (fake-vm h2)))
       (check "restore lands warm, not busy" {:warm 1 :total 1 :snapshots 1} (pool/stats p))
       (pool/release p h2))))
 
@@ -187,16 +193,17 @@
 (with-fake-microvm
   (reset-fakes!)
   (let [p (new-test-pool)
-        h (pool/acquire p (req))]
+        h (pool/acquire p (req))
+        vm-id (:vm-id (fake-vm h))]
     (check "release of an unknown handle throws"
-            true (instance? Exception (err-of #(pool/release p {:id "nope" :image "x" :vm nil :boot-opts nil}))))
+            true (instance? Exception (err-of #(pool/release p {:id "nope" :image "x" :sandbox nil :boot-opts nil}))))
     (check "restore of an unknown snapshot-ref throws"
             true (instance? Exception (err-of #(pool/restore p "snap-999"))))
     (pool/release p h)
     (let [snap-dir (str (:cache-dir (:opts p)) "/snapshots")]
       (.mkdirs (java.io.File. snap-dir))
       (check "close! returns :closed" :closed (pool/close! p))
-      (check "close! stops every live VM" [(:vm-id (:vm h))] @stops)
+      (check "close! stops every live VM" [vm-id] @stops)
       (check "close! removes the snapshots dir"
               false (.exists (java.io.File. snap-dir)))
       (check "stats zeroed after close!" {:warm 0 :total 0 :snapshots 0} (pool/stats p)))))

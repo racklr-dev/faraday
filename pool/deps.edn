@@ -3,9 +3,9 @@
  :deps {racklr-dev/faraday-contracts
         {:local/root "../contracts"}
 
-        racklr-dev/jolt-microvm
-        {:git/url "https://github.com/racklr-dev/jolt-microvm"
-         :git/sha "ffaa2251ba8e4ad5ccc595750879de0dfcc5faa7"}
+        racklr-dev/jolt-sandbox
+        {:git/url "https://github.com/racklr-dev/jolt-sandbox"
+         :git/sha "eb41899ca15e220e51fb8bdf86f1d00b4568013a"}
 
         racklr-dev/jolt-oci
         {:git/url "https://github.com/racklr-dev/jolt-oci"
