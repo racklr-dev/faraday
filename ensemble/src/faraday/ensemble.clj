@@ -17,6 +17,7 @@
   (:require [ensemble.gen-server :as gs]
             [ensemble.supervisor :as sup]
             [ensemble.application :as app]
+            [ensemble.actor :as act]
             [jolt.sandbox :as sb]
             [clojure.string :as str]))
 
@@ -48,11 +49,23 @@
    :tag tag
    :readonly? readonly})
 
+(def default-image
+  "The image a pool boots when neither the request nor pool-opts carries a
+  usable :image. The chat drop-in wires no :image at all, and a nil/blank one
+  used to reach the registry as /v2/library//manifests/latest (an opaque 401
+  'registry GET failed' that killed the worker mid-turn)."
+  "alpine:3.20")
+
+(defn- usable-image [& candidates]
+  (some (fn [i] (when (and (some? i) (not (str/blank? (str i)))) i)) candidates))
+
 (defn request->boot-opts
   "Map a faraday-contracts Sandbox Request to jolt-microvm start! opts, merged
-  over pool-opts (the image/cache-dir/arch defaults the pool boots with)."
+  over pool-opts (the image/cache-dir/arch defaults the pool boots with). A
+  blank-string request :image does NOT override the pool default (blank is
+  truthy to `or`), and no image anywhere falls back to `default-image`."
   [pool-opts request]
-  (cond-> {:image (or (:image request) (:image pool-opts))
+  (cond-> {:image (or (usable-image (:image request) (:image pool-opts)) default-image)
            :cache-dir (:cache-dir pool-opts)
            :project-dir (or (:project-dir pool-opts) (System/getProperty "user.dir"))}
     (:arch pool-opts) (assoc :arch (:arch pool-opts))
@@ -69,9 +82,13 @@
   gs/Server
   (init [this]
     (let [admit (:admission (:opts this))]
-      (if (and admit (not (admit (:opts this))))
-        [:stop :admission-denied]
-        [:ok {:handle nil :egress {:allow-domains [] :allow-ports []}}])))
+      (cond
+        (and admit (not (admit (:opts this)))) [:stop :admission-denied]
+        ;; fail fast with a clear reason instead of a registry 401 deep in the
+        ;; oci layer (library//manifests/latest = empty image)
+        (not (seq (str (:image (:opts this)))))
+        [:stop {:reason :bad-image :message "sandbox opts missing :image"}]
+        :else [:ok {:handle nil :egress {:allow-domains [] :allow-ports []}}])))
   (handle-call [this req _from {:keys [handle] :as st}]
     (case (first req)
       :warm
@@ -135,7 +152,18 @@
     (case (first req)
       :acquire
       (let [key (second req)
-            boot-opts (merge (:opts this) key)]
+            ;; a crashed worker is restarted by the supervisor under a NEW pid;
+            ;; its dead pid would sit in :busy forever, leaking the slot until
+            ;; the pool reads pool-full. Prune dead pids before counting.
+            st (update st :busy
+                        (fn [b] (into {} (filter (fn [[pid _]] (act/alive? pid)) b))))
+            ;; default-image is the floor: a usable explicit :image (request
+            ;; or pool opts) wins; a missing OR BLANK one ("" was truthy to
+            ;; `or`) never reaches the VM as nil/empty.
+            boot-opts (assoc (merge (:opts this) key)
+                             :image (or (usable-image (:image key)
+                                                      (:image (:opts this)))
+                                        default-image))]
         (cond
           (and (:admission st) (not ((:admission st) boot-opts)))
           [:reply {:error :admission-denied} st]

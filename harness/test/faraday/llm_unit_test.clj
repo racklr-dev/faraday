@@ -173,6 +173,34 @@
     (is (= [{:role "user" :content "x"}]
            (llm/request->messages {:messages [{:role "user" :content "x"}]} {})))))
 
+;; -- stream fault: HTTP status + hint on a curl failure -----------------------
+;; Regression: a provider 402 (out of credit) surfaced as a bare
+;; "llm chat/completions stream failed {:exit 22 ...}" with no status; the
+;; operator could not tell a billing fault from a network fault.
+
+(deftest curl-http-status-parses-curl-error-lines
+  (testing "curl -f error line yields the HTTP status"
+    (is (= 402 (llm/curl-http-status "curl: (22) The requested URL returned error: 402")))
+    (is (= 401 (llm/curl-http-status "curl: (22) The requested URL returned error: 401")))
+    (is (= 429 (llm/curl-http-status "curl: (16) error code: 429"))))
+  (testing "no status in the output yields nil"
+    (is (nil? (llm/curl-http-status "")))
+    (is (nil? (llm/curl-http-status "curl: (28) operation timed out")))))
+
+(deftest stream-fault-carries-status-and-hint
+  (testing "402 is surfaced as status + billing hint"
+    (let [e (llm/llm-stream-fault "llm chat/completions stream failed" 22
+                              "curl: (22) The requested URL returned error: 402")]
+      (is (= 22 (:exit (ex-data e))))
+      (is (= 402 (:status (ex-data e))))
+      (is (str/includes? (ex-message e) "HTTP 402"))
+      (is (str/includes? (ex-message e) "credit"))))
+  (testing "a fault with no parseable status keeps the plain message and data"
+    (let [e (llm/llm-stream-fault "llm chat/completions failed" 28 "curl: (28) operation timed out")]
+      (is (= "llm chat/completions failed" (ex-message e)))
+      (is (= 28 (:exit (ex-data e))))
+      (is (not (contains? (ex-data e) :status))))))
+
 ;; -- runner ------------------------------------------------------------------
 
 (defn -main [& _]

@@ -149,6 +149,40 @@
               :finish_reason finish_reason}]
    :usage usage})
 
+(defn curl-http-status
+  "The HTTP status curl -f reports in its error line (e.g. 402 in \"curl: (22)
+  The requested URL returned error: 402\"), or nil. Shared by both transports."
+  [s]
+  (some-> (re-find #"(?:returned error:|code:)\s+(\d{3})" (str s))
+          second
+          (Integer/parseInt)))
+
+(def ^:private status-hints
+  "One-line human diagnosis per HTTP status, so a faulted turn says what to do
+  (402 = out of credit) instead of a bare curl exit code."
+  {401 "authentication failed — check the API key"
+   402 "payment required — the provider account is out of credit/billing"
+   403 "forbidden — the key lacks access to this model"
+   404 "not found — check the base URL and model name"
+   408 "request timeout — provider took too long"
+   429 "rate limited — wait for the quota window to reset"
+   500 "provider error — retry"
+   502 "provider error — retry"
+   503 "provider unavailable — retry"})
+
+(defn llm-stream-fault
+  "The ex-info thrown when curl exits non-2xx on a chat/completions call:
+  attaches the parsed :status and its hint to both data and message. msg is
+  the transport's base message (stream vs plain)."
+  [msg exit out]
+  (let [status (curl-http-status out)
+        hint (get status-hints status)
+        msg (cond-> msg
+              status (str " (HTTP " status ")")
+              hint (str " — " hint))]
+    (ex-info msg (cond-> {:exit exit :out (str/trim (str out))}
+                   status (assoc :status status)))))
+
 (defn- stream-http
   "Stream chat/completions over curl --no-buffer -N, reading SSE data: lines on
   a daemon thread. Folds each chunk through fold-stream-chunk (content, reasoning,
@@ -243,8 +277,7 @@
         ;; curl -f saw a non-2xx: its status line and error body landed on the
         ;; shared stream, so say WHY before anything else.
         (and exited? (not @done?) (not= 0 exit))
-        (throw (ex-info "llm chat/completions stream failed"
-                        {:exit exit :out (str/trim (str err*))}))
+        (throw (llm-stream-fault "llm chat/completions stream failed" exit err*))
 
         ;; a delivered response wins even if the reader thread later tripped
         ;; (it can only trip after finish! has already delivered).
@@ -359,10 +392,8 @@
             (h/run-command-interruptible argv 120000 interrupt :input body)
             (h/run-command argv 120000 :input body))]
     (when (or (:timeout? r) (not= 0 (:exit r)))
-      (throw (ex-info "llm chat/completions failed"
-                      {:exit (:exit r)
-                       :timeout? (:timeout? r)
-                       :out (str/trim (:out r))})))
+      (throw (llm-stream-fault "llm chat/completions failed"
+                               (or (:exit r) 0) (:out r))))
     (:out r)))
 
 (defn strip-fences [s]

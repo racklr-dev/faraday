@@ -100,4 +100,57 @@
           (check "a fresh worker runs after the crash" "ok" (:stdout (fe/exec s2 "x"))))))
     (sup/stop! pool)))
 
+;; -- regression: the image a boot actually gets -------------------------------
+;; The chat drop-in wires sandbox-exec-factory with NO :image; the boot used
+;; to reach the registry as /v2/library//manifests/latest (an empty ref parses
+;; to repo "library/"), failing as an opaque 401 "registry GET failed" that
+;; killed the worker mid-turn.
+
+(check "no image anywhere falls back to the default"
+       "alpine:3.20" (:image (fe/request->boot-opts {} {})))
+(check "a blank request image does NOT override the pool image"
+       "alpine:3.21"
+       (:image (fe/request->boot-opts {:image "alpine:3.21"} {:image ""})))
+(check "a real request image wins over the pool image"
+       "alpine:3.22"
+       (:image (fe/request->boot-opts {:image "alpine:3.21"} {:image "alpine:3.22"})))
+
+(with-fake-sandbox
+  (let [opts* (atom nil)]
+    (with-redefs [jolt.sandbox/make-sandbox (fn [opts] (reset! opts* opts) {:fake true :opts opts})]
+      (let [f (fe/sandbox-exec-factory {:workspace "/w"})]
+        (check "the chat drop-in (no :image) execs fine"
+               :ok (:status ((:exec f) "run_shell" {:argv ["ls"]})))
+        (check "the chat drop-in (no :image) boots the default image"
+               "alpine:3.20" (:image @opts*))
+        ((:close f)))))
+  (let [f (fe/sandbox-exec-factory {:image ""})]
+    (check "a blank-string pool image still boots the default"
+           nil ((:warm! f)))
+    ((:close f))))
+
+;; -- regression: a crashed worker's dead pid must not leak a busy slot -------
+;; The supervisor restarts a crashed worker under a NEW pid; the old pid sat
+;; in the pool's :busy forever, so a max-warm-1 pool went pool-full after one
+;; crash and never served again.
+
+(with-fake-sandbox
+  (let [boom? (atom false)
+        pool (fe/start-pool {:image "alpine:3.20" :max-warm 1})]
+    (with-redefs [jolt.sandbox/exec (fn [h cmd & _]
+                                      (if @boom? (throw (ex-info "vm died" {}))
+                                                  {:stdout "ok" :stderr "" :exit 0}))]
+      (let [s (fe/acquire pool {:cache-dir "/c"})]
+        (check "first exec ok" "ok" (:stdout (fe/exec s "x")))
+        (reset! boom? true)
+        (check "a throwing exec fails the call" true
+               (try (fe/exec s "x") false (catch Exception _ true)))
+        (reset! boom? false)
+        (Thread/sleep 100)
+        (let [s2 (fe/acquire pool {:cache-dir "/c"})]
+          (check "a dead busy pid is pruned — the pool still acquires"
+                 true (some? s2))
+          (check "the fresh worker runs" "ok" (:stdout (fe/exec s2 "x"))))))
+    (sup/stop! pool)))
+
 (println "ALL ENSEMBLE TESTS PASSED")
