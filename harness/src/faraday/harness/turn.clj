@@ -36,6 +36,26 @@
 ;; partial before a retry/escalation.
 (def ^:dynamic *on-delta* nil)
 
+(def ^:dynamic *fault-debug?*
+  "True (FARADAY_DEBUG) when a turn fault should ALSO print its message, crash
+  image path and stack trace to raw stderr. Off by default: raw stderr writes
+  garble a glimmer-tui-owned terminal (the fault itself surfaces as the TUI
+  :error line and the crash image)."
+  (boolean (System/getenv "FARADAY_DEBUG")))
+
+(defn print-fault!
+  "Raw-stderr fault report — gated by *fault-debug?* (FARADAY_DEBUG). Writes
+  nothing unless the flag is bound true; the default fault path therefore
+  writes nothing to stderr."
+  [msg crash-path ^Throwable ex]
+  (when *fault-debug?*
+    (binding [*out* *err*]
+      (println "TURN FAULT:" msg)
+      (when crash-path
+        (println "  crash image:" crash-path)
+        (println "  reopen it: jolt repl -> (require '[jolt.image :as i]) (def c (i/read-image " (pr-str crash-path) "))"))
+      (when ex (.printStackTrace ex)))))
+
 (def ^:dynamic *on-event*
   "Bound by chat-session around run-turn!; called with each emitted item - a
   stream-event (the live turn) or a transcript-entry (the persistent record).
@@ -491,12 +511,11 @@
                                :cfg (image/redact-cfg cfg)})]
               (emit! state (stream/completion (str "Turn stopped: " msg)))
               (swap! state assoc :busy? false :error msg)
-              (binding [*out* *err*]
-                (println "TURN FAULT:" msg)
-                (when crash-path
-                  (println "  crash image:" crash-path)
-                  (println "  reopen it: jolt repl -> (require '[jolt.image :as i]) (def c (i/read-image " (pr-str crash-path) "))"))
-                (when ex (.printStackTrace ^Throwable ex))))
+              ;; the crash image already holds the full Throwable->map and the
+              ;; reopen hint; raw stderr writes here garble a glimmer-tui-owned
+              ;; terminal (a 402's stack trace printed over the live screen),
+              ;; so they are opt-in via FARADAY_DEBUG.
+              (when *fault-debug?* (print-fault! msg crash-path ex)))
             (= :done outcome) (swap! state assoc :busy? false)
             (:fatal outcome)
             (let [msg (:fatal outcome)]
