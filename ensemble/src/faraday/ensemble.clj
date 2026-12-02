@@ -18,8 +18,36 @@
             [ensemble.supervisor :as sup]
             [ensemble.application :as app]
             [ensemble.actor :as act]
+            [ensemble.logger :as logger]
             [jolt.sandbox :as sb]
             [clojure.string :as str]))
+
+;; -- runtime reports -> a log file (never stderr) -----------------------------
+;; ensemble.logger prints gen-server terminate / crash / supervisor reports to
+;; *err*, which garbles the glimmer-tui terminal. Redirect them to an error.log
+;; under ~/.cache/faraday so the TUI stays clean and the reports stay inspectable.
+
+(def ^:private default-report-log
+  (str (System/getProperty "user.home") "/.cache/faraday/error.log"))
+
+(defn install-report-handler!
+  "Redirect ensemble's runtime reports to a log file (append), so they never
+  write to the terminal. Returns the handler path."
+  ([] (install-report-handler! default-report-log))
+  ([path]
+   (logger/set-handler!
+    (fn [report]
+      (try
+        (.mkdirs (.getParentFile (java.io.File. path)))
+        (spit path (str "[" (System/currentTimeMillis) "] "
+                        (name (:level report :error)) " "
+                        (name (:kind report :report))
+                        " " (pr-str (dissoc report :level :kind)) "\n")
+              :append true)
+        (catch Throwable _ nil))))
+   path))
+
+(install-report-handler!)
 
 ;; -- run_<lang> code-tool helpers (self-contained so the module is leaf) -------
 

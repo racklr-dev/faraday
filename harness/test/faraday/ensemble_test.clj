@@ -7,7 +7,9 @@
             [ensemble.gen-server :as gs]
             [ensemble.supervisor :as sup]
             [ensemble.actor :as act]
-            [jolt.sandbox :as sb]))
+            [ensemble.logger :as logger]
+            [jolt.sandbox :as sb]
+            [clojure.string :as str]))
 
 (jolt.host/agent-threads-daemon!)
 
@@ -152,5 +154,15 @@
                  true (some? s2))
           (check "the fresh worker runs" "ok" (:stdout (fe/exec s2 "x"))))))
     (sup/stop! pool)))
+
+;; -- runtime reports go to a log file, not stderr ---------------------------
+(let [p (str (System/getProperty "java.io.tmpdir") "/ens-report-" (System/nanoTime) ".log")]
+  (fe/install-report-handler! p)
+  (logger/report! {:level :error :kind :gen-server-terminate :server :s :reason "boom"})
+  (check "a runtime report lands in the log file" true
+         (and (.exists (java.io.File. p))
+              (str/includes? (slurp p) "gen-server-terminate")
+              (str/includes? (slurp p) "boom")))
+  (check "the handler returns its path" p (fe/install-report-handler! p)))
 
 (println "ALL ENSEMBLE TESTS PASSED")
