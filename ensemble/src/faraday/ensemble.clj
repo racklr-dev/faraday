@@ -195,7 +195,12 @@
             boot-opts (assoc (merge (:opts this) key)
                              :image (or (usable-image (:image key)
                                                       (:image (:opts this)))
-                                        default-image))]
+                                        default-image)
+                             ;; project-dir must be a dir with a deps.edn (the
+                             ;; runner subprocess spawns there); a nil one NPEs
+                             ;; in jolt.microvm.spawn/spawn-runner!
+                             :project-dir (or (:project-dir (merge (:opts this) key))
+                                              (System/getProperty "user.dir")))]
         (cond
           (and (:admission st) (not ((:admission st) boot-opts)))
           [:reply {:error :admission-denied} st]

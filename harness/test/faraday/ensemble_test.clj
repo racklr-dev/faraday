@@ -130,6 +130,8 @@
                :ok (:status ((:exec f) "run_shell" {:argv ["ls"]})))
         (check "the chat drop-in (no :image) boots the default image"
                "alpine:3.20" (:image @opts*))
+        (check "the chat drop-in (no :project-dir) defaults it to cwd"
+               (System/getProperty "user.dir") (:project-dir @opts*))
         ((:close f)))))
   (let [f (fe/sandbox-exec-factory {:image ""})]
     (check "a blank-string pool image still boots the default"
