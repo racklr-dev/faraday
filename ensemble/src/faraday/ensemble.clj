@@ -256,47 +256,54 @@
 (defn start-pool [opts & {:as start-opts}]
   (gs/start (->SandboxPool opts) (merge {:trap true} start-opts)))
 
+(def ^:private boot-timeout
+  "How long a boot-path call may take before the caller times out. The VM
+  boot (image seed + krun + DHCP lease + SSH) is slow — 30s+, well past
+  ensemble's 5s default call timeout — so warm!/exec/restore/hibernate wait
+  this long instead of surfacing a spurious :timeout."
+  180000)
+
 (defn acquire [pool boot-opts]
-  (let [r (gs/call! pool [:acquire boot-opts])]
+  (let [r (gs/call! pool [:acquire boot-opts] boot-timeout)]
     (when (and (map? r) (:error r)) (throw (ex-info "acquire" {:reason (:error r)})))
     r))
 
 (defn release [pool pid]
-  (let [r (gs/call! pool [:release pid])]
+  (let [r (gs/call! pool [:release pid] boot-timeout)]
     (when (and (map? r) (:error r)) (throw (ex-info "release" {:reason (:error r)})))
     r))
 
 (defn hibernate [pool pid]
   "Snapshot the sandbox's VM to disk and stop it; returns the snapshot-ref."
-  (let [r (gs/call! pool [:hibernate pid])]
+  (let [r (gs/call! pool [:hibernate pid] boot-timeout)]
     (when (and (map? r) (:error r)) (throw (ex-info "hibernate" {:reason (:error r)})))
     r))
 
 (defn restore [pool snap]
   "Restore a snapshot-ref into a fresh warm sandbox; returns the pid."
-  (let [r (gs/call! pool [:restore snap])]
+  (let [r (gs/call! pool [:restore snap] boot-timeout)]
     (when (and (map? r) (:error r)) (throw (ex-info "restore" {:reason (:error r)})))
     r))
 
 (defn stats [pool]
-  (gs/call! pool [:stats]))
+  (gs/call! pool [:stats] boot-timeout))
 
 (defn close! [pool]
   "Stop the pool and its sandbox workers."
   (gs/stop! pool))
 
 (defn exec [sandbox-pid cmd]
-  (gs/call! sandbox-pid [:exec cmd]))
+  (gs/call! sandbox-pid [:exec cmd] boot-timeout))
 
 (defn warm [sandbox-pid]
   "Boot the sandbox's VM eagerly (the :warm handle-call)."
-  (gs/call! sandbox-pid [:warm]))
+  (gs/call! sandbox-pid [:warm] boot-timeout))
 
 (defn status [sandbox-pid]
-  (gs/call! sandbox-pid [:status]))
+  (gs/call! sandbox-pid [:status] boot-timeout))
 
 (defn add-egress [sandbox-pid req]
-  (gs/call! sandbox-pid [:add-egress req]))
+  (gs/call! sandbox-pid [:add-egress req] boot-timeout))
 
 ;; -- the application ----------------------------------------------------------
 
