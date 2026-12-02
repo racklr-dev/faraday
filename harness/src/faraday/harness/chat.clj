@@ -137,7 +137,12 @@
                                          :mounts mounts
                                          :packages (:apk-packages sandbox-cfg)
                                          :nix-flake (:nix-flake sandbox-cfg)
-                                         :egress (:egress sandbox-cfg)}))
+                                         :egress (:egress sandbox-cfg)
+                                         ;; stream the boot stages so a slow/failed
+                                         ;; warm is visible, not a silent hang
+                                         :on-progress (fn [stage]
+                                                        (binding [*out* *err*]
+                                                          (println "  boot " (name stage) "…")))}))
         _ (when sandbox
             (binding [*out* *err*] (println "warming sandbox VM (first boot)…"))
             (when-let [err ((:warm! sandbox))]
