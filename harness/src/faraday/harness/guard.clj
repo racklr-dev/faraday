@@ -129,21 +129,53 @@
            nil)))
      shell-rules)))
 
+(def ^:private board-tools
+  "Board-management tools, allowed without a claim — claiming a task is how
+  work becomes scoped, so the board itself must stay reachable."
+  #{"board" "task_list" "task_show" "task_add"})
+
+(def ^:private meta-tools
+  "Harness introspection/memory tools that don't do the task's work — allowed
+  without a claim."
+  #{"list_tools" "cells" "cell_add" "cell_show" "cell_drop" "cell_keep"
+    "loop_get" "loop_set" "improvements" "improvement_show" "session_recall"
+    "sandbox_status" "snapshot" "restore" "scope_list" "hook_list" "hooks_for"})
+
+(defn unclaimed-work-refusal
+  "The critique when a work tool is called with no claimed task: what to do
+  (claim, or create then claim) and why (the board is the durable record of
+  what is being done and whether it is done)."
+  [name]
+  (str "No task is claimed, so " name " is refused. Work is scoped to a task on "
+       "the board — claim the task you are doing with task_set_status <id> "
+       "in_progress, or, if none matches, create one first (task_add {:title ... "
+       ":scope ... :body ... :priority \"normal\"}) and claim it. Why: the board "
+       "is the durable record of what is being done and whether it is done, so "
+       "an unclaimed change is untracked work."))
+
 (defn verdict
   "The refusal for a tool call (nil = allowed). :entries is the transcript so
   far, used only to test the claimed-task condition."
   [{:keys [name args] :as tc} entries]
   (let [claimed? (claimed? entries)]
     (cond
+      ;; board + meta tools are how the agent finds/claims work and remembers
+      ;; state — always allowed
+      (or (contains? board-tools name) (contains? meta-tools name)) nil
+
+      ;; claiming (task_set_status -> in_progress) is the act that opens work;
+      ;; other transitions still need a claim
       (= "task_set_status" name)
       (when (and (not claimed?) (not= "in_progress" (:status args)))
         (task-status-refusal args))
 
+      ;; shell: reject rules fire always; mutating + read-only work need a claim
       (contains? #{"run_shell" "shell" "exec"} name)
-      (shell-refusal (:argv args) claimed?)
+      (or (shell-refusal (:argv args) claimed?)
+          (when-not claimed? (unclaimed-work-refusal name)))
 
-      (contains? #{"edit_file" "write_file"} name)
-      (when-not claimed?
-        (str "File edits require a claimed task. " no-claimed-task-hint))
+      ;; every other tool is work (read_file, run_jolt, edit_file, write_file,
+      ;; eval_self, ...) — require a claim
+      (not claimed?) (unclaimed-work-refusal name)
 
       :else nil)))

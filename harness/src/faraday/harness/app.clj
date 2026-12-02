@@ -328,7 +328,7 @@
                                       :on-compress! (fn [_] (reset! compressed? true))
                                       :cfg cfg :memory memory :hooks hooks :summarize summarize
                                       :guard (fn [tc entries]
-                                               (or (guard/verdict tc entries)
+                                               (or (when classify (guard/verdict tc entries))
                                                    (when classify
                                                      (let [name (str (:name tc))
                                                            text (cond

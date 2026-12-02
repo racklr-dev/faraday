@@ -232,6 +232,31 @@
        [true true true]
        (mapv guard/mutating-shell? [["git" "checkout" "main"] ["git" "reset" "--hard"] ["git" "stash"]]))
 
+;; -- claim-before-work: every work tool needs a claimed task -----------------
+(let [claimed [{:role :tool-call :name "task_set_status" :args {:id "t1" :status "in_progress"}}
+               {:role :tool-result :name "task_set_status" :status :ok :exit 0 :text ""}]]
+  (check "unclaimed read_file is refused with the critique"
+         true (str/includes? (guard/verdict {:name "read_file" :args {:path "x"}} [])
+                             "No task is claimed"))
+  (check "unclaimed read-only run_shell is refused too"
+         true (str/includes? (guard/verdict {:name "run_shell" :args {:argv ["ls"]}} [])
+                             "No task is claimed"))
+  (check "the critique says what to do and why"
+         true (and (str/includes? (guard/verdict {:name "read_file" :args {}} [])
+                                  "task_set_status")
+                   (str/includes? (guard/verdict {:name "read_file" :args {}} [])
+                                  "durable record")))
+  (check "board/meta tools are allowed unclaimed"
+         [nil nil nil]
+         [(guard/verdict {:name "board" :args {}} [])
+          (guard/verdict {:name "task_add" :args {:title "t"}} [])
+          (guard/verdict {:name "list_tools" :args {}} [])])
+  (check "claimed read_file is allowed"
+         nil (guard/verdict {:name "read_file" :args {:path "x"}} claimed))
+  (check "claimed run_shell still applies reject rules"
+         true (str/includes? (guard/verdict {:name "run_shell" :args {:argv ["rm" "-rf" "/"]}} claimed)
+                             "Blocked")))
+
 ;; -- undo/redo (branch rewind) ------------------------------------------------
 (check "last-user-index: nil with no user turn"
        nil
