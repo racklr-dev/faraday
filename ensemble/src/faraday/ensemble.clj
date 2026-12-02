@@ -120,7 +120,11 @@
   (handle-call [this req _from {:keys [handle] :as st}]
     (case (first req)
       :warm
-      [:reply :warm (assoc st :handle (or handle (sb/make-sandbox (:opts this))))]
+      ;; boot the VM eagerly (make-sandbox is just the lazy record; warm!
+      ;; actually boots via vm/start!), so a boot failure surfaces now
+      (let [h (or handle (sb/make-sandbox (:opts this)))]
+        (sb/warm! h)
+        [:reply :warm (assoc st :handle h)])
       :exec
       (let [h (or handle (sb/make-sandbox (:opts this)))
             r (sb/exec h (second req))]
@@ -279,6 +283,10 @@
 (defn exec [sandbox-pid cmd]
   (gs/call! sandbox-pid [:exec cmd]))
 
+(defn warm [sandbox-pid]
+  "Boot the sandbox's VM eagerly (the :warm handle-call)."
+  (gs/call! sandbox-pid [:warm]))
+
 (defn status [sandbox-pid]
   (gs/call! sandbox-pid [:status]))
 
@@ -378,7 +386,7 @@
                          res))
                      (catch Exception e
                        {:status :error :error (str "sandbox exec failed: " (ex-message e))}))))))
-     :warm! (fn [] (try (held!) nil (catch Exception e (str "sandbox boot failed: " (ex-message e)))))
+     :warm! (fn [] (try (warm (held!)) nil (catch Exception e (str "sandbox boot failed: " (ex-message e)))))
      :close (fn [] (when-let [p (:pool @state)] (try (gs/stop! p) (catch Exception _ nil))))
      :pool-info (fn [] (try (status (held!)) (catch Exception _ {:warm? false})))
      :sandbox-status (fn [] (try (status (held!)) (catch Exception _ {:warm? false})))

@@ -23,6 +23,7 @@
 
 (defmacro with-fake-sandbox [& body]
   `(with-redefs [jolt.sandbox/make-sandbox (fn [opts#] {:fake true :opts opts#})
+                 jolt.sandbox/warm! (fn [h#] :warm)
                  jolt.sandbox/exec (fn [h# cmd# & _#] {:stdout (str "ran " cmd#) :stderr "" :exit 0})
                  jolt.sandbox/status (fn [h#] {:warm? true :ip "10.0.0.1" :tap "jolt1"})
                  jolt.sandbox/add-egress! (fn [h# req#] req#)
@@ -53,6 +54,10 @@
 (with-fake-sandbox
   (let [f (fe/sandbox-exec-factory {:image "alpine:3.20"})]
     (check "warm! boots without error" nil ((:warm! f)))
+    ;; warm! must actually boot the VM (handle non-nil), not just acquire the
+    ;; lazy worker — so pool-info reads warm immediately, before any exec
+    (check "warm! leaves the sandbox warm, not cold" {:warm? true :ip "10.0.0.1" :tap "jolt1"}
+           ((:pool-info f)))
     (check "exec run_shell routes argv" {:status :ok :exit 0 :stdout "ran 'ls' '-la'" :stderr ""}
            ((:exec f) "run_shell" {:argv ["ls" "-la"]}))
     (check "add-egress! live-edits" {:domain "github.com" :port 443}
