@@ -95,7 +95,9 @@
   [pool-opts request]
   (cond-> {:image (or (usable-image (:image request) (:image pool-opts)) default-image)
            :cache-dir (:cache-dir pool-opts)
-           :project-dir (or (:project-dir pool-opts) (System/getProperty "user.dir"))}
+           :project-dir (or (:project-dir pool-opts)
+                            (System/getenv "FARADAY_HARNESS_DIR")
+                            (System/getProperty "user.dir"))}
     (:arch pool-opts) (assoc :arch (:arch pool-opts))
     (:cpu request)    (assoc :cpus (:cpu request))
     (:mem-mb request) (assoc :memory-mib (:mem-mb request))
@@ -198,8 +200,12 @@
                                         default-image)
                              ;; project-dir must be a dir with a deps.edn (the
                              ;; runner subprocess spawns there); a nil one NPEs
-                             ;; in jolt.microvm.spawn/spawn-runner!
+                             ;; in jolt.microvm.spawn/spawn-runner!. The harness
+                             ;; dir (FARADAY_HARNESS_DIR) is the right default —
+                             ;; it has jolt-microvm on its classpath; the cwd
+                             ;; (faraday root) has :paths [] and no jolt-microvm.
                              :project-dir (or (:project-dir (merge (:opts this) key))
+                                              (System/getenv "FARADAY_HARNESS_DIR")
                                               (System/getProperty "user.dir")))]
         (cond
           (and (:admission st) (not ((:admission st) boot-opts)))
