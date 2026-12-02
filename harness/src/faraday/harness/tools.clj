@@ -68,7 +68,7 @@
 
 (def read-only-tools
   #{"board" "task_list" "task_show" "scope_list" "hook_list" "hooks_for" "sandbox_status" "read_file"
-    "list_tools" "cells" "cell_show" "loop_get" "snapshot" "restore" "improvements" "improvement_show"})
+    "list_tools" "cells" "cell_show" "loop_get" "snapshot" "restore" "improvements" "improvement_show" "session_recall"})
 
 (defn dispatch
   "Run a chat tool. `hd` is the harness DB, `root` the project root, `pool-handle`
@@ -296,6 +296,10 @@
     :desc "show one improvement note in full: summary, problem, reason, pathway, commands, examples"
     :args "{:id \"...\"}"
     :parameters (req {:id {:type "string"}} ["id"])}
+   {:name "session_recall"
+    :desc "search the full session history (INCLUDING entries dropped by compaction), or expand a #N summary ref — the ledger keeps every turn, so recall can re-open what was folded away"
+    :args "{:query \"egress dhcp\"} | {:ref \"#12\"} | {:recent 25}"
+    :parameters (obj {:query {:type "string"} :ref {:type "string"} :page {:type "integer"} :recent {:type "integer"}})}
    {:name "board"
     :desc "kanban board grouped by status"
     :args "{}"

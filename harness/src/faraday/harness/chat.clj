@@ -15,6 +15,7 @@
             [faraday.harness.loop :as loop]
             [faraday.harness.image :as image]
             [faraday.harness.self :as self]
+            [faraday.harness.recall :as recall]
             [jolt.host :as host]
             [glimmer-tui.core :as tui]))
 
@@ -233,6 +234,11 @@
                  (if-let [n (self/show-improvement proj-root (:id args))]
                    {:status :ok :exit 0 :stdout (pr-str n) :stderr ""}
                    {:status :error :error (str "no improvement " (pr-str (:id args)))})
+
+                 (= "session_recall" name)
+                 {:status :ok :exit 0
+                  :stdout (recall/session-recall (session/history @stores thread-id) args)
+                  :stderr ""}
 
 
                  (= "snapshot" name) (snapshot-tool @stores thread-id)
