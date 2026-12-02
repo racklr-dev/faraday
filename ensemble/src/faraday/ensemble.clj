@@ -371,7 +371,13 @@
   OTP pool + Sandbox workers. One held sandbox is reused across execs (matching
   the single-warm-VM chat)."
   [opts]
-  (let [state (atom {:pool nil :held nil})
+  ;; the OLD exec.clj defaulted these; keep them so the guest mounts the host
+  ;; cwd at its own path and the sandbox home stays writable (the warm VM makes
+  ;; ~/.faraday there).
+  (let [opts (merge {:workspace-guest (:workspace opts)
+                     :writable-home? true}
+                    opts)
+        state (atom {:pool nil :held nil})
         ensure-pool! (fn [] (or (:pool @state)
                                 (let [p (start-pool opts)] (swap! state assoc :pool p) p)))
         held! (fn [] (or (:held @state)

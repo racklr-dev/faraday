@@ -144,6 +144,9 @@
                                                         (binding [*out* *err*]
                                                           (println "  boot " (name stage) "…")))}))
         _ (when sandbox
+            ;; capture the guest serial console + libkrun logs so a failed
+            ;; boot is visible in ~/.cache/faraday/boot.log, not a silent hang
+            (host/setenv! "JOLT_RUNNER_LOG" (str (System/getProperty "user.home") "/.cache/faraday/boot.log"))
             (binding [*out* *err*] (println "warming sandbox VM (first boot)…"))
             (when-let [err ((:warm! sandbox))]
               (binding [*out* *err*]
