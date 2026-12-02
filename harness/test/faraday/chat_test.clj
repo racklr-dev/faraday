@@ -134,7 +134,7 @@
                     state entries))
   (let [summary (nth @captured 2)]
     (check "run-turn! threads :summarize into wrap-compress"
-           "CUSTOM-SUMMARY" (:content summary))
+           true (str/starts-with? (:content summary) "CUSTOM-SUMMARY"))
     (check "the summarize seam got the 7-section prompt"
            true (str/includes? @seen "Active Task"))))
 

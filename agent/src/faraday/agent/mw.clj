@@ -80,6 +80,36 @@
 
 ;; -- wrap-compress ------------------------------------------------------------
 
+(defn- clip-str [s n]
+  (let [s (str s)]
+    (if (<= (count s) n) s (str (subs s 0 (max 1 (- n 3))) "..."))))
+
+(declare tool-result-text)
+
+(defn- entry-first-line [e]
+  (let [t (cond
+            (= :tool-result (:role e)) (tool-result-text e)
+            (string? (:content e)) (:content e)
+            (string? (:text e)) (:text e)
+            :else (pr-str e))]
+    (first (str/split-lines (str t)))))
+
+(defn- ref-footer
+  "The compaction's #N index: one line per folded entry (capped at 15), each
+  citing its 1-based position in the FULL transcript, so session_recall
+  {:ref \"#N\"} can re-open it. `start` is the 1-based index of `middle`'s first
+  entry (the head is #1, so the first folded entry is #2)."
+  [middle start]
+  (let [refs (->> (map-indexed vector middle)
+                  (take 15)
+                  (mapv (fn [[i e]] (str "#" (+ start i) " " (clip-str (entry-first-line e) 80)))))]
+    (str "\n\n(compacted " (count middle) " entries (#" start "..#" (+ start (dec (count middle)))
+         "); re-open any with session_recall {:ref \"#N\"}:\n"
+         (str/join "\n" refs)
+         (when (> (count middle) 15)
+           (str "\n… (" (- (count middle) 15) " more)"))
+         ")")))
+
 (defn default-summarize
   "Deterministic middle fold when no :summarize seam is given: the count and
   the role frequency of the folded entries. This is the no-model fallback —
@@ -174,16 +204,21 @@
                    (> (budget/estimate-messages-tokens t) (* trigger w)))
             (let [pruned (mapv #(prune-entry % prune-bytes) t)
                   middle (vec (butlast (rest pruned)))
-                  content (if summarize
-                            (try
-                              (summarize
-                               (summary/build-summary-prompt
-                                (transcript-text middle)
-                                (summary-budget (budget/estimate-messages-tokens middle))
-                                (:task ctx)))
-                              (catch Exception _
-                                (default-summarize middle)))
-                            (default-summarize middle))]
+                  content (let [base (if summarize
+                                       (try
+                                         (summarize
+                                          (summary/build-summary-prompt
+                                           (transcript-text middle)
+                                           (summary-budget (budget/estimate-messages-tokens middle))
+                                           (:task ctx)))
+                                         (catch Exception _
+                                           (default-summarize middle)))
+                                       (default-summarize middle))
+                                base-str (if (string? base) base (pr-str base))]
+                            ;; cite the folded entries by their 1-based position
+                            ;; in the full transcript (#1 is the kept head), so
+                            ;; session_recall {:ref "#N"} can re-open any of them
+                            (str base-str (ref-footer middle 2)))]
               (when on-compress! (on-compress! ctx))
               (handler (assoc ctx :transcript
                               (vec (concat [(first pruned)]

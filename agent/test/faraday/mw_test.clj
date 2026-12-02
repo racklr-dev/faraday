@@ -55,7 +55,9 @@
       out (:transcript (f ctx))]
   (check "token trigger folds the middle to 3 entries" 3 (count out))
   (check "compressed entry carries the fold" :compressed (:role (second out)))
-  (check "fallback fold counts the middle" 1 (get-in (second out) [:content :count]))
+  (check "fallback fold is a string with the ref index" true
+         (and (string? (get-in (second out) [:content]))
+              (str/includes? (get-in (second out) [:content]) "#2")))
   (check "fallback fold keeps the head" "task" (get-in (first out) [:content]))
   (check "fallback fold keeps the tail" "tail" (get-in (peek out) [:content])))
 
@@ -68,7 +70,8 @@
                         {:role :assistant :content (apply str (repeat 400 "y"))}
                         {:role :user :content "tail"}]}
       out (:transcript (f ctx))]
-  (check "summarizer's summary becomes the fold content" "SUMMARY" (get-in (second out) [:content]))
+  (check "summarizer's summary becomes the fold content" true
+         (str/starts-with? (str (get-in (second out) [:content])) "SUMMARY"))
   (check-true "summarizer got the 7-section prompt" (str/includes? @seen "Active Task"))
   (check-true "prompt carries the focus" (str/includes? @seen "the focus task"))
   (check-true "prompt carries the transcript" (str/includes? @seen "assistant: ")))
@@ -81,7 +84,8 @@
                         {:role :user :content "tail"}]}
       out (:transcript (f ctx))]
   (check "a throwing summarizer folds honestly, not faults" 3 (count out))
-  (check "throwing summarizer falls back to the count map" 1 (get-in (second out) [:content :count]))
+  (check "throwing summarizer falls back to a ref-citing string" true
+         (str/includes? (str (get-in (second out) [:content])) "#2"))
   (check "fallback keeps the head" "task" (get-in (first out) [:content]))
   (check "fallback keeps the tail" "tail" (get-in (peek out) [:content])))
 
@@ -343,5 +347,22 @@
                :entries [{:role :user :text "hi"}]})]
   (check "base-step-fn is the innermost handler" "hi" (-> @seen :transcript first :text))
   (check "base-step-fn action passes through the spine" "custom answer" (:done a)))
+
+;; -- ref-citing compaction (#N -> session_recall) ---------------------------
+(let [f ((mw/wrap-compress {:context-window 100 :trigger 0.75
+                            :summarize (fn [_p] "S")}) identity)
+      ctx {:transcript [{:role :user :content "head task"}      ; #1 kept
+                        {:role :user :content "step alpha"}      ; #2 folded
+                        {:role :assistant :content (apply str (repeat 400 "x"))}  ; #3 folded
+                        {:role :user :content "step gamma"}      ; #4 folded
+                        {:role :user :content "tail tail"}]}     ; #5 kept
+      out (:transcript (f ctx))
+      c (str (get-in (second out) [:content]))]
+  (check "ref index cites the first folded entry as #2" true (str/includes? c "#2 step alpha"))
+  (check "ref index cites a middle entry at its 1-based index" true (str/includes? c "#4 step gamma"))
+  (check "ref index names the range" true (str/includes? c "#2..#4"))
+  (check "ref index names the recall tool" true (str/includes? c "session_recall"))
+  (check "fold keeps head and tail" ["head task" "tail tail"]
+         [(get-in (first out) [:content]) (get-in (peek out) [:content])]))
 
 (println "ALL MW TESTS PASSED")
