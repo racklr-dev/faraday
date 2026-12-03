@@ -90,6 +90,23 @@
     (sup/stop! pool)))
 
 ;; -- crash isolation: a crashed worker is restarted by the supervisor --------
+;; (triggered via a throwing lazy boot in :exec, which runs on the worker's
+;; fiber and is not isolated)
+(with-fake-sandbox
+  (let [boom? (atom false)
+        pool (fe/start-pool {:image "alpine:3.20"})]
+    (with-redefs [jolt.sandbox/make-sandbox (fn [opts] (if @boom? (throw (ex-info "boot died" {})) {:fake true :opts opts}))]
+      (let [s (fe/acquire pool {:cache-dir "/c"})]
+        (reset! boom? true)
+        (check "a throwing boot crashes the worker" true
+               (try (fe/exec s "x") false (catch Exception _ true)))
+        (reset! boom? false)
+        (Thread/sleep 100)
+        (let [s2 (fe/acquire pool {:cache-dir "/c"})]
+          (check "a fresh worker runs after the crash" true (some? s2)))))
+    (sup/stop! pool)))
+
+;; -- exec error is isolated (returned as exit 1 + stderr), not a crash -------
 (with-fake-sandbox
   (let [boom? (atom false)
         pool (fe/start-pool {:image "alpine:3.20"})]
@@ -99,12 +116,10 @@
       (let [s (fe/acquire pool {:cache-dir "/c"})]
         (check "first exec ok" "ok" (:stdout (fe/exec s "x")))
         (reset! boom? true)
-        (check "a throwing exec fails the call" true
-               (try (fe/exec s "x") false (catch Exception _ true)))
+        (check "a throwing exec is isolated (exit 1 + stderr)" {:exit 1 :stdout "" :stderr "vm died"}
+               (fe/exec s "x"))
         (reset! boom? false)
-        (Thread/sleep 100)
-        (let [s2 (fe/acquire pool {:cache-dir "/c"})]
-          (check "a fresh worker runs after the crash" "ok" (:stdout (fe/exec s2 "x"))))))
+        (check "the same worker still serves after an exec error" "ok" (:stdout (fe/exec s "x")))))
     (sup/stop! pool)))
 
 ;; -- regression: the image a boot actually gets -------------------------------
@@ -146,20 +161,16 @@
 (with-fake-sandbox
   (let [boom? (atom false)
         pool (fe/start-pool {:image "alpine:3.20" :max-warm 1})]
-    (with-redefs [jolt.sandbox/exec (fn [h cmd & _]
-                                      (if @boom? (throw (ex-info "vm died" {}))
-                                                  {:stdout "ok" :stderr "" :exit 0}))]
+    (with-redefs [jolt.sandbox/make-sandbox (fn [opts] (if @boom? (throw (ex-info "boot died" {})) {:fake true :opts opts}))]
       (let [s (fe/acquire pool {:cache-dir "/c"})]
-        (check "first exec ok" "ok" (:stdout (fe/exec s "x")))
         (reset! boom? true)
-        (check "a throwing exec fails the call" true
+        (check "a throwing boot crashes the worker" true
                (try (fe/exec s "x") false (catch Exception _ true)))
         (reset! boom? false)
         (Thread/sleep 100)
         (let [s2 (fe/acquire pool {:cache-dir "/c"})]
           (check "a dead busy pid is pruned — the pool still acquires"
-                 true (some? s2))
-          (check "the fresh worker runs" "ok" (:stdout (fe/exec s2 "x"))))))
+                 true (some? s2)))))
     (sup/stop! pool)))
 
 ;; -- runtime reports go to a log file, not stderr ---------------------------

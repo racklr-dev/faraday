@@ -128,9 +128,20 @@
         (sb/warm! h)
         [:reply :warm (assoc st :handle h)])
       :exec
-      (let [h (or handle (sb/make-sandbox (:opts this)))
-            r (sb/exec h (second req))]
-        [:reply r (assoc st :handle h)])
+      ;; the SSH exec is blocking (Process.waitFor + stream deref); run it on a
+      ;; plain Java thread and reply! later, so it never parks this fiber while
+      ;; its carrier holds a counted lock (jolt-lock-wait)
+      (let [cmd (second req)
+            h (or handle (sb/make-sandbox (:opts this)))]
+        (doto (Thread. (fn []
+                         (try (gs/reply! _from (sb/exec h cmd))
+                              (catch Throwable e
+                                (gs/reply! _from {:stdout ""
+                                                 :stderr (or (ex-message e) "exec failed")
+                                                 :exit 1})))))
+          (.setDaemon true)
+          (.start))
+        [:noreply (assoc st :handle h)])
       :status
       [:reply (if handle (sb/status handle) {:warm? false :busy? false}) st]
       :add-egress
