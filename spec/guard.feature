@@ -27,3 +27,15 @@ Feature: Claim-before-work guard
     Given no task is claimed
     When the agent calls task_add {:title "t"}
     Then the call is allowed
+
+  Scenario: claiming a task opens the work gates
+    Given a fresh policy context
+    Given a task is claimed
+    When the agent calls read_file {:path "x"}
+    Then the call is allowed
+
+  Scenario: claiming a task opens the shell gates too
+    Given a fresh policy context
+    Given a task is claimed
+    When the agent calls run_shell {:argv ["touch" "x"]}
+    Then the call is allowed

@@ -115,6 +115,10 @@
    ;; ---- guard: claim-before-work ----
    [#"^Given no task is claimed$"
     (fn [] (swap! ctx assoc :entries []) true)]
+   [#"^Given a task is claimed$"
+    (fn [] (swap! ctx assoc :entries [{:role :tool-call :name "task_set_status" :args {:id "t" :status "in_progress"}}
+                                      {:role :tool-result :name "task_set_status" :status :ok :exit 0 :text ""}])
+      true)]
    [#"^When the agent calls (.+)$"
     (fn [call]
       (let [[name & argstr] (str/split call #" ")
