@@ -403,6 +403,23 @@
     (fn [] (let [r (ensemble/exec (:worker2 @ctx) "x")]
              (assert! (= "ran x" (:stdout r)) (str "fresh worker: " (pr-str r)))))]
 
+   ;; ---- memo: content-addressed store ----
+   [#"^Given a memo at a temporary path$"
+    (fn [] (swap! ctx assoc :memo (memo/new-memo {:path (str (System/getProperty "java.io.tmpdir") "/faraday-bdd-memo-" (System/nanoTime))})) true)]
+   [#"^When I store the value (.+)$"
+    (fn [v] (swap! ctx assoc :memo-val (read-string v)
+                          :memo-key (memo/put! (:memo @ctx) (read-string v)))
+      true)]
+   [#"^When I store it again$"
+    (fn [] (swap! ctx assoc :memo-key2 (memo/put! (:memo @ctx) (:memo-val @ctx))) true)]
+   [#"^Then storing it again returns the same key$"
+    (fn [] (assert! (= (:memo-key @ctx) (:memo-key2 @ctx)) "idempotent put! returned a different key"))]
+   [#"^Then the memo holds the value (.+)$"
+    (fn [v] (assert! (= (read-string v) (memo/get (:memo @ctx) (:memo-key @ctx)))
+                     (str "memo holds " (pr-str (memo/get (:memo @ctx) (:memo-key @ctx))))))]
+   [#"^Then the memo contains the key$"
+    (fn [] (assert! (memo/contains? (:memo @ctx) (:memo-key @ctx)) "key absent"))]
+
    ;; ---- console: TUI rendering (pending — no headless TUI assert yet) ----
    [#"^Then the chat surface shows the transcript$"
     (fn [] (pending! "TUI rendering is covered by tui_*_test.clj, not the spec"))]
