@@ -6,6 +6,7 @@ Feature: Improvement-note quench (negative reward, survival loop)
   request.
 
     @covered-by faraday.harness.self/quench-improvement!
+    @covered-by-test faraday.self-test/repeated-quenches-disable-the-note
   Scenario: repeated quenches disable the note
     Given a fresh policy context
     Given an improvement note always egress github.com
