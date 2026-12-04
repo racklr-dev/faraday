@@ -125,4 +125,41 @@
     (check "the evidence counterexample is a non-tool role" true
          (not= :tool-result (:role (:env v))))))
 
+;; -- safe fallback (P4): load-policy or revert to the default ----------------
+(let [good {:compaction/should-compact
+            [:and [:number? [:get :window]] [:> [:get :window] 0] [:> [:get :n] 2]
+             [:>= [:get :tokens] [:* [:get :trigger] [:get :window]]]]}
+      r (policy/load-policy good)]
+  (check "load-policy accepts a good policy" true (:ok r))
+  (check "load-policy realizes the policy to fns" true (ifn? (get-in r [:policy :compaction/should-compact]))))
+
+(let [r (policy/load-policy {:compaction/should-compact [:frobnicate 1]})]
+  (check "load-policy falls back on a static reject" false (:ok r))
+  (check "a static reject returns the DEFAULT policy" true
+         (ifn? (get-in r [:policy :compaction/should-compact])))
+  (check "a static reject carries the rejection" true
+         (and (= :compaction/should-compact (:hook (:error r)))
+              (string? (:error (:error r))))))
+
+(let [r (policy/load-policy {:compaction/should-compact false})]
+  (check "load-policy falls back on a rule violation" false (:ok r))
+  (check "a rule violation names the rule" :compact-before-overflow (:rule (:error r)))
+  (check "the fallback is the default policy (known-good)" true
+         (ifn? (get-in r [:policy :compaction/should-compact]))))
+
+(check "load-policy never throws on garbage" true
+       (let [r (try (policy/load-policy {:compaction/should-compact [:get :nope]})
+                    (catch Throwable _ nil))]
+         (and r (false? (:ok r)) (ifn? (get-in r [:policy :compaction/should-compact])))))
+
+(let [note (policy/violation->note {:rule :never-prune-non-tool
+                                    :hook :compaction/compact-action
+                                    :env {:role :assistant :text-len 100 :threshold 500}
+                                    :decision :prune})]
+  (check "violation->note names the rule, hook, and counterexample" true
+         (and (str/includes? note "never-prune-non-tool")
+              (str/includes? note "compact-action")
+              (str/includes? note ":assistant")
+              (str/includes? note ":prune"))))
+
 (println "ALL POLICY TESTS PASSED")

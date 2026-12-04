@@ -165,7 +165,7 @@
   every hook passes, else {:hook k :error msg :form form} for the first reject."
   [edn-policy]
   (some (fn [[hook form]]
-          (when (and form (contains? hook-specs hook))
+          (when (and (some? form) (contains? hook-specs hook))
             (when-let [err (check-form form (set (concat (get-in hook-specs [hook :state])
                                                          (get-in hook-specs [hook :params]))))]
               {:hook hook :form form :error err})))
@@ -177,7 +177,7 @@
   agent-authored EDN policies identically to the default. Throws on any reject."
   [edn-policy]
   (reduce-kv (fn [acc hook form]
-               (if (contains? hook-specs hook)
+               (if (and (some? form) (contains? hook-specs hook))
                  (assoc acc hook (compile-hook hook form))
                  acc))
              {}
@@ -277,6 +277,45 @@
   [edn-policy & [extra-rules]]
   (let [rules (concat default-rules extra-rules)]
     (some (fn [[hook form]]
-            (when (and form (contains? hook-specs hook))
+            (when (and (some? form) (contains? hook-specs hook))
               (verify-hook hook form (filter #(= hook (:hook %)) rules))))
           edn-policy)))
+
+;; -- safe fallback (P4): load a policy or revert to the default --------------
+;; sched_ext's watchdog. The agent proposes an EDN policy; load-policy is the
+;; ONLY install path, and it either returns a realized policy that passed both
+;; the static checker and the verifier, or the DEFAULT policy with the concrete
+;; rejection attached (so the reflection loop records it as an improvement note
+;; and the run keeps going on the known-good default).
+
+(defn load-policy
+  "Static-check, verify, and realize an EDN policy. Returns
+    {:ok true  :policy <fn-valued policy>}
+  on success, or
+    {:ok false :policy <default-policy> :error <rejection>}
+  where :error is a static-check reject ({:hook :form :error}) or a rule
+  violation ({:rule :hook :env :decision}). Never throws: a policy that throws
+  at load/verify is a runtime failure -> the default policy, with the message
+  as :error."
+  [edn-policy & [extra-rules]]
+  (try
+    (if-let [err (check-policy edn-policy)]
+      {:ok false :policy (default-policy) :error err}
+      (if-let [violation (verify-policy edn-policy extra-rules)]
+        {:ok false :policy (default-policy) :error violation}
+        {:ok true :policy (realize-policy edn-policy)}))
+    (catch Throwable e
+      {:ok false :policy (default-policy)
+       :error {:message (or (ex-message e) (str e))}})))
+
+(defn violation->note
+  "Format a policy rejection (the :error load-policy returns) as a one-line
+  improvement note: the lesson the reflection loop stores so the authoring
+  model repairs instead of re-issuing the same failing policy."
+  [{:keys [rule hook env decision error message]}]
+  (cond
+    rule    (str "policy " (name hook) " violated " (name rule)
+                 " at " (pr-str env) " -> " (pr-str decision))
+    error   (str "policy " (name hook) " rejected: " error)
+    message (str "policy load failed: " message)
+    :else   "policy rejected for an unknown reason"))
