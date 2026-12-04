@@ -34,7 +34,8 @@
             [faraday.calculus.budget :as budget]
             [faraday.calculus.prune :as prune]
             [faraday.calculus.summary :as summary]
-            [faraday.memory :as memory]))
+            [faraday.memory :as memory]
+            [faraday.policy :as policy]))
 
 (defn- fail! [msg data]
   (throw (ex-info msg (assoc data :faraday.agent.mw/error true))))
@@ -188,21 +189,32 @@
   (default 500), :summarize ((fn [prompt] -> string); nil -> deterministic
   default-summarize fallback), :summary-budget ((fn [tokens] -> budget),
   default summary/summary-budget), :on-compress! ((fn [ctx] -> nil) seam
-  fired once per fold, so a caller can rotate the session on compaction)."
+  fired once per fold, so a caller can rotate the session on compaction),
+  :policy (a faraday.policy map; nil -> default, which reproduces the inline
+  trigger/prune behavior below)."
   [opts]
   (fn [handler]
-    (let [trigger (or (:trigger opts) 0.75)
-          prune-bytes (or (:prune-bytes opts) 500)
+    (let [policy (policy/resolve-policy (:policy opts))
+          trigger (or (:compaction/trigger policy) 0.75)
+          prune-bytes (or (:compaction/prune-bytes policy) 500)
+          should-compact (:compaction/should-compact policy)
+          compact-action (:compaction/compact-action policy)
           summarize (:summarize opts)
           on-compress! (:on-compress! opts)
           summary-budget (or (:summary-budget opts) summary/summary-budget)]
       (fn [ctx]
         (let [t (vec (:transcript ctx))
               n (count t)
-              w (resolve-window opts)]
-          (if (and w (> n 2)
-                   (> (budget/estimate-messages-tokens t) (* trigger w)))
-            (let [pruned (mapv #(prune-entry % prune-bytes) t)
+              w (resolve-window opts)
+              tokens (budget/estimate-messages-tokens t)]
+          (if (should-compact {:tokens tokens :window w :n n} trigger)
+            (let [pruned (mapv (fn [e]
+                                 (if (= :prune (compact-action {:role (:role e)
+                                                               :text-len (count (tool-result-text e))}
+                                                              prune-bytes))
+                                   (prune-entry e prune-bytes)
+                                   e))
+                               t)
                   middle (vec (butlast (rest pruned)))
                   content (let [base (if summarize
                                        (try

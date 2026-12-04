@@ -1,0 +1,52 @@
+;; faraday.policy seam (ext/eBPF model, P1): the default reproduces today's
+;; hardcoded compaction behavior; resolve-policy lets an override change it.
+(ns jolt.test.policy
+  (:require [faraday.policy :as policy]
+            [faraday.agent.mw :as mw]))
+
+(defn check [label expected got]
+  (if (= expected got)
+    (println (str "PASS " label))
+    (do (println (str "FAIL " label))
+        (println (str "  expected " (pr-str expected)))
+        (println (str "  got      " (pr-str got)))
+        (System/exit 1))))
+
+(let [p (policy/default-policy)
+      sc (:compaction/should-compact p)
+      ca (:compaction/compact-action p)]
+  (check "default trigger is 0.75" 0.75 (:compaction/trigger p))
+  (check "default prune-bytes is 500" 500 (:compaction/prune-bytes p))
+  (check "default should-compact folds past trigger*window" true
+         (sc {:tokens 80 :window 100 :n 10} 0.75))
+  (check "default should-compact does not fold below trigger" false
+         (sc {:tokens 70 :window 100 :n 10} 0.75))
+  (check "default should-compact needs a middle (n > 2)" false
+         (sc {:tokens 90 :window 100 :n 2} 0.75))
+  (check "default should-compact is inert without a window" false
+         (sc {:tokens 999 :window nil :n 10} 0.75))
+  (check "default compact-action prunes a long tool result" :prune
+         (ca {:role :tool-result :text-len 600} 500))
+  (check "default compact-action keeps a short tool result" :keep
+         (ca {:role :tool-result :text-len 100} 500))
+  (check "default compact-action keeps non-tool entries" :keep
+         (ca {:role :assistant :text-len 10000} 500)))
+
+;; resolve-policy merges an override over the default; a nil removes a key
+(let [never (fn [_ _] false)
+      p (policy/resolve-policy {:compaction/should-compact never
+                                :compaction/trigger nil})]
+  (check "override replaces should-compact" never (:compaction/should-compact p))
+  (check "a nil value removes a key" nil (:compaction/trigger p))
+  (check "unmentioned keys keep the default" 500 (:compaction/prune-bytes p)))
+
+;; the seam through wrap-compress: a never-fold policy leaves the transcript alone
+(let [f ((mw/wrap-compress {:context-window 100 :trigger 0.75
+                            :policy {:compaction/should-compact (fn [_ _] false)}})
+         identity)
+      out (:transcript (f {:transcript [{:role :user :content "task"}
+                                        {:role :assistant :content (apply str (repeat 400 "x"))}
+                                        {:role :user :content "tail"}]}))]
+  (check "a never-fold policy skips compaction (3 entries, no :compressed)" 3 (count out)))
+
+(println "ALL POLICY TESTS PASSED")
