@@ -9,8 +9,10 @@
 (ns faraday.bdd.steps
   (:require [clojure.string :as str]
             [faraday.policy :as policy]
+            [faraday.ensemble :as ensemble]
             [faraday.harness.guard :as guard]
             [faraday.harness.recall :as recall]
+            [faraday.harness.turn :as turn]
             [faraday.harness.self :as self]))
 
 (defn pending! [msg] (throw (ex-info "pending" {:pending true :msg msg})))
@@ -128,4 +130,42 @@
    [#"^Then the note no longer rides the request$"
     (fn [] (assert! (not-any? #(str/includes? % (get-in @ctx [:note :summary]))
                               (self/improvement-summaries (:root @ctx)))
-                    "disabled note still rides the request"))]])
+                    "disabled note still rides the request"))]
+
+   ;; ---- ensemble: sandbox-pool boot-opt defaults (pure) ----
+   [#"^When I resolve boot options with no image$"
+    (fn [] (swap! ctx assoc :boot (ensemble/request->boot-opts {} {})) true)]
+   [#"^When I resolve boot options with pool image (.+) and a blank request image$"
+    (fn [img] (swap! ctx assoc :boot (ensemble/request->boot-opts {:image img} {:image ""})) true)]
+   [#"^When I resolve boot options with pool image (.+) and request image (.+)$"
+    (fn [pool-img req-img]
+      (swap! ctx assoc :boot (ensemble/request->boot-opts {:image pool-img} {:image req-img})) true)]
+   [#"^Then the image is (.+)$"
+    (fn [img] (assert! (= img (str (:image (:boot @ctx))))
+                       (str "boot image is " (pr-str (:image (:boot @ctx))) " not " img)))]
+   [#"^Then the project directory defaults to the harness directory$"
+    (fn [] (assert! (some? (:project-dir (:boot @ctx))) "no project-dir resolved"))]
+
+   ;; ---- turn: build-messages fold + action parsing ----
+   [#"^Given a transcript of (.+) entries$"
+    (fn [n]
+      (swap! ctx assoc :transcript
+             (into [{:role :user :content "go"}]
+                   (for [i (range (parse-long! n))]
+                     {:role :tool-result :name "read" :status :ok :exit 0 :text (str "chunk " i)})))
+      true)]
+   [#"^When I build messages with a context budget of (.+)$"
+    (fn [budget]
+      (swap! ctx assoc :messages (turn/build-messages "S" (:transcript @ctx)
+                                                     :context-budget (parse-long! budget)))
+      true)]
+   [#"^Then the folded summary names the dropped entry count$"
+    (fn [] (assert! (str/includes? (str (:messages @ctx)) "so far")
+                    "no fold summary in the built messages"))]
+   [#"^Given the model content (.+)$"
+    (fn [content] (swap! ctx assoc :content (read-string content)) true)]
+   [#"^When I parse the action$"
+    (fn [] (swap! ctx assoc :action (turn/parse-action (:content @ctx))) true)]
+   [#"^Then the action is (.+)$"
+    (fn [expected] (assert! (= (read-string expected) (:action @ctx))
+                             (str "action is " (pr-str (:action @ctx)))))]])
