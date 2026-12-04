@@ -21,7 +21,9 @@
             [faraday.contracts :as contracts]
             [faraday.harness.exec :as exec]
             [faraday.memory :as memory]
-            [faraday.memo :as memo]))
+            [faraday.memo :as memo]
+            [faraday.harness :as h]
+            [faraday.harness.image :as image]))
 
 (defn pending! [msg] (throw (ex-info "pending" {:pending true :msg msg})))
 (defn assert! [ok msg] (when-not ok (throw (ex-info msg {:fail true}))) true)
@@ -285,4 +287,40 @@
       (assert! (not (contains? (memory/salient (:mem @ctx) (:mem-thread @ctx)) (keyword key)))
                (str "still salient: " (pr-str (memory/salient (:mem @ctx) (:mem-thread @ctx))))))]
    [#"^When I promote (.+)$"
-    (fn [key] (memory/promote! (:mem @ctx) (:mem-thread @ctx) (keyword key)) true)]])
+    (fn [key] (memory/promote! (:mem @ctx) (:mem-thread @ctx) (keyword key)) true)]
+
+   ;; ---- taskboard (the chat's board tools) ----
+   [#"^Given a taskboard at a temporary path$"
+    (fn []
+      (let [hd (h/new-harness {:path (str (System/getProperty "java.io.tmpdir") "/faraday-bdd-harness-" (System/nanoTime) ".db")})
+            proj (h/project-add! hd {:root-path "/tmp/faraday-bdd-proj" :name "bdd" :default-manifest "{}"})]
+        (swap! ctx assoc :hd hd :project-id (:id proj))
+        true))]
+   [#"^When I add a task titled (.+)$"
+    (fn [title] (swap! ctx assoc :task (h/task-add! (:hd @ctx) {:project-id (:project-id @ctx) :title title})) true)]
+   [#"^Then the board lists (.+) task$"
+    (fn [n] (assert! (= (parse-long! n) (count (h/task-list (:hd @ctx) (:project-id @ctx))))
+                     (str "board has " (count (h/task-list (:hd @ctx) (:project-id @ctx))) " tasks")))]
+   [#"^When I mark the task (.+)$"
+    (fn [status] (h/task-set-status! (:hd @ctx) (:id (:task @ctx)) status) true)]
+   [#"^Then the task status is (.+)$"
+    (fn [status] (assert! (= status (:status (h/task (:hd @ctx) (:id (:task @ctx)))))
+                          (str "task status is " (:status (h/task (:hd @ctx) (:id (:task @ctx)))))))]
+
+   ;; ---- image: snapshot / restore round-trip ----
+   [#"^When I snapshot the value (.+)$"
+    (fn [v]
+      (let [dir (str (System/getProperty "java.io.tmpdir") "/faraday-bdd-snap-" (System/nanoTime))
+            val (read-string v)
+            path (image/snapshot! dir val)]
+        (swap! ctx assoc :snap-path path :snap-val val)
+        true))]
+   [#"^Then restoring it returns the same value$"
+    (fn [] (assert! (= (:snap-val @ctx) (image/restore! (:snap-path @ctx)))
+                    "snapshot/restore round-trip changed the value"))]
+
+   ;; ---- console: TUI rendering (pending — no headless TUI assert yet) ----
+   [#"^Then the chat surface shows the transcript$"
+    (fn [] (pending! "TUI rendering is covered by tui_*_test.clj, not the spec"))]
+   [#"^Then the dashboard shows the board$"
+    (fn [] (pending! "TUI rendering is covered by tui_*_test.clj, not the spec"))]])
