@@ -4,22 +4,26 @@ Feature: Sandbox pool (OTP ensemble)
   a missing or blank image never reaches the VM as nil, and a real request
   image wins over the pool default.
 
+    @covered-by faraday.ensemble/request->boot-opts
   Scenario: no image anywhere falls back to the default
     Given a fresh policy context
     When I resolve boot options with no image
     Then the image is alpine:3.20
     And the project directory defaults to the harness directory
 
+    @covered-by faraday.ensemble/request->boot-opts
   Scenario: a blank request image does not override the pool image
     Given a fresh policy context
     When I resolve boot options with pool image alpine:3.21 and a blank request image
     Then the image is alpine:3.21
 
+    @covered-by faraday.ensemble/request->boot-opts
   Scenario: a real request image wins over the pool image
     Given a fresh policy context
     When I resolve boot options with pool image alpine:3.21 and request image alpine:3.22
     Then the image is alpine:3.22
 
+    @covered-by faraday.ensemble/acquire
   Scenario: acquiring boots distinct workers and stats count them
     Given a fresh policy context
     Given a fake sandbox pool with max-warm 2
@@ -28,6 +32,7 @@ Feature: Sandbox pool (OTP ensemble)
     Then the workers are distinct
     And the pool stats are 2 busy and 0 warm
 
+    @covered-by faraday.ensemble/release
   Scenario: releasing a worker warms it and re-acquire reuses it
     Given a fresh policy context
     Given a fake sandbox pool with max-warm 2
@@ -37,6 +42,7 @@ Feature: Sandbox pool (OTP ensemble)
     When I re-acquire a worker
     Then the re-acquired worker reuses the warm one
 
+    @covered-by faraday.ensemble/exec
   Scenario: exec runs the command on the held worker
     Given a fresh policy context
     Given a fake sandbox pool with max-warm 1
@@ -44,6 +50,7 @@ Feature: Sandbox pool (OTP ensemble)
     And I exec on the worker
     Then the exec returns the command output
 
+    @covered-by faraday.ensemble/acquire
   Scenario: a crashed worker does not strand a max-warm-1 pool
     Given a fresh policy context
     Given a fake sandbox pool with max-warm 1

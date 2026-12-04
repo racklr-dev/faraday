@@ -5,6 +5,7 @@ Feature: Improvement-note quench (negative reward, survival loop)
   not deleted — so the harness stops leaning on it and it stops riding every
   request.
 
+    @covered-by faraday.harness.self/quench-improvement!
   Scenario: repeated quenches disable the note
     Given a fresh policy context
     Given an improvement note always egress github.com

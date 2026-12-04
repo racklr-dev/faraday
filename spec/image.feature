@@ -4,6 +4,7 @@ Feature: World image (snapshot / restore)
   so a run can checkpoint to disk and resume (or be inspected) in another
   process.
 
+    @covered-by faraday.harness.image/snapshot!
   Scenario: a snapshot restores to the same value
     Given a fresh policy context
     When I snapshot the value {:transcript ["hello"]}

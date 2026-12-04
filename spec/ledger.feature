@@ -5,6 +5,7 @@ Feature: Ledger (durable transcript)
   message id dedupes instead of duplicating, and history returns the messages
   in order with their content intact.
 
+    @covered-by faraday.ledger/append!
   Scenario: appending a message assigns a sequence and is recoverable
     Given a fresh policy context
     Given a ledger at a temporary path
@@ -13,6 +14,7 @@ Feature: Ledger (durable transcript)
     And the history has 1 entries
     And the history preserves the message content
 
+    @covered-by faraday.ledger/append!
   Scenario: re-appending the same message id dedupes
     Given a fresh policy context
     Given a ledger at a temporary path
