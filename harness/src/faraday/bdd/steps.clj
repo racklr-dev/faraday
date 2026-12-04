@@ -24,12 +24,30 @@
             [faraday.memo :as memo]
             [faraday.harness :as h]
             [faraday.harness.image :as image]
-            [jolt.gherkin :as g]))
+            [jolt.gherkin :as g]
+            [jolt.sandbox :as sb]))
 
 (def pending! g/pending!)
 (def assert! g/assert!)
 
 (defonce ^:private ctx (atom {}))
+
+(defonce ^:private fakes-installed? (atom false))
+
+(defn- install-fake-sandbox!
+  "Swap jolt.sandbox/* for in-memory fakes so the OTP pool lifecycle is spec-able
+  without booting a VM. Idempotent for the (sequential, short-lived) spec
+  process; the real boot is covered by the sandbox e2e tests, mirroring
+  hyperjay's fake-warp split."
+  []
+  (when-not @fakes-installed?
+    (alter-var-root #'sb/make-sandbox (constantly (fn [opts] {:fake true :opts opts})))
+    (alter-var-root #'sb/warm! (constantly (fn [h] :warm)))
+    (alter-var-root #'sb/exec (constantly (fn [h cmd & _] {:stdout (str "ran " cmd) :stderr "" :exit 0})))
+    (alter-var-root #'sb/status (constantly (fn [h] {:warm? true :ip "10.0.0.1" :tap "jolt1"})))
+    (alter-var-root #'sb/add-egress! (constantly (fn [h req] req)))
+    (alter-var-root #'sb/close! (constantly (fn [h] :closed)))
+    (reset! fakes-installed? true)))
 
 (defn- parse-long! [s] (Long/parseLong s))
 
@@ -319,6 +337,33 @@
    [#"^Then restoring it returns the same value$"
     (fn [] (assert! (= (:snap-val @ctx) (image/restore! (:snap-path @ctx)))
                     "snapshot/restore round-trip changed the value"))]
+
+   ;; ---- ensemble pool lifecycle (fake sandbox, no VM boot) ----
+   [#"^Given a fake sandbox pool with max-warm (.+)$"
+    (fn [mw] (install-fake-sandbox!)
+        (swap! ctx assoc :pool (ensemble/start-pool {:image "alpine:3.20" :max-warm (parse-long! mw)}))
+        true)]
+   [#"^When I acquire a worker$"
+    (fn [] (swap! ctx assoc :worker (ensemble/acquire (:pool @ctx) {:cache-dir "/c"})) true)]
+   [#"^When I acquire another worker$"
+    (fn [] (swap! ctx assoc :worker2 (ensemble/acquire (:pool @ctx) {:cache-dir "/c"})) true)]
+   [#"^Then the workers are distinct$"
+    (fn [] (assert! (not= (:worker @ctx) (:worker2 @ctx)) "two acquires returned the same pid"))]
+   [#"^Then the pool stats are (.+) busy and (.+) warm$"
+    (fn [b w] (assert! (= {:warm (parse-long! w) :total (+ (parse-long! b) (parse-long! w))}
+                          (ensemble/stats (:pool @ctx)))
+                       (str "stats: " (pr-str (ensemble/stats (:pool @ctx))))))]
+   [#"^When I release the worker$"
+    (fn [] (ensemble/release (:pool @ctx) (:worker @ctx)) true)]
+   [#"^When I re-acquire a worker$"
+    (fn [] (swap! ctx assoc :worker3 (ensemble/acquire (:pool @ctx) {:cache-dir "/c"})) true)]
+   [#"^Then the re-acquired worker reuses the warm one$"
+    (fn [] (assert! (= (:worker @ctx) (:worker3 @ctx)) "did not reuse the warm worker"))]
+   [#"^When I exec on the worker$"
+    (fn [] (swap! ctx assoc :exec-result (ensemble/exec (:worker @ctx) "echo hi")) true)]
+   [#"^Then the exec returns the command output$"
+    (fn [] (assert! (= "ran echo hi" (:stdout (:exec-result @ctx)))
+                    (str "exec: " (pr-str (:exec-result @ctx)))))]
 
    ;; ---- console: TUI rendering (pending — no headless TUI assert yet) ----
    [#"^Then the chat surface shows the transcript$"

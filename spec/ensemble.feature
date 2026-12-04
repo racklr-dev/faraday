@@ -19,3 +19,27 @@ Feature: Sandbox pool (OTP ensemble)
     Given a fresh policy context
     When I resolve boot options with pool image alpine:3.21 and request image alpine:3.22
     Then the image is alpine:3.22
+
+  Scenario: acquiring boots distinct workers and stats count them
+    Given a fresh policy context
+    Given a fake sandbox pool with max-warm 2
+    When I acquire a worker
+    And I acquire another worker
+    Then the workers are distinct
+    And the pool stats are 2 busy and 0 warm
+
+  Scenario: releasing a worker warms it and re-acquire reuses it
+    Given a fresh policy context
+    Given a fake sandbox pool with max-warm 2
+    When I acquire a worker
+    And I release the worker
+    Then the pool stats are 0 busy and 1 warm
+    When I re-acquire a worker
+    Then the re-acquired worker reuses the warm one
+
+  Scenario: exec runs the command on the held worker
+    Given a fresh policy context
+    Given a fake sandbox pool with max-warm 1
+    When I acquire a worker
+    And I exec on the worker
+    Then the exec returns the command output
