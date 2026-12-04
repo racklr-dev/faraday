@@ -1,0 +1,131 @@
+;; faraday.bdd.steps — Gherkin step definitions (regex -> fn), mirroring
+;; hyperjay's jolt.hyperjay.bdd.steps. Each fn's args are the regex capture
+;; groups (strings). Return truthy to pass, throw {:pending true} via pending!
+;; to mark not-yet-implemented, or throw otherwise to fail.
+;;
+;; Setup steps drive the subsystems' pure functions directly (policy, guard,
+;; recall, quench — no VM boot; the real boot is covered by the sandbox e2e
+;; tests). Scenario state rides a shared atom, like hyperjay's loom/warp atom.
+(ns faraday.bdd.steps
+  (:require [clojure.string :as str]
+            [faraday.policy :as policy]
+            [faraday.harness.guard :as guard]
+            [faraday.harness.recall :as recall]
+            [faraday.harness.self :as self]))
+
+(defn pending! [msg] (throw (ex-info "pending" {:pending true :msg msg})))
+(defn assert! [ok msg] (when-not ok (throw (ex-info msg {:fail true}))) true)
+
+(defonce ^:private ctx (atom {}))
+
+(defn- parse-long! [s] (Long/parseLong s))
+
+(defn- good-should-compact
+  "A policy that satisfies every default rule: compact at >= trigger*window,
+  only once there is a middle (n > 2) and a known positive window."
+  []
+  [:and [:number? [:get :window]] [:> [:get :window] 0] [:> [:get :n] 2]
+   [:>= [:get :tokens] [:* [:get :trigger] [:get :window]]]])
+
+(def defs
+  [;; ---- scenario state reset ----
+   [#"^Given a fresh policy context$"
+    (fn [] (reset! ctx {}) true)]
+
+   ;; ---- policy: authoring, verifying, loading ----
+   [#"^Given a policy that never compacts$"
+    (fn [] (swap! ctx assoc :policy {:compaction/should-compact false}) true)]
+   [#"^Given a policy that always compacts$"
+    (fn [] (swap! ctx assoc :policy {:compaction/should-compact true}) true)]
+   [#"^Given a policy that prunes everything$"
+    (fn [] (swap! ctx assoc :policy {:compaction/compact-action :prune}) true)]
+   [#"^Given a policy that compacts at the trigger$"
+    (fn [] (swap! ctx assoc :policy {:compaction/should-compact (good-should-compact)}) true)]
+
+   [#"^When the policy is loaded$"
+    (fn [] (swap! ctx assoc :result (policy/load-policy (:policy @ctx))) true)]
+   [#"^When the policy is loaded with the default rules$"
+    (fn [] (swap! ctx assoc :result (policy/verify-policy (:policy @ctx))) true)]
+
+   [#"^Then the policy is accepted$"
+    (fn [] (assert! (:ok (:result @ctx)) "policy was rejected"))]
+   [#"^Then the policy is rejected$"
+    (fn [] (assert! (not (:ok (:result @ctx))) "policy was accepted"))]
+   [#"^Then the policy is rejected for the (.+) rule$"
+    (fn [rule] (assert! (= (keyword rule) (get-in @ctx [:result :error :rule]))
+                        (str "wrong rule: " (pr-str (get-in @ctx [:result :error])))))]
+   [#"^Then the default policy is used$"
+    (fn [] (assert! (ifn? (get-in @ctx [:result :policy :compaction/should-compact]))
+                    "fallback is not the fn-valued default policy"))]
+   [#"^Then the counterexample names the (.+) rule and the (.+) value$"
+    (fn [rule val]
+      (let [cx (get-in @ctx [:result :error])]
+        (assert! (and (= (keyword rule) (:rule cx))
+                      (= val (str (:decision cx))))
+                 (str "counterexample mismatch: " (pr-str cx)))))]
+
+   [#"^Given a transcript of (.+) entries and (.+) tokens at window (.+) and trigger (.+)$"
+    (fn [n tokens window trigger]
+      (swap! ctx assoc
+             :n (parse-long! n) :tokens (parse-long! tokens)
+             :window (parse-long! window) :trigger (Double/parseDouble trigger))
+      true)]
+   [#"^Then compaction (should|should not) trigger$"
+    (fn [yn]
+      (let [f (policy/compile-hook :compaction/should-compact (good-should-compact))
+            d (f {:tokens (:tokens @ctx) :window (:window @ctx) :n (:n @ctx)} (:trigger @ctx))]
+        (assert! (= (if (= "should" yn) true false) d)
+                 (str "should-compact returned " (pr-str d)))))]
+
+   ;; ---- guard: claim-before-work ----
+   [#"^Given no task is claimed$"
+    (fn [] (swap! ctx assoc :entries []) true)]
+   [#"^When the agent calls (.+)$"
+    (fn [call]
+      (let [[name & argstr] (str/split call #" ")
+            args (if (seq argstr)
+                   (try (read-string (str/join " " argstr)) (catch Exception _ (str/join " " argstr)))
+                   {})]
+        (swap! ctx assoc :refusal (guard/verdict {:name name :args args} (:entries @ctx)))
+        true))]
+   [#"^Then the call is refused with (.+)$"
+    (fn [needle] (assert! (str/includes? (str (:refusal @ctx)) needle)
+                          (str "refusal did not mention " needle ": " (pr-str (:refusal @ctx)))))]
+   [#"^Then the call is allowed$"
+    (fn [] (assert! (nil? (:refusal @ctx)) (str "unexpectedly refused: " (pr-str (:refusal @ctx)))))]
+
+   ;; ---- recall: session_recall over the ledger ----
+   [#"^Given a session with the entries$"
+    (fn [] (reset! ctx {}) (swap! ctx assoc :entries [{:role :user :content "clone jonquil"}
+                                                      {:role :assistant :content "egress is default-deny"}
+                                                      {:role :user :content "why does egress fail?"}]) true)]
+   [#"^When I recall (.+)$"
+    (fn [q] (swap! ctx assoc :recall (recall/session-recall (:entries @ctx) {:query q})) true)]
+   [#"^Then the recall matches the (.+) entry$"
+    (fn [needle] (assert! (str/includes? (:recall @ctx) needle)
+                          (str "recall missed " needle ": " (:recall @ctx))))]
+   [#"^When I expand reference #(.+)$"
+    (fn [n] (swap! ctx assoc :recall (recall/session-recall (:entries @ctx) {:ref (str "#" n)})) true)]
+   [#"^Then the entry (.+) is returned$"
+    (fn [needle] (assert! (str/includes? (:recall @ctx) needle)
+                          (str "ref expansion missed " needle ": " (:recall @ctx))))]
+
+   ;; ---- self: quench (negative reward -> disable) ----
+   [#"^Given an improvement note (.+)$"
+    (fn [summary]
+      (let [root (str (System/getProperty "java.io.tmpdir") "/faraday-bdd-" (System/nanoTime))
+            note (self/add-improvement! root {:summary summary :pathway "bdd"})]
+        (swap! ctx assoc :root root :note note)
+        true))]
+   [#"^When the operator quenches it (.+) times$"
+    (fn [times]
+      (dotimes [_ (parse-long! times)]
+        (self/quench-improvement! (:root @ctx) (get-in @ctx [:note :id]) "operator overrode"))
+      true)]
+   [#"^Then the note is disabled$"
+    (fn [] (assert! (= :disabled (:status (self/show-improvement (:root @ctx) (get-in @ctx [:note :id]))))
+                    "note is not disabled"))]
+   [#"^Then the note no longer rides the request$"
+    (fn [] (assert! (not-any? #(str/includes? % (get-in @ctx [:note :summary]))
+                              (self/improvement-summaries (:root @ctx)))
+                    "disabled note still rides the request"))]])
