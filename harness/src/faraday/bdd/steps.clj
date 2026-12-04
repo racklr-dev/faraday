@@ -16,7 +16,9 @@
             [faraday.harness.self :as self]
             [faraday.calculus.budget :as budget]
             [faraday.calculus.summary :as summary]
-            [faraday.calculus.prune :as prune]))
+            [faraday.calculus.prune :as prune]
+            [faraday.ledger :as ledger]
+            [faraday.contracts :as contracts]))
 
 (defn pending! [msg] (throw (ex-info "pending" {:pending true :msg msg})))
 (defn assert! [ok msg] (when-not ok (throw (ex-info msg {:fail true}))) true)
@@ -197,4 +199,51 @@
                     (str "not summarized: " (:pruned @ctx))))]
    [#"^Then the pruned output is unchanged$"
     (fn [] (assert! (not (str/includes? (:pruned @ctx) "[read]"))
-                    "short output was pruned"))]])
+                    "short output was pruned"))]
+
+   ;; ---- ledger: durable transcript (append / dedupe / history) ----
+   [#"^Given a ledger at a temporary path$"
+    (fn [] (swap! ctx assoc
+                  :ledger (ledger/new-ledger {:path (str (System/getProperty "java.io.tmpdir")
+                                                         "/faraday-bdd-ledger-" (System/nanoTime) ".db")})
+                  :thread "t1" :msg-id "m1")
+      true)]
+   [#"^When I append a message$"
+    (fn [] (swap! ctx assoc :append
+                  (ledger/append! (:ledger @ctx)
+                                  {:thread-id (:thread @ctx) :msg-id (:msg-id @ctx)
+                                   :role :user :content "hello"}))
+      true)]
+   [#"^When I append the same message again$"
+    (fn [] (swap! ctx assoc :reappend
+                  (ledger/append! (:ledger @ctx)
+                                  {:thread-id (:thread @ctx) :msg-id (:msg-id @ctx)
+                                   :role :user :content "hello"}))
+      true)]
+   [#"^Then the message is assigned a sequence$"
+    (fn [] (assert! (number? (:seq (:append @ctx))) "append returned no :seq"))]
+   [#"^Then the second append is deduped$"
+    (fn [] (assert! (:deduped? (:reappend @ctx)) "second append was not deduped"))]
+   [#"^Then the history has (.+) entries$"
+    (fn [n] (assert! (= (parse-long! n) (count (ledger/history (:ledger @ctx) (:thread @ctx))))
+                     (str "history has " (count (ledger/history (:ledger @ctx) (:thread @ctx))) " entries")))]
+   [#"^Then the history preserves the message content$"
+    (fn [] (assert! (= "hello" (:content (first (ledger/history (:ledger @ctx) (:thread @ctx)))))
+                    "content lost in round-trip"))]
+
+   ;; ---- contracts: SPEC.md shapes decode/refuse ----
+   [#"^Given a valid sandbox request$"
+    (fn [] (swap! ctx assoc :req {:v 1 :request-id "r1" :image "alpine:3.20" :argv ["echo" "ok"]}) true)]
+   [#"^Given a sandbox request missing its argv$"
+    (fn [] (swap! ctx assoc :req {:v 1 :request-id "r1" :image "alpine:3.20"}) true)]
+   [#"^Then the request is valid$"
+    (fn [] (assert! (contracts/valid? :sandbox-request (:req @ctx)) "valid request rejected"))]
+   [#"^Then the request is invalid$"
+    (fn [] (assert! (not (contracts/valid? :sandbox-request (:req @ctx))) "invalid request accepted"))]
+   [#"^When I decode the request$"
+    (fn [] (swap! ctx assoc :decoded (contracts/decode :sandbox-request (:req @ctx))) true)]
+   [#"^Then it is a refusal naming (.+)$"
+    (fn [path]
+      (assert! (and (contracts/refusal? (:decoded @ctx))
+                    (= (read-string path) (:path (:decoded @ctx))))
+               (str "refusal mismatch: " (pr-str (:decoded @ctx)))))]])
