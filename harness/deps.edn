@@ -1,4 +1,4 @@
-{:paths ["src" "resources"]
+{:paths ["src" "resources" "test"]
 
  ;; lev (jlt-commons/lev) needs its C kernels + a BLAS loaded into this
  ;; process. The kernels live at ~/.config/lev/native (built by lev's `jolt
@@ -22,7 +22,11 @@
 
         racklr-dev/jolt-gherkin
         {:git/url "https://github.com/racklr-dev/jolt-gherkin"
-         :git/sha "f7fad22fe76e62ed120de24a1f6c5b7ce903a35a"}
+         :git/sha "de5b566fb533777f01da8f1e0e09e9d2d33c8c9c"}
+
+        jlt-commons/writ
+        {:git/url "https://github.com/jlt-commons/writ"
+         :git/sha "4619c7a8144b4214072f47a5cec1f15579acabe7"}
 
         jolt-lang/db
         {:git/url "https://github.com/jolt-lang/db"

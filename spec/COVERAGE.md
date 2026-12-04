@@ -1,0 +1,69 @@
+# Spec ↔ test coverage map
+
+The spec (`spec/*.feature`, run by `make spec`) is the canonical behavioral
+contract; unit tests (`*/test/*_test.clj`, run by `make test`) are the
+implementation proofs. Every scenario carries `@covered-by <ns/fn>` naming the
+code it exercises. This file is the alignment ledger: which test file proves
+which feature, and which test files still lack a feature (the gap backlog).
+
+## Features and their proving tests
+
+| feature | proving test(s) |
+|---|---|
+| policy.feature | agent/test/faraday/policy_test.clj, agent/test/faraday/mw_test.clj |
+| guard.feature | harness/test/faraday/chat_test.clj (guard section) |
+| recall.feature | harness/test/faraday/recall_test.clj |
+| self.feature | harness/test/faraday/self_test.clj |
+| ensemble.feature | harness/test/faraday/ensemble_test.clj |
+| turn.feature | agent/test/faraday/turn_test.clj, harness/test/faraday/chat_test.clj |
+| calculus.feature | calculus/test/faraday/calculus/{budget,summary,prune}_test.clj |
+| ledger.feature | ledger/test/faraday/ledger_test.clj |
+| contracts.feature | contracts/test/faraday/contracts_test.clj |
+| exec.feature | harness/test/faraday/tools_test.clj (mutating-shell) |
+| memory.feature | memory/test/faraday/memory_test.clj |
+| memo.feature | memo/test/faraday/memo_test.clj |
+| taskboard.feature | harness/test/faraday/harness_test.clj (task section) |
+| image.feature | harness/test/faraday/image_test.clj |
+| console.feature | harness/test/faraday/tui_*_test.clj (pending — no headless TUI assert yet) |
+
+## Gap backlog (test files with no feature yet)
+
+Grouped by subsystem, in rough value order. Each is a candidate `spec/<name>.feature`.
+
+### Control plane (highest value)
+- core/test/faraday/plane_test.clj, plane_wiring_test.clj, plane_e2e_test.clj —
+  the Cedar gate/plane (authorization + admission).
+- fanout/test/faraday/fanout_test.clj, fanout_integration_test.clj — the
+  report/stream runtime.
+- rap/test/faraday/rap_test.clj — the tool server (MCP/streaming).
+- thread/test/faraday/thread_test.clj — the thread-keyed sandbox store.
+
+### Agent loop (the loop-as-data spine)
+- agent/test/faraday/{agent,loop,model,scheduler,scheduler_fanout,harness}_test.clj —
+  the manifest→middleware loop, routed model step, and scheduler.
+
+### Chat / model transport
+- harness/test/faraday/llm{,_stream_real,_stream_scenari,_unit}_test.clj,
+  llm_test.clj, stream_test.clj — the curl/SSE transport + stream fold.
+- harness/test/faraday/model_proposer_test.clj, config_test.clj,
+  settings_test.clj — provider/model resolution.
+
+### Session / memory wiring
+- harness/test/faraday/session_test.clj, cells_loop_test.clj,
+  supervisor_test.clj, stall_test.clj, gates_test.clj, functional_test.clj.
+
+### Tool dispatch
+- harness/test/faraday/commands_test.clj, tools_test.clj,
+  sandbox_functional_test.clj.
+
+### Console / TUI (cosmetic — console.feature is already @stub)
+- console/test/faraday/{edn_chain,handler,tabs}_test.clj.
+- harness/test/faraday/{console,dialog,footer,themes}_test.clj,
+  tui_{commands,dialog,fold_copy,polish,run_spawn_fork,scroll_follow,settings,sheets}_test.clj.
+
+## Convention
+
+Adding a new behavior: (1) write the `Given/When/Then` in a `spec/*.feature` with
+`@covered-by <ns/fn>` on the scenario; (2) write/point the unit test at it; (3)
+`make ci` runs both. A red spec names the exact scenario; a red unit test names
+the exact fn.

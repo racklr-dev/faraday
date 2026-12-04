@@ -6,12 +6,14 @@ Feature: Context calculus (budget, summary, prune)
   one passes through.
 
     @covered-by faraday.calculus.summary/summary-budget
+    @covered-by-writ faraday.calculus-summary-spec
   Scenario: the summary budget clamps low inputs to the floor
     Given a fresh policy context
     When I compute the summary budget for 100 tokens
     Then the budget is 200
 
     @covered-by faraday.calculus.summary/summary-budget
+    @covered-by-writ faraday.calculus-summary-spec
   Scenario: the summary budget clamps high inputs to the ceiling
     Given a fresh policy context
     When I compute the summary budget for 100000 tokens
