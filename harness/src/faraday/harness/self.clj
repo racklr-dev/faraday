@@ -90,7 +90,7 @@
   "Persist a structured improvement note to .faraday/improvements/<id>.edn and
   return it (with :id and :ts filled)."
   [root note]
-  (let [note (merge {:source :hangup :kind :pathway} note)
+  (let [note (merge {:source :hangup :kind :pathway :health 0 :status :active} note)
         note (assoc note :id (note-id note) :ts (str (System/currentTimeMillis)))
         f (str (improvement-dir root) "/" (:id note) ".edn")]
     (.mkdirs (io/file (improvement-dir root)))
@@ -116,10 +116,50 @@
     (when (.isFile f)
       (try (clojure.edn/read-string (slurp f)) (catch Exception _ nil)))))
 
+(declare active-improvement?)
+
 (defn improvement-summaries
-  "The one-line summaries (with ids) that ride every request."
+  "The one-line summaries (with ids) that ride every request. Disabled notes
+  (accumulated negative reward) are omitted — the harness stops leaning on a
+  repeatedly-corrected belief."
   [root]
-  (mapv (fn [n] (str "[" (:id n) "] " (:summary n))) (list-improvements root)))
+  (mapv (fn [n] (str "[" (:id n) "] " (:summary n)))
+        (filter active-improvement? (list-improvements root))))
+
+;; -- note health / negative reward (P6) -------------------------------------
+;; A note the operator keeps correcting is a bad belief: accumulate NEGATIVE
+;; reward (health), and past disable-threshold it is DISABLED (not deleted),
+;; with a reason, so the harness stops leaning on it. The signal source is the
+;; operator's intervention (edit/remove/repeated refusal); the mechanism is
+;; pure and testable here.
+
+(def disable-threshold
+  "How many negative-reward hits a note takes before it is disabled."
+  -3)
+
+(defn penalize-note
+  "Negative reward for a note: decrement :health; at or past disable-threshold
+  mark it :disabled with the reason. Returns the updated note (pure)."
+  [note & [reason]]
+  (let [health (dec (long (or (:health note) 0)))]
+    (cond-> (assoc note :health health)
+      (<= health disable-threshold)
+      (assoc :status :disabled
+             :disabled-reason (or reason "repeatedly corrected by the operator")))))
+
+(defn active-improvement?
+  "True unless the note has been disabled by accumulated negative reward."
+  [note]
+  (not= :disabled (:status note)))
+
+(defn penalize-improvement!
+  "Persist a negative reward against note id: penalize it and write it back.
+  Returns the updated note; a missing id is a no-op (nil)."
+  [root id reason]
+  (when-let [note (show-improvement root id)]
+    (let [note' (penalize-note note reason)]
+      (spit (str (improvement-dir root) "/" id ".edn") (pr-str note'))
+      note')))
 
 (defn parse-note
   "Extract the EDN map from a model's reflection reply (tolerates prose and code
