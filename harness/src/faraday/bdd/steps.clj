@@ -10,6 +10,7 @@
   (:require [clojure.string :as str]
             [faraday.policy :as policy]
             [faraday.ensemble :as ensemble]
+            [faraday.thread :as thread]
             [faraday.harness.guard :as guard]
             [faraday.harness.recall :as recall]
             [faraday.harness.turn :as turn]
@@ -52,6 +53,37 @@
     (alter-var-root #'sb/add-egress! (constantly (fn [h req] req)))
     (alter-var-root #'sb/close! (constantly (fn [h] :closed)))
     (reset! fakes-installed? true)))
+
+;; ---- thread fakes: faraday.ensemble redefined per-step (with-redefs) so the
+;; thread store is spec-able without KVM. Scoped per step, so ensemble.feature
+;; scenarios (which call the real ensemble/*) are unaffected.
+(def ^:private thr-acquires (atom []))
+(def ^:private thr-handles (atom {}))
+(def ^:private thr-hibernates (atom {}))
+(def ^:private thr-restores (atom []))
+(def ^:private thr-execs (atom []))
+(def ^:private thr-next-id (atom 0))
+
+(defn- thr-fake-acquire [_ boot-opts]
+  (let [id (str "h" (swap! thr-next-id inc))]
+    (swap! thr-acquires conj boot-opts)
+    (swap! thr-handles assoc id id)
+    id))
+(defn- thr-fake-release [_ pid] :released)
+(defn- thr-fake-hibernate [_ pid]
+  (let [snap (str "snap_" pid)] (swap! thr-hibernates assoc snap pid) snap))
+(defn- thr-fake-restore [_ snap]
+  (swap! thr-restores conj snap) (get @thr-hibernates snap))
+(defn- thr-fake-exec [_ cmd & _]
+  (swap! thr-execs conj cmd) {:exit 0 :stdout "ok" :stderr ""})
+
+(defn- with-thread-fakes [f]
+  (with-redefs [ensemble/acquire thr-fake-acquire
+                ensemble/release thr-fake-release
+                ensemble/hibernate thr-fake-hibernate
+                ensemble/restore thr-fake-restore
+                ensemble/exec thr-fake-exec]
+    (f)))
 
 (defn- parse-long! [s] (Long/parseLong s))
 
@@ -419,6 +451,63 @@
                      (str "memo holds " (pr-str (memo/get (:memo @ctx) (:memo-key @ctx))))))]
    [#"^Then the memo contains the key$"
     (fn [] (assert! (memo/contains? (:memo @ctx) (:memo-key @ctx)) "key absent"))]
+
+   ;; ---- thread: thread-keyed sandbox + repo store (faked ensemble) ----
+   [#"^Given a thread store over a fake pool$"
+    (fn []
+      (reset! thr-acquires []) (reset! thr-handles {}) (reset! thr-hibernates {})
+      (reset! thr-restores []) (reset! thr-execs []) (reset! thr-next-id 0)
+      (swap! ctx assoc
+             :store (thread/new-store {:pool ::pool
+                                       :pool-opts {:image "img" :cache-dir "/tmp/cache"}
+                                       :repo-root (str (System/getProperty "java.io.tmpdir") "/faraday-bdd-thr-" (System/nanoTime))})
+             :req {:v 1 :request-id "r1" :image "img" :argv ["echo" "hi"]
+                   :repo {:mode "direct" :host-path "/srv/repos/demo"}})
+      true)]
+   [#"^When thread (.+) execs$"
+    (fn [tid]
+      (with-thread-fakes #(swap! ctx assoc :exec-result (thread/exec! (:store @ctx) tid (:req @ctx))))
+      true)]
+   [#"^When thread (.+) execs without a repo$"
+    (fn [tid]
+      (with-thread-fakes #(swap! ctx assoc :exec-result (thread/exec! (:store @ctx) tid (assoc (:req @ctx) :repo nil))))
+      true)]
+   [#"^Then the exec returns exit (.+)$"
+    (fn [n] (assert! (= (parse-long! n) (:exit (:exec-result @ctx))) "exec exit mismatch"))]
+   [#"^Then the pool acquired (.+) sandbox(?:es)?$"
+    (fn [n] (assert! (= (parse-long! n) (count @thr-acquires)) (str "acquired " (count @thr-acquires))))]
+   [#"^Then the repo mounts at (.+) under tag (.+)$"
+    (fn [path tag]
+      (assert! (and (= path (get-in (last @thr-acquires) [:mounts 0 :host]))
+                    (= tag (get-in (last @thr-acquires) [:mounts 0 :tag])))
+               "mount host/tag mismatch"))]
+   [#"^Then the last sandbox has no repo mount$"
+    (fn [] (assert! (nil? (get-in (last @thr-acquires) [:mounts 0 :host])) "unexpected repo mount"))]
+   [#"^Then the exec ran in the repo working directory$"
+    (fn [] (assert! (str/starts-with? (last @thr-execs) "cd /mnt/repo && ") "exec not in repo cwd"))]
+   [#"^When thread (.+) yields$"
+    (fn [tid] (with-thread-fakes #(swap! ctx assoc :snap (thread/yield! (:store @ctx) tid))) true)]
+   [#"^Then the yield returned a snapshot reference$"
+    (fn [] (assert! (str/starts-with? (:snap @ctx) "snap_") "yield did not return a snap_ ref"))]
+   [#"^When thread (.+) resumes$"
+    (fn [tid] (with-thread-fakes #(swap! ctx assoc :resume (thread/resume! (:store @ctx) tid))) true)]
+   [#"^Then the store has (.+) live and (.+) hibernated$"
+    (fn [live hib]
+      (let [s (thread/stats (:store @ctx))]
+        (assert! (= (parse-long! live) (:live s)) (str "live: " (pr-str s)))
+        (assert! (= (parse-long! hib) (:hibernated s)) (str "hibernated: " (pr-str s)))))]
+   [#"^When the rap hook runs for thread (.+)$"
+    (fn [tid]
+      (with-thread-fakes #(swap! ctx assoc :rap ((thread/rap-hook (:store @ctx)) {:thread-id tid :v 1 :request-id "r4" :image "img" :argv ["true"]})))
+      true)]
+   [#"^Then the rap hook reports (.+)$"
+    (fn [status] (assert! (= (keyword status) (:status (:rap @ctx))) (str "rap status: " (pr-str (:rap @ctx)))))]
+   [#"^When thread (.+) is closed$"
+    (fn [tid] (with-thread-fakes #(thread/close-thread! (:store @ctx) tid)) true)]
+   [#"^Then thread (.+) is forgotten$"
+    (fn [tid] (assert! (nil? (get-in @(:state (:store @ctx)) [:threads tid])) (str tid " still held")))]
+   [#"^Then thread (.+) is still held$"
+    (fn [tid] (assert! (some? (get-in @(:state (:store @ctx)) [:threads tid])) (str tid " was forgotten")))]
 
    ;; ---- console: TUI rendering (pending — no headless TUI assert yet) ----
    [#"^Then the chat surface shows the transcript$"

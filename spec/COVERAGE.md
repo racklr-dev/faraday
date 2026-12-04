@@ -22,6 +22,7 @@ which feature, and which test files still lack a feature (the gap backlog).
 | exec.feature | harness/test/faraday/tools_test.clj (mutating-shell) |
 | memory.feature | memory/test/faraday/memory_test.clj |
 | memo.feature | memo/test/faraday/memo_test.clj |
+| thread.feature | thread/test/faraday/thread_test.clj |
 | taskboard.feature | harness/test/faraday/harness_test.clj (task section) |
 | image.feature | harness/test/faraday/image_test.clj |
 | console.feature | harness/test/faraday/tui_*_test.clj (pending — no headless TUI assert yet) |
@@ -36,7 +37,6 @@ Grouped by subsystem, in rough value order. Each is a candidate `spec/<name>.fea
 - fanout/test/faraday/fanout_test.clj, fanout_integration_test.clj — the
   report/stream runtime.
 - rap/test/faraday/rap_test.clj — the tool server (MCP/streaming).
-- thread/test/faraday/thread_test.clj — the thread-keyed sandbox store.
 
 ### Agent loop (the loop-as-data spine)
 - agent/test/faraday/{agent,loop,model,scheduler,scheduler_fanout,harness}_test.clj —
@@ -67,3 +67,16 @@ Adding a new behavior: (1) write the `Given/When/Then` in a `spec/*.feature` wit
 `@covered-by <ns/fn>` on the scenario; (2) write/point the unit test at it; (3)
 `make ci` runs both. A red spec names the exact scenario; a red unit test names
 the exact fn.
+
+### The three coverage tags (the traceability ladder)
+
+A scenario can carry any mix of three tags, each naming one rung:
+
+- `@covered-by ns/fn` — names the code the Gherkin step drives (the behavior).
+- `@covered-by-writ ns` — names a property law `make check` proves (the
+  invariant).
+- `@covered-by-test ns/var` — names a `clojure.test` `deftest` var `make check`
+  runs (the implementation proof). The test ns must be `require`-able from the
+  harness (`make check`'s classpath), and the ns name must map to its file path
+  (`faraday.thread-test` -> `thread_test.clj`); add the module's `test/` dir to
+  `harness/deps.edn` `:paths` to expose it.

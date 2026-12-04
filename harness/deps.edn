@@ -1,4 +1,4 @@
-{:paths ["src" "resources" "test"]
+{:paths ["src" "resources" "test" "../thread/test"]
 
  ;; lev (jlt-commons/lev) needs its C kernels + a BLAS loaded into this
  ;; process. The kernels live at ~/.config/lev/native (built by lev's `jolt
