@@ -128,22 +128,22 @@
 
 ;; -- note health / negative reward (P6) -------------------------------------
 ;; A note the operator keeps correcting is a bad belief: accumulate NEGATIVE
-;; reward (health), and past disable-threshold it is DISABLED (not deleted),
+;; reward (health), and past quench-threshold it is DISABLED (not deleted),
 ;; with a reason, so the harness stops leaning on it. The signal source is the
 ;; operator's intervention (edit/remove/repeated refusal); the mechanism is
 ;; pure and testable here.
 
-(def disable-threshold
+(def quench-threshold
   "How many negative-reward hits a note takes before it is disabled."
   -3)
 
-(defn penalize-note
-  "Negative reward for a note: decrement :health; at or past disable-threshold
+(defn quench-note
+  "Negative reward for a note: decrement :health; at or past quench-threshold
   mark it :disabled with the reason. Returns the updated note (pure)."
   [note & [reason]]
   (let [health (dec (long (or (:health note) 0)))]
     (cond-> (assoc note :health health)
-      (<= health disable-threshold)
+      (<= health quench-threshold)
       (assoc :status :disabled
              :disabled-reason (or reason "repeatedly corrected by the operator")))))
 
@@ -152,12 +152,12 @@
   [note]
   (not= :disabled (:status note)))
 
-(defn penalize-improvement!
-  "Persist a negative reward against note id: penalize it and write it back.
+(defn quench-improvement!
+  "Persist a negative reward against note id: quench it and write it back.
   Returns the updated note; a missing id is a no-op (nil)."
   [root id reason]
   (when-let [note (show-improvement root id)]
-    (let [note' (penalize-note note reason)]
+    (let [note' (quench-note note reason)]
       (spit (str (improvement-dir root) "/" id ".edn") (pr-str note'))
       note')))
 
