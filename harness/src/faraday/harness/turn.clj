@@ -19,7 +19,8 @@
             [faraday.harness.llm :as llm]
             [faraday.harness.stream :as stream]
             [faraday.harness.tools :as tools]
-            [faraday.harness.image :as image]))
+            [faraday.harness.image :as image]
+            [faraday.policy :as policy]))
 
 ;; -- dynamic seams ------------------------------------------------------------
 (def ^:dynamic *interrupt*
@@ -173,7 +174,7 @@
   nudges. wrap-guardrails is intentionally NOT in this stack: the chat has no
   per-cell hooks vector, and its guard/classify is per-tool-call (run-one), a
   finer granularity than the per-cell fire! engine. Returns (fn [ctx] action)."
-  [{:keys [call system goal-fn context-budget cfg memory hooks summarize on-compress!]}]
+  [{:keys [call system goal-fn context-budget cfg memory hooks summarize on-compress! policy]}]
   (let [base (fn [ctx]
                (let [msgs (build-messages system (:transcript ctx)
                                           :context-budget (* 3 (or context-budget 40)))]
@@ -183,26 +184,32 @@
       :agent {:kind "model"} :max-turns 96
       :budget {:window "learned"}}
      {:goal-fn goal-fn :cfg cfg :memory memory :hooks hooks :summarize summarize
-      :on-compress! on-compress!}
+      :on-compress! on-compress! :policy policy}
      :base-step-fn base
      :stack [mw/wrap-compress mw/wrap-memory mw/wrap-goal])))
 
 (defn- truncate-tool-out
   "Cap a tool's output so a whole-file dump cannot flood the model's context.
-  The marker tells the model to re-read the needed part with sed/grep."
-  [s]
-  (let [s (str s)
+  The marker tells the model to re-read the needed part with sed/grep. The
+  truncate decision is a faraday.policy hook (:output/should-truncate) so a
+  verified policy (P3) can shape outputs; the truncation mechanism stays here."
+  [s & {:keys [policy]}]
+  (let [p (policy/resolve-policy policy)
+        s (str s)
         lines (str/split-lines s)
-        max-lines 80
-        max-chars 10000]
-    (cond
-      (> (count lines) max-lines)
-      (str (str/join "\n" (take max-lines lines))
-           "\n… [truncated " (- (count lines) max-lines) " more lines — use sed -n / grep -n for the part you need]")
-      (> (count s) max-chars)
-      (str (subs s 0 max-chars)
-           "\n… [truncated — use sed -n / grep -n for the part you need]")
-      :else s)))
+        max-lines (or (:output/max-lines p) 80)
+        max-chars (or (:output/max-chars p) 10000)]
+    (if ((:output/should-truncate p)
+         {:line-count (count lines) :char-count (count s)}
+         max-lines max-chars)
+      (cond
+        (> (count lines) max-lines)
+        (str (str/join "\n" (take max-lines lines))
+             "\n… [truncated " (- (count lines) max-lines) " more lines — use sed -n / grep -n for the part you need]")
+        :else
+        (str (subs s 0 max-chars)
+             "\n… [truncated — use sed -n / grep -n for the part you need]"))
+      s)))
 
 (defn- force-final-answer!
   "The turn budget ran out or the agent stalled: make one more model call that is
@@ -235,6 +242,9 @@
   Safe to run on a worker thread (only ratom swaps, no widget touches)."
   [opts state entries]
   (let [{:keys [call exec system max-turns max-stall max-repairs goal-fn context-budget guard cfg memory hooks summarize on-compress! thread-id crash-dir]} opts
+        ;; the execution policy (faraday.policy): resolved once here, so the
+        ;; output/stop hooks and wrap-compress share one effective policy
+        policy* (policy/resolve-policy (:policy opts))
         ;; :system may be a 0-arity fn so standing cells/loop rules are re-read
         ;; each user turn (they ride every request); normalize to a string here.
         system (if (ifn? system) (system) system)
@@ -252,7 +262,8 @@
                                        :goal-fn goal-fn
                                        :context-budget context-budget
                                        :cfg cfg :memory memory :hooks hooks :summarize summarize
-                                       :on-compress! on-compress!})
+                                       :on-compress! on-compress!
+                                       :policy policy*})
         start-count (count entries)
         seen (atom {})
         mutates? (fn [name args]
@@ -269,7 +280,7 @@
                                        {:role :tool-result :name name
                                         :status (:status res)
                                         :exit (:exit res)
-                                        :text (truncate-tool-out (or (:stdout res) (:stderr res) ""))
+                                        :text (truncate-tool-out (or (:stdout res) (:stderr res) "") :policy policy*)
                                         :error (:error res)
                                         :fatal? (true? (:fatal? res))
                                         :interrupted? (true? (:interrupted? res))

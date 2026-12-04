@@ -32,6 +32,18 @@
   (check "default compact-action keeps non-tool entries" :keep
          (ca {:role :assistant :text-len 10000} 500)))
 
+;; -- output hook (truncate-tool-out's decision) ------------------------------
+(let [p (policy/default-policy)
+      st (:output/should-truncate p)]
+  (check "default output max-lines is 80" 80 (:output/max-lines p))
+  (check "default output max-chars is 10000" 10000 (:output/max-chars p))
+  (check "default should-truncate on many lines" true
+         (st {:line-count 100 :char-count 100} 80 10000))
+  (check "default should-truncate on many chars" true
+         (st {:line-count 5 :char-count 20000} 80 10000))
+  (check "default should-truncate keeps short output" false
+         (st {:line-count 5 :char-count 100} 80 10000)))
+
 ;; resolve-policy merges an override over the default; a nil removes a key
 (let [never (fn [_ _] false)
       p (policy/resolve-policy {:compaction/should-compact never

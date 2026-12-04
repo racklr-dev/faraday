@@ -30,6 +30,12 @@
     :prune
     :keep))
 
+(defn- default-should-truncate
+  "Today's truncate-tool-out condition: shape a tool output once it exceeds the
+  line or char floor, so a whole-file dump cannot flood the context."
+  [{:keys [line-count char-count]} max-lines max-chars]
+  (or (> line-count max-lines) (> char-count max-chars)))
+
 (defn default-policy
   "The policy faraday runs when no override is supplied — exactly today's
   hardcoded behavior, expressed as the typed hook fns + constants."
@@ -37,7 +43,10 @@
   {:compaction/trigger 0.75
    :compaction/prune-bytes 500
    :compaction/should-compact default-should-compact
-   :compaction/compact-action default-compact-action})
+   :compaction/compact-action default-compact-action
+   :output/max-lines 80
+   :output/max-chars 10000
+   :output/should-truncate default-should-truncate})
 
 (defn resolve-policy
   "The effective policy: override merged over the default. A missing key keeps
