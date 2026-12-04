@@ -14,3 +14,17 @@ Feature: Turn loop (transcript fold + action parsing)
     Given the model content {:done "ok"}
     When I parse the action
     Then the action is {:done "ok"}
+
+  Scenario: an empty model reply is a fault, not an empty answer
+    Given a fresh policy context
+    Given a turn loop whose model returns an empty reply
+    When I run the turn
+    Then the turn faults with model returned an empty response
+    And the turn is no longer busy
+
+  Scenario: a throwing model call faults the turn without crashing
+    Given a fresh policy context
+    Given a turn loop whose model throws
+    When I run the turn
+    Then the turn faults with transport down
+    And the turn is no longer busy

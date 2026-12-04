@@ -207,6 +207,25 @@
     (fn [expected] (assert! (= (read-string expected) (:action @ctx))
                              (str "action is " (pr-str (:action @ctx)))))]
 
+   ;; ---- turn loop: the fault path (model reply that is not a turn) ----
+   [#"^Given a turn loop whose model returns an empty reply$"
+    (fn [] (swap! ctx assoc :state (atom {:messages []}) :call (fn [_] "")) true)]
+   [#"^Given a turn loop whose model throws$"
+    (fn [] (swap! ctx assoc :state (atom {:messages []})
+                  :call (fn [_] (throw (ex-info "transport down" {}))))
+      true)]
+   [#"^When I run the turn$"
+    (fn []
+      (turn/run-turn! {:call (:call @ctx) :exec (fn [_ _] {:status :ok :exit 0 :stdout "x"})
+                       :system "S" :max-turns 8}
+                      (:state @ctx) [{:role :user :content "go"}])
+      true)]
+   [#"^Then the turn faults with (.+)$"
+    (fn [msg] (assert! (= msg (:error @(:state @ctx)))
+                       (str "turn error: " (pr-str (:error @(:state @ctx))))))]
+   [#"^Then the turn is no longer busy$"
+    (fn [] (assert! (false? (:busy? @(:state @ctx))) "turn still busy"))]
+
    ;; ---- calculus: summary budget, compression schema, prune ----
    [#"^When I compute the summary budget for (.+) tokens$"
     (fn [t] (swap! ctx assoc :budget (summary/summary-budget (parse-long! t))) true)]
