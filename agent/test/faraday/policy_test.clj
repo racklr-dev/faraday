@@ -63,17 +63,20 @@
   (check "a never-fold policy skips compaction (3 entries, no :compressed)" 3 (count out)))
 
 ;; -- the loop-free DSL + static checker (P2) --------------------------------
-(let [sc-form [:and [:> :window 0] [:> :n 2] [:> :tokens [:* :trigger :window]]]]
+(let [sc-form [:and [:> [:get :window] 0] [:> [:get :n] 2]
+               [:> [:get :tokens] [:* [:get :trigger] [:get :window]]]]]
   (check "check-form accepts a valid hook form" nil
          (policy/check-form sc-form #{:tokens :window :n :trigger}))
   (check "check-form rejects an unknown op" true
          (str/includes? (policy/check-form [:frobnicate 1] #{}) "unknown op"))
   (check "check-form rejects an unknown state key" true
-         (str/includes? (policy/check-form :nonsense #{:tokens}) "unknown key/op"))
+         (str/includes? (policy/check-form [:get :nonsense] #{:tokens}) "unknown state key"))
   (check "check-form rejects a disallowed (list) form" true
          (str/includes? (policy/check-form (list :+ 1 2) #{}) "disallowed form"))
   (check "check-form rejects a raw symbol (mutation/I/O is not expressible)" true
          (str/includes? (policy/check-form 'swap! #{}) "disallowed form"))
+  (check "a bare keyword is a literal (return value), not a state read" nil
+         (policy/check-form :keep #{:role :text-len}))
 
   (let [f (policy/compile-hook :compaction/should-compact sc-form)]
     (check "a compiled hook folds past trigger*window" true
@@ -83,8 +86,9 @@
     (check "a compiled hook needs a middle (n > 2)" false
            (f {:tokens 90 :window 100 :n 2} 0.75))))
 
-(let [sc-form [:and [:> :window 0] [:> :n 2] [:> :tokens [:* :trigger :window]]]
-      bad-form [:if [:> :window 0] :keep] ; arity 2, :if needs 3
+(let [sc-form [:and [:> [:get :window] 0] [:> [:get :n] 2]
+               [:> [:get :tokens] [:* [:get :trigger] [:get :window]]]]
+      bad-form [:if [:> [:get :window] 0] :keep] ; arity 2, :if needs 3
       _ (check "compile-hook throws on a rejected form" true
                (try (policy/compile-hook :compaction/should-compact bad-form) false
                     (catch Exception _ true)))
@@ -98,5 +102,27 @@
   (check "realize-policy compiles EDN hooks into fns" true
          (and (ifn? (:compaction/should-compact realized))
               ((:compaction/should-compact realized) {:tokens 80 :window 100 :n 10} 0.75))))
+
+;; -- the verifier (P3): bounded enumeration + default rules ------------------
+(let [good [:and [:number? [:get :window]] [:> [:get :window] 0] [:> [:get :n] 2]
+            [:>= [:get :tokens] [:* [:get :trigger] [:get :window]]]]]
+  (check "verify-hook passes a policy that satisfies every rule" nil
+         (policy/verify-hook :compaction/should-compact good
+                             (filter #(= :compaction/should-compact (:hook %)) policy/default-rules)))
+  (check "verify-policy passes a good policy" nil
+         (policy/verify-policy {:compaction/should-compact good}))
+  (let [v (policy/verify-hook :compaction/should-compact false
+                              (filter #(= :compaction/should-compact (:hook %)) policy/default-rules))]
+    (check "a never-compact policy is rejected at the overflow rule" :compact-before-overflow (:rule v))
+    (check "the counterexample names the concrete state + decision" true
+           (and (map? (:env v)) (contains? (:env v) :tokens) (false? (:decision v)))))
+  (let [v (policy/verify-hook :compaction/should-compact true
+                              (filter #(= :compaction/should-compact (:hook %)) policy/default-rules))]
+    (check "an always-compact policy is rejected at the thrash rule" :no-premature-compact (:rule v)))
+  (let [v (policy/verify-hook :compaction/compact-action :prune
+                              (filter #(= :compaction/compact-action (:hook %)) policy/default-rules))]
+    (check "a prune-everything action is rejected at the evidence rule" :never-prune-non-tool (:rule v))
+    (check "the evidence counterexample is a non-tool role" true
+         (not= :tool-result (:role (:env v))))))
 
 (println "ALL POLICY TESTS PASSED")

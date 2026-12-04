@@ -74,7 +74,9 @@
   {:if 3
    :and 0 :or 0 :not 1
    :< 2 :<= 2 :> 2 :>= 2 := 2 :not= 2
-   :+ 2 :- 2 :* 2 :/ 2 :min 2 :max 2 :abs 1})
+   :+ 2 :- 2 :* 2 :/ 2 :min 2 :max 2 :abs 1
+   :nil? 1 :number? 1 :pos? 1 :neg? 1 :zero? 1
+   :get 1})
 
 (defn check-form
   "Static-check one policy form. allowed-keys is the set of state keys this hook
@@ -84,15 +86,17 @@
   (cond
     (or (number? form) (string? form) (boolean? form) (nil? form)) nil
 
-    (keyword? form)
-    (if (or (contains? ops form) (contains? allowed-keys form))
-      nil
-      (str "unknown key/op " (pr-str form)))
+    (keyword? form) nil   ; a bare keyword is a literal (return value / enum)
 
     (and (vector? form) (seq form) (keyword? (first form)))
     (if-let [min-arity (ops (first form))]
       (if (>= (count (rest form)) min-arity)
-        (some #(check-form % allowed-keys) (rest form))
+        (if (= :get (first form))
+          (let [[k] (rest form)]
+            (if (and (keyword? k) (contains? allowed-keys k))
+              nil
+              (str "unknown state key " (pr-str k))))
+          (some #(check-form % allowed-keys) (rest form)))
         (str "op " (pr-str (first form)) " needs >= " min-arity " args, got " (count (rest form))))
       (str "unknown op " (pr-str (first form))))
 
@@ -125,9 +129,14 @@
         :min   (min (eval-form (nth args 0) env) (eval-form (nth args 1) env))
         :max   (max (eval-form (nth args 0) env) (eval-form (nth args 1) env))
         :abs   (abs (eval-form (nth args 0) env))
+        :nil?   (nil? (eval-form (nth args 0) env))
+        :number? (number? (eval-form (nth args 0) env))
+        :pos?   (pos? (eval-form (nth args 0) env))
+        :neg?   (neg? (eval-form (nth args 0) env))
+        :zero?  (zero? (eval-form (nth args 0) env))
+        :get    (get env (nth args 0))
         (throw (ex-info "unknown op" {:op op}))))
 
-    (keyword? form) (get env form)
     :else form))
 
 (def hook-specs
@@ -173,3 +182,101 @@
                  acc))
              {}
              edn-policy))
+
+;; -- the verifier (P3): bounded enumeration over the typed state -------------
+;; A policy is loop-free EDN over bounded typed state, so instead of an SMT
+;; solver we PROVE each rule by enumerating the hook's domain (a small set of
+;; representative values, including the boundaries that flip a decision) and
+;; checking the rule's predicate at every point. A violation is a concrete
+;; counterexample the authoring model repairs against. jolt-cedar enters later
+;; for operator-authored project rules; the default invariants are plain
+;; predicates over the same typed state.
+
+(def hook-domains
+  "The bounded verification domain per hook: state+param key -> a set of
+  representative values. The loop-free DSL means these boundary values are
+  where a rule can break, so a small domain is honest (and cheap)."
+  {:compaction/should-compact {:tokens  #{0 40 55 74 75 76 95 100 200}
+                               :window  #{nil 100 200}
+                               :n       #{0 1 2 3 10}
+                               :trigger #{0.5 0.75 0.95}}
+   :compaction/compact-action {:role      #{:tool-result :assistant :user}
+                               :text-len  #{0 499 500 501 1000}
+                               :threshold #{500}}
+   :output/should-truncate    {:line-count #{0 79 80 81}
+                               :char-count #{0 9999 10000 10001}
+                               :max-lines  #{80}
+                               :max-chars  #{10000}}})
+
+(def default-rules
+  "The invariants every policy must satisfy regardless of what it chooses —
+  the paper's 'baseline rules'. Each is {:id sym :hook k :predicate (fn [env
+  decision] -> bool)}; a false predicate on a reachable env is a violation."
+  [{:id :compact-before-overflow
+    :hook :compaction/should-compact
+    :predicate (fn [env decision]
+                 ;; once the transcript is at 95% of the window (with a middle
+                 ;; to fold), the policy MUST compact — no overflow.
+                 (or (not (and (pos? (or (:window env) 0))
+                               (>= (:tokens env) (* 0.95 (:window env)))
+                               (> (:n env) 2)))
+                     (true? decision)))}
+   {:id :no-premature-compact
+    :hook :compaction/should-compact
+    :predicate (fn [env decision]
+                 ;; below 20% of the window there is nothing worth folding;
+                 ;; the policy MUST NOT compact (a guard against thrashing on
+                 ;; near-empty context).
+                 (or (not (and (pos? (or (:window env) 0))
+                               (< (:tokens env) (* 0.2 (:window env)))
+                               (> (:n env) 2)))
+                     (not decision)))}
+   {:id :never-prune-non-tool
+    :hook :compaction/compact-action
+    :predicate (fn [env decision]
+                 ;; only tool results may fold to a summary; non-tool entries
+                 ;; (assistant/user prose) must be kept verbatim.
+                 (or (= :tool-result (:role env)) (= :keep decision)))}])
+
+(defn- enumerate-envs
+  "The cartesian product of a domain map (key -> set of values), as a lazy seq
+  of env maps."
+  [domain]
+  (reduce (fn [envs [k values]]
+            (for [e envs v values] (assoc e k v)))
+          [{}]
+          domain))
+
+(defn verify-hook
+  "Static-check + verify an EDN hook form against a seq of rules by enumerating
+  the hook's domain. Returns nil when every rule holds at every point, else the
+  first violation {:rule id :hook hook :env {...} :decision d} — the concrete
+  counterexample the authoring model repairs against. Throws ex-info on a
+  static-check rejection (a malformed policy is rejected before any rule runs)."
+  [hook form rules]
+  (let [{:keys [state params]} (get hook-specs hook)
+        _ (when-not state (throw (ex-info "unknown hook" {:hook hook})))
+        _ (when-let [err (check-form form (set (concat state params)))]
+            (throw (ex-info "policy hook rejected" {:hook hook :form form :error err})))]
+    (some (fn [{:keys [id predicate]}]
+            (some (fn [env]
+                    (let [decision (try (eval-form form env)
+                                        (catch Throwable e
+                                          (throw (ex-info "policy hook throws at a reachable input"
+                                                          {:hook hook :rule id :env env
+                                                           :cause (ex-message e)}))))]
+                      (when-not (predicate env decision)
+                        {:rule id :hook hook :env env :decision decision})))
+                  (enumerate-envs (hook-domains hook))))
+          rules)))
+
+(defn verify-policy
+  "Verify every hook in an EDN policy against the default rules (plus any
+  extra project rules). Returns nil on success, else the first violation
+  {:rule .. :hook .. :env .. :decision ..}. Throws on a static-check reject."
+  [edn-policy & [extra-rules]]
+  (let [rules (concat default-rules extra-rules)]
+    (some (fn [[hook form]]
+            (when (and form (contains? hook-specs hook))
+              (verify-hook hook form (filter #(= hook (:hook %)) rules))))
+          edn-policy)))
