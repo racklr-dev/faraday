@@ -18,7 +18,8 @@
             [faraday.calculus.summary :as summary]
             [faraday.calculus.prune :as prune]
             [faraday.ledger :as ledger]
-            [faraday.contracts :as contracts]))
+            [faraday.contracts :as contracts]
+            [faraday.harness.exec :as exec]))
 
 (defn pending! [msg] (throw (ex-info "pending" {:pending true :msg msg})))
 (defn assert! [ok msg] (when-not ok (throw (ex-info msg {:fail true}))) true)
@@ -246,4 +247,16 @@
     (fn [path]
       (assert! (and (contracts/refusal? (:decoded @ctx))
                     (= (read-string path) (:path (:decoded @ctx))))
-               (str "refusal mismatch: " (pr-str (:decoded @ctx)))))]])
+               (str "refusal mismatch: " (pr-str (:decoded @ctx)))))]
+
+   ;; ---- exec: dump-guard + mutating-shell classification ----
+   [#"^When the host executes (.+)$"
+    (fn [argv-str] (swap! ctx assoc :host (exec/host-exec "run_shell" {:argv (read-string argv-str)})) true)]
+   [#"^Then it is refused with a whole-file warning$"
+    (fn [] (assert! (str/includes? (str (:error (:host @ctx))) "floods the context")
+                    (str "dump-guard did not fire: " (pr-str (:host @ctx)))))]
+   [#"^Then the command (.+) is (read-only|mutating)$"
+    (fn [argv-str kind]
+      (let [want (= "mutating" kind)
+            got (guard/mutating-shell? (read-string argv-str))]
+        (assert! (= want got) (str "classification for " argv-str " is " (pr-str got)))))]])
