@@ -43,3 +43,14 @@ Feature: Sandbox pool (OTP ensemble)
     When I acquire a worker
     And I exec on the worker
     Then the exec returns the command output
+
+  Scenario: a crashed worker does not strand a max-warm-1 pool
+    Given a fresh policy context
+    Given a fake sandbox pool with max-warm 1
+    When I acquire a worker
+    And I make the next boot crash
+    When I exec on the worker and it crashes
+    Then the exec crashed
+    When I make the next boot succeed
+    And I acquire another worker
+    Then the fresh worker runs

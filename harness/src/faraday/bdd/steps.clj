@@ -34,14 +34,18 @@
 
 (defonce ^:private fakes-installed? (atom false))
 
+(defonce ^:private boot-boom? (atom false))
+
 (defn- install-fake-sandbox!
   "Swap jolt.sandbox/* for in-memory fakes so the OTP pool lifecycle is spec-able
   without booting a VM. Idempotent for the (sequential, short-lived) spec
   process; the real boot is covered by the sandbox e2e tests, mirroring
-  hyperjay's fake-warp split."
+  hyperjay's fake-warp split. make-sandbox throws while boot-boom? is set, so a
+  crash-isolation scenario can kill a worker mid-boot."
   []
   (when-not @fakes-installed?
-    (alter-var-root #'sb/make-sandbox (constantly (fn [opts] {:fake true :opts opts})))
+    (alter-var-root #'sb/make-sandbox
+                    (constantly (fn [opts] (if @boot-boom? (throw (ex-info "boot died" {})) {:fake true :opts opts}))))
     (alter-var-root #'sb/warm! (constantly (fn [h] :warm)))
     (alter-var-root #'sb/exec (constantly (fn [h cmd & _] {:stdout (str "ran " cmd) :stderr "" :exit 0})))
     (alter-var-root #'sb/status (constantly (fn [h] {:warm? true :ip "10.0.0.1" :tap "jolt1"})))
@@ -364,6 +368,17 @@
    [#"^Then the exec returns the command output$"
     (fn [] (assert! (= "ran echo hi" (:stdout (:exec-result @ctx)))
                     (str "exec: " (pr-str (:exec-result @ctx)))))]
+   [#"^When I make the next boot crash$"
+    (fn [] (reset! boot-boom? true) true)]
+   [#"^When I make the next boot succeed$"
+    (fn [] (reset! boot-boom? false) true)]
+   [#"^When I exec on the worker and it crashes$"
+    (fn [] (swap! ctx assoc :exec-crashed (try (ensemble/exec (:worker @ctx) "x") false (catch Throwable _ true))) true)]
+   [#"^Then the exec crashed$"
+    (fn [] (assert! (:exec-crashed @ctx) "exec did not crash the worker"))]
+   [#"^Then the fresh worker runs$"
+    (fn [] (let [r (ensemble/exec (:worker2 @ctx) "x")]
+             (assert! (= "ran x" (:stdout r)) (str "fresh worker: " (pr-str r)))))]
 
    ;; ---- console: TUI rendering (pending — no headless TUI assert yet) ----
    [#"^Then the chat surface shows the transcript$"
