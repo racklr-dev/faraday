@@ -45,5 +45,5 @@
           :bash (str "[bash] `" (str/join " " (or argv [])) "` → " lines " lines")
           :read (str "[read] " bytes " chars, " lines " lines")
           :grep (str "[grep] " lines " matches")
-          :find (str "[find] " (first-line content))
+          :find (str "[find] " (preview content))
           (str (tool-string tool) " " (preview content) "… (" bytes " chars)"))))))

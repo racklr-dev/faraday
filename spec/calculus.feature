@@ -32,12 +32,14 @@ Feature: Context calculus (budget, summary, prune)
     And the prompt names the Blocked section
 
     @covered-by faraday.calculus.prune/prune-tool-output
+    @covered-by-writ faraday.calculus-prune-spec
   Scenario: a long tool output prunes to a one-line summary
     Given a fresh policy context
     When I prune a read of 1000 chars with threshold 100
     Then the pruned output is a one-line summary
 
     @covered-by faraday.calculus.prune/prune-tool-output
+    @covered-by-writ faraday.calculus-prune-spec
   Scenario: a short tool output passes through unchanged
     Given a fresh policy context
     When I prune a read of 10 chars with threshold 100
