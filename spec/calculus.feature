@@ -1,3 +1,4 @@
+@covered-by faraday.calculus.summary faraday.calculus.budget faraday.calculus.prune
 Feature: Context calculus (budget, summary, prune)
   The token-window and summary machinery that compaction sits on: the summary
   budget clamps to a sane band, the compression schema names its seven

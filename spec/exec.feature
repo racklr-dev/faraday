@@ -1,3 +1,4 @@
+@covered-by faraday.harness.exec faraday.harness.guard
 Feature: Host exec (dump-guard + mutation classification)
   The host executor guards against a whole-file dump flooding the model's
   context, and the guard classifies which shell commands change files (so a

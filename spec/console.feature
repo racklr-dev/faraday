@@ -1,3 +1,4 @@
+@stub (TUI rendering; covered by tui_*_test.clj, not the spec)
 Feature: Console (the terminal TUI)
   The dashboard renders the fleet/board state in the terminal. These are
   rendering behaviors over a live terminal, not pure seams, so they are

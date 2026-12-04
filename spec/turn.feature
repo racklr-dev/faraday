@@ -1,3 +1,4 @@
+@covered-by faraday.harness.turn
 Feature: Turn loop (transcript fold + action parsing)
   The chat's turn loop folds a long transcript to the context budget (old
   entries collapse to one summary line) and parses the model's EDN action.

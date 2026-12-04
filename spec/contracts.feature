@@ -1,3 +1,4 @@
+@covered-by faraday.contracts
 Feature: Contracts (the SPEC.md shapes)
   Every wire shape is a declared contract: a valid object decodes cleanly, a
   malformed one is a refusal that names the first bad member, so a caller can

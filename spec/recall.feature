@@ -1,3 +1,4 @@
+@covered-by faraday.harness.recall
 Feature: Session recall (search the ledger, compaction-immune)
   The agent can re-open anything from the durable ledger, including entries a
   compaction folded away, by keyword search or by expanding a summary's #N

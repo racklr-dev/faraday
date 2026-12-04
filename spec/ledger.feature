@@ -1,3 +1,4 @@
+@covered-by faraday.ledger
 Feature: Ledger (durable transcript)
   The ledger is the durable, append-only transcript every subsystem reads
   back from: a message is assigned its next sequence, re-appending the same

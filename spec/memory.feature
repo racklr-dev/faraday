@@ -1,3 +1,4 @@
+@covered-by faraday.memory
 Feature: Memory (two-tier facts, the cells)
   Facts are stored salient (inline, rides every request) or demoted to a
   breadcrumb (out-of-line index); the agent reads what matters and the harness

@@ -1,3 +1,4 @@
+@covered-by faraday.harness
 Feature: Taskboard (the board tools)
   The taskboard is the durable record of what is being done and whether it is
   done: a task is added to a project, lists back, and its status transitions

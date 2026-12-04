@@ -1,3 +1,4 @@
+@covered-by faraday.harness.self
 Feature: Improvement-note quench (negative reward, survival loop)
   A note the operator keeps correcting is a bad belief: each intervention is
   a negative reward that demotes it, and past a threshold it is disabled —

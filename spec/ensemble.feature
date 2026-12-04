@@ -1,3 +1,4 @@
+@covered-by faraday.ensemble
 Feature: Sandbox pool (OTP ensemble)
   The pool boots warm microVMs keyed by image, with sane boot-opt defaults so
   a missing or blank image never reaches the VM as nil, and a real request

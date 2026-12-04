@@ -1,3 +1,4 @@
+@covered-by faraday.policy
 Feature: Execution policy (the verified self-improvement seam)
   The agent steers compaction and output shaping through loop-free EDN
   policies; a verifier proves each policy satisfies the baseline rules before

@@ -1,3 +1,4 @@
+@covered-by faraday.harness.guard
 Feature: Claim-before-work guard
   Work is scoped to a claimed task: any work tool is hard-refused with a
   critique until the agent claims a task, while the board and memory tools
