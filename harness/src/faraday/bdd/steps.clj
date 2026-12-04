@@ -19,7 +19,9 @@
             [faraday.calculus.prune :as prune]
             [faraday.ledger :as ledger]
             [faraday.contracts :as contracts]
-            [faraday.harness.exec :as exec]))
+            [faraday.harness.exec :as exec]
+            [faraday.memory :as memory]
+            [faraday.memo :as memo]))
 
 (defn pending! [msg] (throw (ex-info "pending" {:pending true :msg msg})))
 (defn assert! [ok msg] (when-not ok (throw (ex-info msg {:fail true}))) true)
@@ -259,4 +261,28 @@
     (fn [argv-str kind]
       (let [want (= "mutating" kind)
             got (guard/mutating-shell? (read-string argv-str))]
-        (assert! (= want got) (str "classification for " argv-str " is " (pr-str got)))))]])
+        (assert! (= want got) (str "classification for " argv-str " is " (pr-str got)))))]
+
+   ;; ---- memory: two-tier facts (cells) ----
+   [#"^Given a memory at a temporary path$"
+    (fn []
+      (let [base (str (System/getProperty "java.io.tmpdir") "/faraday-bdd-mem-" (System/nanoTime))
+            l (ledger/new-ledger {:path (str base "-ledger.db")})
+            m (memo/new-memo {:path (str base "-memo")})
+            mem (memory/new-memory {:path (str base "-idx.db") :ledger l :memo m})]
+        (swap! ctx assoc :mem mem :mem-thread "t1")
+        true))]
+   [#"^When I note (.+) as (.+)$"
+    (fn [value key] (memory/note! (:mem @ctx) (:mem-thread @ctx) (keyword key) value) true)]
+   [#"^Then the salient facts include (.+) as (.+)$"
+    (fn [key value]
+      (assert! (= value (get (memory/salient (:mem @ctx) (:mem-thread @ctx)) (keyword key)))
+               (str "salient facts: " (pr-str (memory/salient (:mem @ctx) (:mem-thread @ctx))))))]
+   [#"^When I demote (.+)$"
+    (fn [key] (memory/demote! (:mem @ctx) (:mem-thread @ctx) (keyword key)) true)]
+   [#"^Then the salient facts no longer include (.+)$"
+    (fn [key]
+      (assert! (not (contains? (memory/salient (:mem @ctx) (:mem-thread @ctx)) (keyword key)))
+               (str "still salient: " (pr-str (memory/salient (:mem @ctx) (:mem-thread @ctx))))))]
+   [#"^When I promote (.+)$"
+    (fn [key] (memory/promote! (:mem @ctx) (:mem-thread @ctx) (keyword key)) true)]])
