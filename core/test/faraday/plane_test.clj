@@ -1,19 +1,12 @@
-;; faraday-core smoke: the gate wires budget + policy.
-;; Run: cd faraday-core && JOLT_CEDAR_LIB=<libcedar_policy.so path> jolt run test/jolt/plane_test.clj
-(ns jolt.test.plane
-  (:require [faraday.core :as plane]))
+;; faraday-core spec proof: the gate (Cedar authorization + admission
+;; budget), driven as clojure.test deftests over the real cedar/admission
+;; engine. The vars are named by spec/plane.feature via @covered-by-test.
+;; Run: cd faraday-core && jolt run test/faraday/plane_test.clj
+(ns faraday.plane-test
+  (:require [faraday.core :as plane]
+            [clojure.test :refer [deftest is use-fixtures]]))
 
-(defn check [label expected got]
-  (if (= expected got)
-    (println (str "PASS " label))
-    (do (println (str "FAIL " label))
-        (println (str "  expected " (pr-str expected)))
-        (println (str "  got      " (pr-str got)))
-        (System/exit 1))))
-
-(defn denied? [e]
-  (boolean (and (instance? Exception e)
-                (re-find #"deny|denied|exceeds|closed|timeout" (ex-message e)))))
+(def q (str (char 34)))
 
 (defn req [principal-id cpu]
   {:request-id (str "req_" principal-id)
@@ -27,56 +20,62 @@
    :priority 0
    :timeout-ms 0})
 
-;; a double-quote char, so cedar entity names can be written without escapes
-(def q (str (char 34)))
+(defn permit-all-plane [budget]
+  (plane/new-plane {:budget budget
+                    :policy-set {:policies ["permit(principal, action, resource);"]
+                                 :schema {}
+                                 :entities []}}))
 
-;; permit-all plane
-(let [plane (plane/new-plane {:budget {:cpu 2 :mem-mb 1024}
-                              :policy-set {:policies ["permit(principal, action, resource);"]
-                                           :schema {}
-                                           :entities []}})]
-  (check "new-plane returns a handle" true (map? plane))
-  (check "plane carries a cedar authorizer" true (map? (:authorizer plane)))
-  (let [r (plane/gate plane (req "alice" 1))]
-    (check "permit-all gate decides allow" :allow (:decision r))
-    (check "permit-all gate grants a permit" "granted" (get-in r [:permit :status]))
-    (check "grant charges the budget" {:cpu 1 :mem-mb 512} (:used (plane/stats plane)))
-    (let [rel (plane/release plane (:permit r))]
-      (check "release returns released" "released" (:status rel))
-      (check "release drains the budget" {:cpu 0 :mem-mb 0} (:used (plane/stats plane)))))
-  (plane/close! plane))
+(defn scoped-plane [budget who]
+  (plane/new-plane {:budget budget
+                    :policy-set {:policies [(str "permit(principal == Agent::" q who q
+                                                ", action, resource);")]
+                                 :schema {}
+                                 :entities []}}))
 
-;; scoped policy: the cedar engine decides by principal identity
-(let [alice-only (str "permit(principal == Agent::" q "alice" q ", action, resource);")
-      plane (plane/new-plane {:budget {:cpu 2 :mem-mb 1024}
-                              :policy-set {:policies [alice-only]
-                                           :schema {}
-                                           :entities []}})]
-  (check "scoped policy allows alice" :allow (:decision (plane/gate plane (req "alice" 1))))
-  (let [e (try (plane/gate plane (req "bob" 1)) ::no-throw (catch Exception ex ex))]
-    (check "scoped policy denies bob" true (denied? e))
-    (check "deny carries :policy-deny" :policy-deny (:type (ex-data e))))
-  (plane/close! plane))
+(deftest new-plane-returns-an-open-gate
+  (let [p (permit-all-plane {:cpu 2 :mem-mb 1024})]
+    (try
+      (is (map? p))
+      (is (map? (:authorizer p)))
+      (finally (plane/close! p)))))
 
-;; budget still binds after policy: over budget times out
-(let [plane (plane/new-plane {:budget {:cpu 1 :mem-mb 512}
-                              :policy-set {:policies ["permit(principal, action, resource);"]
-                                           :schema {}
-                                           :entities []}})]
-  (plane/gate plane (req "alice" 1))
-  (let [e (try (plane/gate plane (assoc (req "eve" 1) :timeout-ms 120)) ::no-throw
-               (catch Exception ex ex))]
-    (check "over budget is denied" true (denied? e)))
-  (plane/close! plane))
+(deftest permit-all-gate-admits-charges-and-releases
+  (let [p (permit-all-plane {:cpu 2 :mem-mb 1024})]
+    (try
+      (let [r (plane/gate p (req "alice" 1))]
+        (is (= :allow (:decision r)))
+        (is (= "granted" (get-in r [:permit :status])))
+        (is (= {:cpu 1 :mem-mb 512} (:used (plane/stats p))))
+        (let [rel (plane/release p (:permit r))]
+          (is (= "released" (:status rel)))
+          (is (= {:cpu 0 :mem-mb 0} (:used (plane/stats p))))))
+      (finally (plane/close! p)))))
 
-;; close! contract
-(let [plane (plane/new-plane {:budget {:cpu 2 :mem-mb 1024}
-                              :policy-set {:policies ["permit(principal, action, resource);"]
-                                           :schema {}
-                                           :entities []}})]
-  (check "close! is idempotent" nil (plane/close! plane))
-  (check "gate after close! throws"
-         true (try (plane/gate plane (req "alice" 1)) false
-                   (catch Exception e (boolean (re-find #"closed" (ex-message e)))))))
+(deftest scoped-policy-decides-by-principal-identity
+  (let [p (scoped-plane {:cpu 2 :mem-mb 1024} "alice")]
+    (try
+      (is (= :allow (:decision (plane/gate p (req "alice" 1)))))
+      (let [e (try (plane/gate p (req "bob" 1)) ::no-throw
+                   (catch Exception ex ex))]
+        (is (instance? Exception e))
+        (is (= :policy-deny (:type (ex-data e)))))
+      (finally (plane/close! p)))))
 
-(println "faraday-core smoke: all green")
+(deftest budget-still-binds-after-policy
+  (let [p (permit-all-plane {:cpu 1 :mem-mb 512})]
+    (try
+      (plane/gate p (req "alice" 1))
+      (let [e (try (plane/gate p (assoc (req "eve" 1) :timeout-ms 120)) ::no-throw
+                   (catch Exception ex ex))]
+        (is (instance? Exception e))
+        (is (= :admission-denied (:type (ex-data e)))))
+      (finally (plane/close! p)))))
+
+(deftest close-is-idempotent-and-gates-the-plane
+  (let [p (permit-all-plane {:cpu 2 :mem-mb 1024})]
+    (is (nil? (plane/close! p)))
+    (let [e (try (plane/gate p (req "alice" 1)) ::no-throw
+                 (catch Exception ex ex))]
+      (is (instance? Exception e))
+      (is (= :plane-closed (:type (ex-data e)))))))

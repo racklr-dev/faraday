@@ -1,4 +1,4 @@
-{:paths ["src" "resources" "test" "../thread/test"]
+{:paths ["src" "resources" "test" "../thread/test" "../core/test"]
 
  ;; lev (jlt-commons/lev) needs its C kernels + a BLAS loaded into this
  ;; process. The kernels live at ~/.config/lev/native (built by lev's `jolt
@@ -44,6 +44,9 @@
 
         racklr-dev/faraday-calculus
         {:local/root "../calculus"}
+
+        racklr-dev/faraday-core
+        {:local/root "../core"}
 
         racklr-dev/faraday-ledger
         {:local/root "../ledger"}

@@ -8,6 +8,7 @@
   releases the permit when the sandbox finishes. A deny, over-budget or
   timeout surfaces as ex-info with :type :policy-deny or :admission-denied."
   (:require [clojure.string :as str]
+            [faraday.core.request :as req]
             [jolt.admission :as adm]
             [jolt.cedar :as cedar]
             [faraday.ensemble :as fe]
@@ -121,32 +122,8 @@
 
 (defrecord Runner [plane pool fanout exec-hook egress emit-lock])
 
-(defn- shell-quote
-  "Single-quote one argv element for the guest shell."
-  [s]
-  (let [q "'" dq (str (char 34))]
-    (str q (str/replace (str s) q (str q dq q dq q)) q)))
-
-(defn- argv->command
-  "Shell-quote a Sandbox Request argv into one command string for microvm/exec."
-  [argv]
-  (when-not (seq argv)
-    (fail! "request :argv must be a non-empty vector" {:argv argv}))
-  (str/join " " (map shell-quote argv)))
-
-(defn- ->cedar-egress
-  "Normalize a SPEC section 4 Egress Contract to Cedar-safe attribute keys
-  (Cedar attribute names are identifiers, so hyphens become underscores)."
-  [e]
-  (when e
-    (->> {:egress_id (:egress-id e)
-          :dns (:dns e)
-          :allow_cidrs (:allow-cidrs e)
-          :deny_cidrs (:deny-cidrs e)
-          :host_gateway (:host-gateway e)
-          :default (:default e)}
-         (remove (fn [[_ v]] (nil? v)))
-         (into {}))))
+;; shell-quote / argv->command / ->cedar-egress live in faraday.core.request
+;; (pure, record-free) so writ can check them; re-exported here via :as req.
 
 (defn- egress-inline
   "Resolve a request's :egress (inline contract or {:ref id}) against the
@@ -170,7 +147,7 @@
   [runner request]
   (let [request-id (or (:request-id request)
                        (fail! "request requires :request-id" {:request request}))
-        eg (->cedar-egress (egress-inline runner request))
+        eg (req/->cedar-egress (egress-inline runner request))
         attrs (cond-> {}
                 (:image request) (assoc :image (:image request))
                 eg (assoc :egress eg))]
@@ -192,7 +169,10 @@
   "Run a sandbox request's argv on the acquired handle's live VM. Returns
   {:stdout :stderr :exit}."
   [h request]
-  (fe/exec h (argv->command (:argv request))))
+  (let [argv (:argv request)]
+    (when-not (seq argv)
+      (fail! "request :argv must be a non-empty vector" {:argv argv}))
+    (fe/exec h (req/argv->command argv))))
 
 (defn new-runner
   "Wire a plane, a vm-pool and a fanout runtime into a runner. opts: :plane

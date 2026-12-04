@@ -11,6 +11,7 @@
             [faraday.policy :as policy]
             [faraday.ensemble :as ensemble]
             [faraday.thread :as thread]
+            [faraday.core :as plane]
             [faraday.harness.guard :as guard]
             [faraday.harness.recall :as recall]
             [faraday.harness.turn :as turn]
@@ -84,6 +85,23 @@
                 ensemble/restore thr-fake-restore
                 ensemble/exec thr-fake-exec]
     (f)))
+
+(def ^:private p-q (str (char 34)))
+
+(defn- plane-req
+  "A gate request in the shape faraday.core/gate reads directly (:principal
+  :action :resource :context :owner :cost :priority :timeout-ms)."
+  [who cpu]
+  {:request-id (str "req_" who)
+   :principal {:type "Agent" :id who}
+   :action {:type "Action" :id "exec"}
+   :resource {:type "Image" :id "oci://example/distroless@sha256:abc"}
+   :context {:egress {:dns ["1.1.1.1"] :allow-cidrs ["1.1.1.1/32"]
+                      :host-gateway true :default "deny"}}
+   :owner (str "thr_" who)
+   :cost {:cpu cpu :mem-mb 512}
+   :priority 0
+   :timeout-ms 0})
 
 (defn- parse-long! [s] (Long/parseLong s))
 
@@ -508,6 +526,54 @@
     (fn [tid] (assert! (nil? (get-in @(:state (:store @ctx)) [:threads tid])) (str tid " still held")))]
    [#"^Then thread (.+) is still held$"
     (fn [tid] (assert! (some? (get-in @(:state (:store @ctx)) [:threads tid])) (str tid " was forgotten")))]
+
+   ;; ---- plane: the gate (Cedar auth + admission budget) ----
+   [#"^Given a plane with budget cpu (.+) mem (.+) and a permit-all policy$"
+    (fn [cpu mem]
+      (swap! ctx assoc :plane (plane/new-plane
+                                {:budget {:cpu (parse-long! cpu) :mem-mb (parse-long! mem)}
+                                 :policy-set {:policies ["permit(principal, action, resource);"]
+                                              :schema {} :entities []}}))
+      true)]
+   [#"^Given a plane with budget cpu (.+) mem (.+) permitting only (.+)$"
+    (fn [cpu mem who]
+      (swap! ctx assoc :plane (plane/new-plane
+                                {:budget {:cpu (parse-long! cpu) :mem-mb (parse-long! mem)}
+                                 :policy-set {:policies [(str "permit(principal == Agent::" p-q who p-q ", action, resource);")]
+                                              :schema {} :entities []}}))
+      true)]
+   [#"^When (.+) gates a cpu (.+) request( with a timeout)?$"
+    (fn [who cpu timeout?]
+      (let [req (plane-req who (parse-long! cpu))
+            req (if timeout? (assoc req :timeout-ms 120) req)
+            r (try {:result (plane/gate (:plane @ctx) req)}
+                   (catch Exception e {:error (ex-data e)}))]
+        (swap! ctx assoc :gate (:result r) :gate-error (:error r))
+        true))]
+   [#"^Then the plane is an open gate$"
+    (fn [] (assert! (and (map? (:plane @ctx)) (map? (:authorizer (:plane @ctx))))
+                    "plane is not an open gate"))]
+   [#"^Then the gate decides (.+)$"
+    (fn [d] (assert! (= (keyword d) (:decision (:gate @ctx)))
+                     (str "gate decision: " (pr-str (:gate @ctx)))))]
+   [#"^Then the grant is granted$"
+    (fn [] (assert! (= "granted" (get-in (:gate @ctx) [:permit :status])) "grant not granted"))]
+   [#"^Then the plane used cpu (.+) mem (.+)$"
+    (fn [cpu mem]
+      (assert! (= {:cpu (parse-long! cpu) :mem-mb (parse-long! mem)}
+                  (:used (plane/stats (:plane @ctx))))
+               (str "budget used: " (pr-str (plane/stats (:plane @ctx))))))]
+   [#"^When the permit is released$"
+    (fn [] (swap! ctx assoc :release (plane/release (:plane @ctx) (get-in (:gate @ctx) [:permit]))) true)]
+   [#"^Then the release is released$"
+    (fn [] (assert! (= "released" (:status (:release @ctx))) "release not released"))]
+   [#"^Then the gate (?:is denied with|throws) (.+)$"
+    (fn [typ] (assert! (= (keyword typ) (:type (:gate-error @ctx)))
+                       (str "gate error: " (pr-str (:gate-error @ctx)))))]
+   [#"^When the plane is closed$"
+    (fn [] (swap! ctx assoc :closed (plane/close! (:plane @ctx))) true)]
+   [#"^Then closing returns nil$"
+    (fn [] (assert! (nil? (:closed @ctx)) "close! did not return nil"))]
 
    ;; ---- console: TUI rendering (pending — no headless TUI assert yet) ----
    [#"^Then the chat surface shows the transcript$"
