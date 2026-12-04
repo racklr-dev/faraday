@@ -5,7 +5,7 @@ SPEC_DIR := spec
 
 # Run the BDD spec (Gherkin feature files -> step definitions).
 spec:
-	cd harness && $(JOLT) run -m faraday.bdd.runner ../$(SPEC_DIR)
+	cd harness && $(JOLT) run -m faraday.bdd.run ../$(SPEC_DIR)
 
 # The unit/integration tests (the hermetic core: policy, mw, turn, chat,
 # recall, self). Run from each module so its own deps.edn resolves.

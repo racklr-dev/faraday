@@ -23,10 +23,11 @@
             [faraday.memory :as memory]
             [faraday.memo :as memo]
             [faraday.harness :as h]
-            [faraday.harness.image :as image]))
+            [faraday.harness.image :as image]
+            [jolt.gherkin :as g]))
 
-(defn pending! [msg] (throw (ex-info "pending" {:pending true :msg msg})))
-(defn assert! [ok msg] (when-not ok (throw (ex-info msg {:fail true}))) true)
+(def pending! g/pending!)
+(def assert! g/assert!)
 
 (defonce ^:private ctx (atom {}))
 
@@ -39,7 +40,7 @@
   [:and [:number? [:get :window]] [:> [:get :window] 0] [:> [:get :n] 2]
    [:>= [:get :tokens] [:* [:get :trigger] [:get :window]]]])
 
-(def defs
+(def ^:private raw-defs
   [;; ---- scenario state reset ----
    [#"^Given a fresh policy context$"
     (fn [] (reset! ctx {}) true)]
@@ -324,3 +325,12 @@
     (fn [] (pending! "TUI rendering is covered by tui_*_test.clj, not the spec"))]
    [#"^Then the dashboard shows the board$"
     (fn [] (pending! "TUI rendering is covered by tui_*_test.clj, not the spec"))]])
+
+;; Gherkin's And inherits the prior keyword, but jolt.gherkin keeps the keyword
+;; literal in the step text — so each step-def regex is widened to accept any
+;; keyword (Given/When/Then/And) and match on the phrase alone.
+(defn- any-kw [s]
+  (str/replace s #"^\^(Given|When|Then) " "^(?:Given|When|Then|And) "))
+
+(def defs
+  (mapv (fn [[pat f]] [(re-pattern (any-kw (str pat))) f]) raw-defs))

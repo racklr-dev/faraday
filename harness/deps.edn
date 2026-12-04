@@ -20,6 +20,9 @@
         racklr-dev/jolt-markdown
         {:local/root "../../jolt-markdown"}
 
+        jolt-lang/jolt-gherkin
+        {:local/root "../../jolt-gherkin"}
+
         jolt-lang/db
         {:git/url "https://github.com/jolt-lang/db"
          :git/sha "b016f792d3b1856899686466ffb7fa00f686ed7a"}
