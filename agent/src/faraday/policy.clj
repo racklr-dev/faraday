@@ -1,17 +1,21 @@
-;; faraday.policy — the execution-policy seam (ext/eBPF model, P1).
+;; faraday.policy — the execution-policy seam (ext/eBPF model, P1) + the
+;; loop-free policy DSL + static checker (P2).
 ;;
 ;; Decisions live here as data + named fns over NARROW, TYPED hook state;
 ;; mechanisms (token counting, folding, rendering, output storage) stay in the
-;; harness. This is the protection boundary the ext paper argues for: the agent
-;; (or operator, or verifier in P3) supplies a policy, and the harness invokes
-;; its decisions, but the harness still owns the invariant-enforcing machinery.
+;; harness. The DEFAULT policy reproduces today's hardcoded behavior bit-for-bit.
 ;;
-;; The DEFAULT policy reproduces today's hardcoded behavior bit-for-bit, so
-;; swapping the hardcoded ifs for policy calls changes nothing until an override
-;; is supplied. resolve-policy merges an override over the default; a nil value
-;; removes a key (back to the mechanism's own fallback).
+;; P2 adds the authoring surface: an agent writes a policy as a loop-free EDN
+;; form over a fixed op vocabulary. check-form rejects anything outside the
+;; subset (the eBPF "restricted bytecode, no unbounded loops" half), eval-form
+;; interprets the checked form against typed state, and compile-hook turns a
+;; checked form into a fn the harness hooks call. This is the narrow interface
+;; P3's verifier proves properties over (by bounded enumeration over the typed
+;; state) and P5's agent-authored policies write through.
 (ns faraday.policy
-  "Typed execution-policy hooks over the harness's compaction/effort/output seams.")
+  "Typed execution-policy hooks + a loop-free policy DSL with a static checker.")
+
+;; -- defaults (today's hardcoded behavior) -----------------------------------
 
 (defn- default-should-compact
   "Today's wrap-compress trigger: fold once the transcript passes :trigger of
@@ -57,3 +61,115 @@
   ([override]
    (into {} (remove (comp nil? val))
          (merge (default-policy) (or override {})))))
+
+;; -- the loop-free policy DSL (P2) -------------------------------------------
+;; A policy decision is EDN over a fixed, loop-free op vocabulary. Keywords not
+;; in `ops` are typed-state reads; there is no loop, no def, no I/O, no mutation
+;; — so the token-accounting bug the ext paper describes cannot be expressed,
+;; and P3 can prove rules over the bounded state by enumeration.
+
+(def ops
+  "The allowed op vocabulary: op keyword -> minimum arity. A keyword in a
+  policy form that is NOT an op is a read of the typed hook state."
+  {:if 3
+   :and 0 :or 0 :not 1
+   :< 2 :<= 2 :> 2 :>= 2 := 2 :not= 2
+   :+ 2 :- 2 :* 2 :/ 2 :min 2 :max 2 :abs 1})
+
+(defn check-form
+  "Static-check one policy form. allowed-keys is the set of state keys this hook
+  may read. Returns nil on success, or a rejection string (what P3 feeds back
+  to the authoring model as its repair signal)."
+  [form allowed-keys]
+  (cond
+    (or (number? form) (string? form) (boolean? form) (nil? form)) nil
+
+    (keyword? form)
+    (if (or (contains? ops form) (contains? allowed-keys form))
+      nil
+      (str "unknown key/op " (pr-str form)))
+
+    (and (vector? form) (seq form) (keyword? (first form)))
+    (if-let [min-arity (ops (first form))]
+      (if (>= (count (rest form)) min-arity)
+        (some #(check-form % allowed-keys) (rest form))
+        (str "op " (pr-str (first form)) " needs >= " min-arity " args, got " (count (rest form))))
+      (str "unknown op " (pr-str (first form))))
+
+    :else
+    (str "disallowed form " (pr-str form))))
+
+(defn- eval-form
+  "Interpret a CHECKED policy form against env (a map of typed-state keys to
+  values). Assumes check-form passed; an unknown op throws (a bug, not a policy
+  error)."
+  [form env]
+  (cond
+    (vector? form)
+    (let [[op & args] form]
+      (case op
+        :if    (if (eval-form (nth args 0) env) (eval-form (nth args 1) env) (eval-form (nth args 2) env))
+        :and   (every? #(eval-form % env) args)
+        :or    (boolean (some #(eval-form % env) args))
+        :not   (not (eval-form (nth args 0) env))
+        :<     (< (eval-form (nth args 0) env) (eval-form (nth args 1) env))
+        :<=    (<= (eval-form (nth args 0) env) (eval-form (nth args 1) env))
+        :>     (> (eval-form (nth args 0) env) (eval-form (nth args 1) env))
+        :>=    (>= (eval-form (nth args 0) env) (eval-form (nth args 1) env))
+        :=     (= (eval-form (nth args 0) env) (eval-form (nth args 1) env))
+        :not=  (not= (eval-form (nth args 0) env) (eval-form (nth args 1) env))
+        :+     (reduce + (map #(eval-form % env) args))
+        :-     (reduce - (map #(eval-form % env) args))
+        :*     (reduce * (map #(eval-form % env) args))
+        :/     (reduce / (map #(eval-form % env) args))
+        :min   (min (eval-form (nth args 0) env) (eval-form (nth args 1) env))
+        :max   (max (eval-form (nth args 0) env) (eval-form (nth args 1) env))
+        :abs   (abs (eval-form (nth args 0) env))
+        (throw (ex-info "unknown op" {:op op}))))
+
+    (keyword? form) (get env form)
+    :else form))
+
+(def hook-specs
+  "The typed interface of each hook: state keys the policy may read, and the
+  positional parameter keys the harness passes alongside the state. This is the
+  schema P3's verifier and Cedar (P3) bind to."
+  {:compaction/should-compact {:state [:tokens :window :n] :params [:trigger]}
+   :compaction/compact-action {:state [:role :text-len] :params [:threshold]}
+   :output/should-truncate    {:state [:line-count :char-count] :params [:max-lines :max-chars]}})
+
+(defn compile-hook
+  "Static-check an EDN hook form and return (fn [state & params] -> value).
+  Throws ex-info with the rejection string on a static-check failure."
+  [hook form]
+  (let [{:keys [state params]} (get hook-specs hook)
+        allowed (set (concat state params))
+        _ (when-not state
+            (throw (ex-info "unknown hook" {:hook hook})))
+        _ (when-let [err (check-form form allowed)]
+            (throw (ex-info "policy hook rejected" {:hook hook :form form :error err})))]
+    (fn [st & p]
+      (eval-form form (merge st (zipmap params p))))))
+
+(defn check-policy
+  "Static-check a whole EDN policy (hook keyword -> form). Returns nil when
+  every hook passes, else {:hook k :error msg :form form} for the first reject."
+  [edn-policy]
+  (some (fn [[hook form]]
+          (when (and form (contains? hook-specs hook))
+            (when-let [err (check-form form (set (concat (get-in hook-specs [hook :state])
+                                                         (get-in hook-specs [hook :params]))))]
+              {:hook hook :form form :error err})))
+        edn-policy))
+
+(defn realize-policy
+  "Static-check + compile an EDN policy into a fn-valued policy map (the same
+  shape resolve-policy produces), so wrap-compress / truncate-tool-out consume
+  agent-authored EDN policies identically to the default. Throws on any reject."
+  [edn-policy]
+  (reduce-kv (fn [acc hook form]
+               (if (contains? hook-specs hook)
+                 (assoc acc hook (compile-hook hook form))
+                 acc))
+             {}
+             edn-policy))
