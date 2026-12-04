@@ -13,7 +13,8 @@
 ;; P3's verifier proves properties over (by bounded enumeration over the typed
 ;; state) and P5's agent-authored policies write through.
 (ns faraday.policy
-  "Typed execution-policy hooks + a loop-free policy DSL with a static checker.")
+  "Typed execution-policy hooks + a loop-free policy DSL with a static checker."
+  (:require [clojure.string :as str]))
 
 ;; -- defaults (today's hardcoded behavior) -----------------------------------
 
@@ -319,3 +320,45 @@
     error   (str "policy " (name hook) " rejected: " error)
     message (str "policy load failed: " message)
     :else   "policy rejected for an unknown reason"))
+
+;; -- the three timescales (P5): author, repair, revise -----------------------
+;; The mechanism is already here (load-policy verifies before installing). P5
+;; wires the LOOP: the authoring model proposes an EDN policy, the verifier's
+;; counterexample is the repair signal, and a bounded number of rounds either
+;; lands a passing policy or gives up (falling back to the default via the
+;; load-policy seam).
+
+(defn policy-prompt
+  "The authoring surface, rendered for the model: the hook vocabulary and the
+  DSL. The model writes an EDN policy against this; check-policy/verify-policy
+  are the only things that accept it."
+  []
+  (str
+   "Write an execution policy as EDN, one form per hook (omit a hook to keep "
+   "the default). Available hooks and their read-only typed state (params are "
+   "passed alongside):\n"
+   (str/join "\n" (for [[hook {:keys [state params]}] hook-specs]
+                     (str "  " (name hook) " : reads " (pr-str (vec state))
+                          " + params " (pr-str (vec params)))))
+   "\nState reads are [:get :key]; a bare keyword is a literal (a return value "
+   "or enum like :keep/:prune). Ops: "
+   (str/join " " (sort (map name (keys ops))))
+   ". No loops, no I/O, no mutation — a rejected form gets a counterexample "
+   "back to repair against."))
+
+(defn author-policy
+  "Drive the authoring model through the check -> verify -> repair loop. propose
+  is (fn [feedback] -> EDN policy), called with nil the first time and with a
+  violation->note string on each repair round. Returns {:ok true :policy ..} on
+  the first passing proposal, or {:ok false :attempts n :error last-note} after
+  max-attempts rounds. This is the before-run timescale; load-policy (P4) is the
+  same seam a mid-run revision must pass through."
+  [propose & {:keys [max-attempts extra-rules] :or {max-attempts 4}}]
+  (loop [attempt 1 feedback nil]
+    (if (> attempt max-attempts)
+      {:ok false :attempts (dec attempt) :error feedback}
+      (let [proposal (propose feedback)
+            r (load-policy proposal extra-rules)]
+        (if (:ok r)
+          r
+          (recur (inc attempt) (violation->note (:error r))))))))

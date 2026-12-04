@@ -162,4 +162,31 @@
               (str/includes? note ":assistant")
               (str/includes? note ":prune"))))
 
+;; -- the three timescales (P5): author-policy repair loop --------------------
+(let [p (policy/policy-prompt)]
+  (check "policy-prompt names the hooks" true (str/includes? p "should-compact"))
+  (check "policy-prompt teaches the :get state read" true (str/includes? p "[:get :key]")))
+
+(let [good {:compaction/should-compact
+            [:and [:number? [:get :window]] [:> [:get :window] 0] [:> [:get :n] 2]
+             [:>= [:get :tokens] [:* [:get :trigger] [:get :window]]]]}
+      feedbacks (atom [])
+      propose (fn [feedback]
+                (swap! feedbacks conj feedback)
+                (if (nil? feedback)
+                  {:compaction/should-compact false}   ; bad first proposal
+                  good))
+      r (policy/author-policy propose)]
+  (check "author-policy repairs a bad first proposal" true (:ok r))
+  (check "the repair round saw the counterexample" true
+         (str/includes? (str (second @feedbacks)) "compact-before-overflow"))
+  (check "the accepted policy is fn-valued" true
+         (ifn? (get-in r [:policy :compaction/should-compact]))))
+
+(let [r (policy/author-policy (fn [_] {:compaction/should-compact false})
+                              :max-attempts 2)]
+  (check "author-policy gives up after max attempts" [false 2]
+         [(:ok r) (:attempts r)])
+  (check "giving up still carries the last rejection" true (string? (:error r))))
+
 (println "ALL POLICY TESTS PASSED")
