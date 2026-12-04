@@ -13,7 +13,10 @@
             [faraday.harness.guard :as guard]
             [faraday.harness.recall :as recall]
             [faraday.harness.turn :as turn]
-            [faraday.harness.self :as self]))
+            [faraday.harness.self :as self]
+            [faraday.calculus.budget :as budget]
+            [faraday.calculus.summary :as summary]
+            [faraday.calculus.prune :as prune]))
 
 (defn pending! [msg] (throw (ex-info "pending" {:pending true :msg msg})))
 (defn assert! [ok msg] (when-not ok (throw (ex-info msg {:fail true}))) true)
@@ -168,4 +171,30 @@
     (fn [] (swap! ctx assoc :action (turn/parse-action (:content @ctx))) true)]
    [#"^Then the action is (.+)$"
     (fn [expected] (assert! (= (read-string expected) (:action @ctx))
-                             (str "action is " (pr-str (:action @ctx)))))]])
+                             (str "action is " (pr-str (:action @ctx)))))]
+
+   ;; ---- calculus: summary budget, compression schema, prune ----
+   [#"^When I compute the summary budget for (.+) tokens$"
+    (fn [t] (swap! ctx assoc :budget (summary/summary-budget (parse-long! t))) true)]
+   [#"^Then the budget is (.+)$"
+    (fn [b] (assert! (= (parse-long! b) (:budget @ctx))
+                     (str "budget is " (:budget @ctx) " not " b)))]
+   [#"^Then the compression schema has (.+) sections$"
+    (fn [n] (assert! (= (parse-long! n) (count summary/compression-sections))
+                     (str "schema has " (count summary/compression-sections) " sections")))]
+   [#"^When I build the summary prompt$"
+    (fn [] (swap! ctx assoc :prompt (summary/build-summary-prompt "turns" 100 "the focus")) true)]
+   [#"^Then the prompt names the (.+) section$"
+    (fn [s] (assert! (str/includes? (:prompt @ctx) s)
+                     (str "prompt missing " s)))]
+   [#"^When I prune a read of (.+) chars with threshold (.+)$"
+    (fn [n thr]
+      (swap! ctx assoc :pruned (prune/prune-tool-output "read_file" (apply str (repeat (parse-long! n) "x"))
+                                                      :threshold (parse-long! thr)))
+      true)]
+   [#"^Then the pruned output is a one-line summary$"
+    (fn [] (assert! (str/includes? (:pruned @ctx) "[read]")
+                    (str "not summarized: " (:pruned @ctx))))]
+   [#"^Then the pruned output is unchanged$"
+    (fn [] (assert! (not (str/includes? (:pruned @ctx) "[read]"))
+                    "short output was pruned"))]])
