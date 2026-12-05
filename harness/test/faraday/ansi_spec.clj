@@ -9,6 +9,7 @@
 (spec faraday.harness.ansi {:require :tested})
 
 (ann strip-ansi [String -> String])
+(ann style [String Any -> String])
 
 ;; a "clean" string has no escape character left to strip
 (refine Clean [s String] (not (str/includes? s (str (char 27)))))
@@ -33,3 +34,16 @@
 (law stripping-is-idempotent
   (forall [s String]
     (= (ansi/strip-ansi s) (ansi/strip-ansi (ansi/strip-ansi s)))))
+
+;; style then strip is the identity (emit is the symmetric inverse of strip)
+(law style-then-strip-round-trips
+  (forall [s String]
+    (= s (ansi/strip-ansi (ansi/style s :red)))))
+
+;; no styles leaves the text unstyled (plain passthrough)
+(law style-without-styles-is-passthrough
+  (= "hi" (ansi/style "hi")))
+
+;; a styled string actually starts with an escape (not a plain passthrough)
+(law style-emits-ansi
+  (str/starts-with? (ansi/style "hi" :red) (str (char 27) "[")))
