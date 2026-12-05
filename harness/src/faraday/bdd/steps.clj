@@ -10,6 +10,7 @@
   (:require [clojure.string :as str]
             [faraday.policy :as policy]
             [faraday.ensemble :as ensemble]
+            [faraday.ensemble.egress :as egress]
             [faraday.thread :as thread]
             [faraday.core :as plane]
             [faraday.harness.guard :as guard]
@@ -25,11 +26,13 @@
             [faraday.memory :as memory]
             [faraday.memo :as memo]
             [faraday.harness :as h]
+            [faraday.harness.boot-heal :as boot-heal]
             [faraday.harness.image :as image]
             [faraday.harness.shutdown :as sd]
             [faraday.harness.cli :as cli]
             [jolt.gherkin :as g]
             [jolt.sandbox :as sb]
+            [jolt.sandbox.status :as sstatus]
             [faraday.harness.app :as app]
             [faraday.harness.pty :as p]
             [glimmer.core :as ui]
@@ -49,6 +52,8 @@
 
 (defonce ^:private boot-boom? (atom false))
 
+(defonce ^:private fake-egress (atom []))
+
 (defn- install-fake-sandbox!
   "Swap jolt.sandbox/* for in-memory fakes so the OTP pool lifecycle is spec-able
   without booting a VM. Idempotent for the (sequential, short-lived) spec
@@ -62,7 +67,7 @@
     (alter-var-root #'sb/warm! (constantly (fn [h] :warm)))
     (alter-var-root #'sb/exec (constantly (fn [h cmd & _] {:stdout (str "ran " cmd) :stderr "" :exit 0})))
     (alter-var-root #'sb/status (constantly (fn [h] {:warm? true :ip "10.0.0.1" :tap "jolt1"})))
-    (alter-var-root #'sb/add-egress! (constantly (fn [h req] req)))
+    (alter-var-root #'sb/add-egress! (constantly (fn [h req] (swap! fake-egress conj req) req)))
     (alter-var-root #'sb/close! (constantly (fn [h] :closed)))
     (reset! fakes-installed? true)))
 
@@ -148,6 +153,53 @@
   [;; ---- scenario state reset ----
    [#"^Given a fresh policy context$"
     (fn [] (reset! ctx {}) true)]
+
+   ;; ---- boot-heal: self-healing boot environment ----
+   [#"^Given a boot-log path whose directory is removed$"
+    (fn []
+      (swap! ctx assoc :boot-log
+             (str (System/getProperty "java.io.tmpdir") "/faraday-boot-heal-"
+                  (random-uuid) "/nested/boot.log"))
+      true)]
+   [#"^When faraday heals the boot environment$"
+    (fn [] (swap! ctx assoc :healed (boot-heal/ensure-boot-log-dir! (:boot-log @ctx))) true)]
+   [#"^Then the boot-log directory exists$"
+    (fn []
+      (assert! (.isDirectory (.getParentFile (java.io.File. (:boot-log @ctx))))
+               "boot-log directory was not recreated"))]
+   [#"^Given a boot log containing a prlimit error$"
+    (fn []
+      (let [p (str (System/getProperty "java.io.tmpdir") "/faraday-boot-heal-" (random-uuid) ".log")]
+        (spit p "  boot  seed …\n  boot  rootfs …\nprlimit: failed to set the NOFILE resource limit: Operation not permitted\n")
+        (swap! ctx assoc :boot-log p))
+      true)]
+   [#"^When faraday tails the boot log$"
+    (fn [] (swap! ctx assoc :tail (boot-heal/boot-log-tail (:boot-log @ctx) 40)) true)]
+   [#"^Then the tail names the prlimit failure$"
+    (fn [] (assert! (str/includes? (:tail @ctx) "prlimit") "tail omitted the prlimit error"))]
+   [#"^Given a boot-log path that does not exist$"
+    (fn []
+      (swap! ctx assoc :boot-log
+             (str (System/getProperty "java.io.tmpdir") "/faraday-boot-heal-" (random-uuid) ".log"))
+      true)]
+   [#"^Then the boot-log tail is empty$"
+    (fn [] (assert! (nil? (:tail @ctx)) "tail of a missing boot log should be nil"))]
+
+   ;; ---- ensemble: static egress allow-list -> (domain, port) pairs ----
+   [#"^Given a static egress config allowing (.+) and (.+) on ports (.+) and (.+)$"
+    (fn [d1 d2 p1 p2]
+      (swap! ctx assoc :egress {:allow-domains [d1 d2]
+                                :allow-ports [(parse-long! p1) (parse-long! p2)]})
+      true)]
+   [#"^When I compute the egress pairs$"
+    (fn [] (swap! ctx assoc :egress-pairs (egress/egress-pairs (:egress @ctx))) true)]
+   [#"^Then the allow pairs cover each domain on each port$"
+    (fn []
+      (let [eg (:egress @ctx)]
+        (assert! (= (set (for [d (:allow-domains eg) p (:allow-ports eg)]
+                           {:domain d :port p}))
+                    (set (:egress-pairs @ctx)))
+                 "egress pairs did not cover the domain x port cross-product")))]
 
    ;; ---- policy: authoring, verifying, loading ----
    [#"^Given a policy that never compacts$"
@@ -452,6 +504,41 @@
     (fn [mw] (install-fake-sandbox!)
         (swap! ctx assoc :pool (ensemble/start-pool {:image "alpine:3.20" :max-warm (parse-long! mw)}))
         true)]
+   [#"^Given a fake sandbox pool with egress (.+) on ports (.+) and (.+)$"
+    (fn [domain p1 p2]
+      (install-fake-sandbox!)
+      (reset! fake-egress [])
+      (swap! ctx assoc :pool (ensemble/start-pool {:image "alpine:3.20"
+                                                   :egress {:allow-domains [domain]
+                                                            :allow-ports [(parse-long! p1) (parse-long! p2)]}}))
+      true)]
+   [#"^When I warm the pool$"
+    (fn []
+      (let [pid (ensemble/acquire (:pool @ctx) {:cache-dir "/c"})]
+        (ensemble/warm pid)
+        (swap! ctx assoc :worker pid))
+      true)]
+   [#"^Then the sandbox applied egress (.+) on ports (.+) and (.+)$"
+    (fn [domain p1 p2]
+      (let [want (set [{:domain domain :port (parse-long! p1)}
+                       {:domain domain :port (parse-long! p2)}])
+            got (set @fake-egress)]
+        (assert! (= want got) (str "egress calls: " (pr-str got)))))]
+
+   ;; ---- sandbox status: warm status surfaces the egress allow-list ----
+   [#"^When I build the status map for a warm VM with egress (.+) on ports (.+) and (.+)$"
+    (fn [domain p1 p2]
+      (swap! ctx assoc :status
+             (sstatus/status-map true
+                                 {:ip "10.0.0.1" :tap "jolt1"
+                                  :egress {:allow-domains [domain]
+                                           :allow-ports [(parse-long! p1) (parse-long! p2)]}}))
+      true)]
+   [#"^Then the status includes the egress allow-list (.+) on ports (.+) and (.+)$"
+    (fn [domain p1 p2]
+      (assert! (= {:allow-domains [domain] :allow-ports [(parse-long! p1) (parse-long! p2)]}
+                  (:egress (:status @ctx)))
+               "status did not surface the egress allow-list"))]
    [#"^When I acquire a worker$"
     (fn [] (swap! ctx assoc :worker (ensemble/acquire (:pool @ctx) {:cache-dir "/c"})) true)]
    [#"^When I acquire another worker$"
