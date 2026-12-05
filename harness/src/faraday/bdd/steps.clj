@@ -26,6 +26,7 @@
             [faraday.memo :as memo]
             [faraday.harness :as h]
             [faraday.harness.image :as image]
+            [faraday.harness.shutdown :as sd]
             [jolt.gherkin :as g]
             [jolt.sandbox :as sb]
             [faraday.harness.app :as app]
@@ -633,7 +634,14 @@
     (fn []
       (let [out (p/read-str (:pty @ctx) 200)]
         (p/close! (:pty @ctx))
-        (assert! (str/includes? out "pty-marker") (str "pty output: " (pr-str out)))))]])
+        (assert! (str/includes? out "pty-marker") (str "pty output: " (pr-str out)))))]
+
+   ;; ---- gateway: the chat owns only the sampler; clean exit = no leak ----
+   [#"^Then stopping every started resource leaks nothing$"
+    (fn [] (assert! (empty? (sd/leaked [:sampler] [:sampler])) "a resource leaked on exit"))]
+   [#"^Then an unstopped resource is a leak$"
+    (fn [] (assert! (= [:gateway] (sd/leaked [:sampler :gateway] [:sampler]))
+                    "an unstopped resource did not leak"))]])
 
 ;; Gherkin's And inherits the prior keyword, but jolt.gherkin keeps the keyword
 ;; literal in the step text — so each step-def regex is widened to accept any

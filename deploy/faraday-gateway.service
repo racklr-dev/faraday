@@ -1,0 +1,18 @@
+[Unit]
+Description=Faraday web gateway (dashboard on http://127.0.0.1:8787)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=jm
+WorkingDirectory=/home/jm/projects/jolt/faraday
+ExecStart=/home/jm/projects/jolt/faraday/bin/faraday serve
+Restart=on-failure
+RestartSec=2
+# The gateway boots the real plane stack (libkrun) on demand, so it needs
+# /dev/kvm and the host /dev/net/tun for the sandbox VM's tap.
+SupplementaryGroups=kvm
+
+[Install]
+WantedBy=multi-user.target
