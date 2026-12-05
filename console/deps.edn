@@ -3,6 +3,12 @@
  :deps {racklr-dev/glimmer-datastar
         {:local/root "../../glimmer-datastar"}
 
+        ;; the edn_chain_test decodes the console handler's EDN through the
+        ;; native client's codec (the server<->client wire contract), so the
+        ;; test needs the client module on the classpath.
+        racklr-dev/glimmer-datastar-client
+        {:local/root "../../glimmer-datastar-client"}
+
         jolt-lang/ring-chez-adapter
         {:git/url "https://github.com/jolt-lang/ring-chez-adapter"
          :git/sha "387cf67ea7b6a8573c6ee6abca6026a45bc3b6bf"}
