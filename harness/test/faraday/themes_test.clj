@@ -1,7 +1,7 @@
 ;; faraday.themes acceptance: TOML packs, [dark]/[light], extends, colour
 ;; formats, appearance modes, fallback + shadowing, and check warnings.
 ;; Hermetic: every section binds a temp settings file and themes dir.
-(ns jolt.test.themes
+(ns faraday.themes-test
   (:require [faraday.themes :as themes]
             [clojure.string :as str]))
 

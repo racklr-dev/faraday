@@ -2,7 +2,7 @@
 ;; Topic (board nc-71FC): idempotent redelivery survives the durable boundary.
 ;; Fail-fast: the first mismatch prints and exits 1.
 ;; Run: cd faraday-ledger && jolt run test/jolt/ledger_smoke.clj
-(ns jolt.smoke.ledger
+(ns faraday.ledger-smoke
   (:require [faraday.ledger :as ledger]))
 
 (defn check [label expected got]

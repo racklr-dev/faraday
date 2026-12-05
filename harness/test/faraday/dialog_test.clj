@@ -1,6 +1,6 @@
 ;; faraday.harness.dialog test: the pure navigation math and row formatting.
 ;; Run: cd harness && jolt run test/faraday/dialog_test.clj
-(ns jolt.test.dialog
+(ns faraday.dialog-test
   (:require [clojure.string :as str]
             [faraday.harness.dialog :as dlg]
             [glimmer-tui.keys :as k]))

@@ -2,11 +2,11 @@
 ;; raw stderr while the TUI owns the terminal — the old fault branch printed
 ;; TURN FAULT + a full stack trace over the live glimmer-tui screen and
 ;; garbled the rendering. Raw stderr is opt-in via *fault-debug?* only.
-(ns jolt.test.fault
+(ns faraday.fault-test
   (:require [faraday.harness.turn :as turn]
             [clojure.string :as str]))
 
-(jolt.host/agent-threads-daemon!)
+(do (require (quote jolt.host)) (jolt.host/agent-threads-daemon!))
 
 (defn check [label expected got]
   (if (= expected got)

@@ -1,6 +1,6 @@
 ;; faraday-harness tools test: the chat's non-shell tools (taskboard/scope/hook)
 ;; dispatch against a real harness DB. Hermetic: temp dir, no network, no KVM.
-(ns jolt.test.tools
+(ns faraday.tools-test
   (:require [faraday.harness.tools :as tools]
             [faraday.harness :as h]
             [clojure.string :as str]))

@@ -1,6 +1,6 @@
 ;; faraday console terminal tabs: the direct glimmer-tui component. Hermetic —
 ;; renders the component and drives the :view ratom the way the tab buttons do.
-(ns jolt.test.console-tabs
+(ns faraday.tabs-test
   (:require [faraday.console.views.glimmer :as gv]
             [faraday.console.board :as board]
             [glimmer.ratom :as r]

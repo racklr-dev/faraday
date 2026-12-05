@@ -2,7 +2,7 @@
 ;; section 7). Each stream-event builder pins against contracts/stream-event;
 ;; fold-event/fold-entry/fold reduce the emitted items into the client render
 ;; state {messages thinking eval error}. Hermetic.
-(ns jolt.test.stream
+(ns faraday.stream-test
   (:require [faraday.harness.stream :as s]
             [faraday.harness.turn :as turn]
             [faraday.contracts :as c]

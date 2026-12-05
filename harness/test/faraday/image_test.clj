@@ -1,7 +1,7 @@
 ;; faraday.harness.image test: the jolt.image wiring (post-mortem crash
 ;; dumps, snapshot/restore, world migration). Hermetic: temp dir, no network,
 ;; no KVM. Run: cd faraday-harness && jolt run test/faraday/image_test.clj
-(ns jolt.test.image
+(ns faraday.image-test
   (:require [faraday.harness.image :as im]
             [clojure.string :as str]))
 

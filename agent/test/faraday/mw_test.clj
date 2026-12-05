@@ -4,7 +4,7 @@
 ;; Proves: history windowing, repair honesty, permission denial, the goal judge,
 ;; per-cell guardrail firing, and a blocking pre-hook veto.
 ;; Run: cd faraday/agent && jolt run test/faraday/mw_test.clj
-(ns jolt.test.mw
+(ns faraday.mw-test
   (:require [clojure.string :as str]
             [faraday.agent.mw :as mw]
             [faraday.ledger :as ledger]

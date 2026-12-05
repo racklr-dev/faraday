@@ -3,7 +3,7 @@
 ;; injected :call/:exec) — a user message runs a tool, the transcript shows the
 ;; tool call, its result, and the final answer, and the draft clears.
 ;; Run: cd harness && jolt run test/faraday/chat_test.clj
-(ns jolt.test.chat
+(ns faraday.chat-test
   (:require [faraday.harness :as h]
             [faraday.harness.bootstrap :as bootstrap]
             [faraday.harness.app :as app]
@@ -23,7 +23,7 @@
             [glimmer-tui.screen :as scr]
             [glimmer-tui.widget :as w]))
 
-(jolt.host/agent-threads-daemon!)
+(do (require (quote jolt.host)) (jolt.host/agent-threads-daemon!))
 
 (defn check [label expected got]
   (if (= expected got)

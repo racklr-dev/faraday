@@ -1,5 +1,5 @@
 ;; session_recall regression + behavior test (hermetic; a fixed entry vector).
-(ns jolt.test.recall
+(ns faraday.recall-test
   (:require [faraday.harness.recall :as recall]
             [clojure.string :as str]))
 

@@ -1,6 +1,6 @@
 ;; faraday-fanout unit test: emit Thread Messages into a real faraday-ledger.
 ;; Run: cd faraday-fanout && jolt run test/jolt/fanout_test.clj
-(ns jolt.test.fanout
+(ns faraday.fanout-test
   (:require [faraday.fanout :as fanout]
             [faraday.ledger :as ledger]))
 

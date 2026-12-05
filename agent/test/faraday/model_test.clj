@@ -2,16 +2,16 @@
 ;; repair->validate->escalate->circuit-break chain on a weak model, and
 ;; interchangeability with scripted-agent through run!.
 ;; Run: cd agent && jolt run test/faraday/model_test.clj
-(ns jolt.test.agent-model
+(ns faraday.model-test
   (:require [faraday.agent :as agent]
             [faraday.agent.model :as model]
             [faraday.rap :as rap]
             [faraday.ledger :as ldg]
             [faraday.fanout :as fanout]
-            [faraday.pool :as pool]
+            [faraday.ensemble :as pool]
             [jolt.microvm :as microvm]))
 
-(jolt.host/agent-threads-daemon!)
+(do (require (quote jolt.host)) (jolt.host/agent-threads-daemon!))
 
 (defn check [label expected got]
   (if (= expected got)
@@ -51,8 +51,8 @@
   @exec-result)
 
 (defmacro with-fakes [& body]
-  `(with-redefs [faraday.pool/acquire fake-acquire
-                 faraday.pool/release fake-release
+  `(with-redefs [faraday.ensemble/acquire fake-acquire
+                 faraday.ensemble/release fake-release
                  jolt.microvm/exec fake-exec]
      ~@body))
 

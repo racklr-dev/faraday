@@ -3,9 +3,9 @@
 ;; Requires /dev/kvm (jm in the kvm group). NEVER `sg kvm`: it makes kvm the
 ;; primary gid and libkrun virtio-fs guest writes fail EPERM. Run:
 ;;   cd faraday-rap && sudo -u jm --preserve-env env JOLT_BIN=/tmp/jolt-rel/jolt-v0.8.28-x86_64-linux/jolt PATH=/tmp/jolt-rel/jolt-v0.8.28-x86_64-linux:$PATH /tmp/jolt-rel/jolt-v0.8.28-x86_64-linux/jolt run test/jolt/rap_integration.clj
-(ns jolt.integration.rap
+(ns faraday.rap-integration
   (:require [faraday.rap :as rap]
-            [faraday.pool :as pool]
+            [faraday.ensemble :as pool]
             [faraday.fanout :as fanout]
             [faraday.ledger :as ledger]
             [clojure.string :as str]))

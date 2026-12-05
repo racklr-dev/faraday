@@ -2,7 +2,7 @@
 ;; so it runs with no KVM/libkrun. Proves one warm VM = one gen_server, the
 ;; pool = a manager gen_server over a :simple-one-for-one supervisor (with LRU
 ;; reuse + admission), and a crash restarts a child.
-(ns jolt.test.ensemble
+(ns faraday.ensemble-test
   (:require [faraday.ensemble :as fe]
             [ensemble.gen-server :as gs]
             [ensemble.supervisor :as sup]
@@ -11,7 +11,7 @@
             [jolt.sandbox :as sb]
             [clojure.string :as str]))
 
-(jolt.host/agent-threads-daemon!)
+(do (require (quote jolt.host)) (jolt.host/agent-threads-daemon!))
 
 (defn check [label expected got]
   (if (= expected got)

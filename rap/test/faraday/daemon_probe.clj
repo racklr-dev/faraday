@@ -5,7 +5,7 @@
 ;; Each wave is also written to /tmp/jolt-bench-results.edn for the dashboard.
 ;; Run:
 ;;   cd jolt-rap && sudo -u jm --preserve-env env JOLT_BIN=... MP_N=2000 MP_K=10 MP_CONCS=16,64,128,256 PATH=...:$PATH .../jolt run test/jolt/daemon_probe.clj
-(ns jolt.daemon-probe
+(ns faraday.daemon-probe
   (:require [jolt.microvm :as microvm]
             [jolt.exec.client :as exec-client]
             [clojure.string :as str])

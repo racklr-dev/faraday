@@ -5,7 +5,7 @@
 ;; honest throws on empty/non-manifest content and a missing key, and one
 ;; end-to-end improve! run whose :proposer is the model proposer.
 ;; Run: cd harness && jolt run test/faraday/model_proposer_test.clj
-(ns jolt.test.model-proposer
+(ns faraday.model-proposer-test
   (:require [faraday.harness :as h]
             [faraday.harness.supervisor :as sup]
             [faraday.harness.model-proposer :as mp]

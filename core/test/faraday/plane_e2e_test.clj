@@ -1,27 +1,15 @@
 ;; faraday-core E2E (nc-916C): a harness drives N sandboxes over RAP through
-;; the plane gate. No KVM: the VM boundary (start!/stop!) is faked via
-;; with-redefs and the exec hook is injected into the runner, so each RAP
-;; invoke runs the full gate -> spawn -> acquire -> exec -> release -> report
-;; path and delivers one terminal result frame.
-;; Run: cd faraday-core && JOLT_CEDAR_LIB=<libcedar_policy.so> jolt run test/jolt/plane_e2e_test.clj
-(ns jolt.test.plane-e2e
+;; the plane gate. No KVM: the pool boundary (ensemble/acquire + release) is
+;; faked via with-redefs and the exec hook is injected into the runner, so each
+;; RAP invoke runs the full gate -> spawn -> acquire -> exec -> release ->
+;; report path and delivers one terminal result frame.
+(ns faraday.plane-e2e-test
   (:require [faraday.core :as plane]
-            [faraday.pool :as pool]
+            [faraday.ensemble :as fe]
             [faraday.fanout :as fanout]
             [faraday.ledger :as ledger]
-            [jolt.microvm :as microvm]
-            [faraday.rap :as rap]))
-
-(jolt.host/agent-threads-daemon!)
-
-(def failures (atom 0))
-(defn check [label expected got]
-  (if (= expected got)
-    (println (str "PASS " label))
-    (do (swap! failures inc)
-        (println (str "FAIL " label))
-        (println (str "  expected " (pr-str expected)))
-        (println (str "  got      " (pr-str got))))))
+            [faraday.rap :as rap]
+            [clojure.test :refer [deftest is use-fixtures]]))
 
 ;; double-quote char, so cedar source strings need no escapes
 (def q (str (char 34)))
@@ -68,9 +56,6 @@
   (let [root (str "/tmp/faraday-core-e2e-" (System/nanoTime))
         db (ledger/new-ledger {:path (str root "/ledger.db")})
         rt (fanout/new-runtime {:ledger db})
-        p (pool/new-pool {:image image
-                          :cache-dir (str root "/cache")
-                          :max-warm 10})
         live (atom 0)
         max-live (atom 0)
         exec-hook (fn [h _]
@@ -80,13 +65,12 @@
                         (Thread/sleep 80)
                         {:exit 0 :stdout (str "ok-" n) :stderr ""}
                         (finally (swap! live dec)))))]
-    (with-redefs [microvm/start! (fn [_] {:fake-vm true})
-                  microvm/stop! (fn [_] nil)]
+    (with-redefs [fe/acquire (fn [_ _] (Object.))
+                  fe/release (fn [_ _] nil)]
       (try
-        (f {:ledger db :fanout rt :pool p :exec-hook exec-hook
+        (f {:ledger db :fanout rt :pool ::pool :exec-hook exec-hook
             :live live :max-live max-live})
         (finally
-          (pool/close! p)
           (ledger/close! db))))))
 
 (defn new-harness
@@ -111,44 +95,34 @@
 
 ;; -- N sandboxes over RAP under budget ---------------------------------------
 
-(with-e2e
-  (fn [h]
-    (let [{:keys [plane srv]} (new-harness h {:cpu 2 :mem-mb 1024})]
-      (try
-        (let [results (run-calls srv (mapv #(tool-call %) (range 6)))]
-          (check "6 RAP invocations all reach an ok terminal"
-                 ["ok" "ok" "ok" "ok" "ok" "ok"] (mapv :status results))
-          (check "every terminal carries exit-code 0"
-                 [0 0 0 0 0 0] (mapv :exit-code results))
-          (check "every terminal carries a stdout segment"
-                 true (every? #(re-find #"ok-" (get-in % [:segments 0 :content])) results))
-          (check "budget bounds live sandboxes at 2" 2 @(:max-live h))
-          (check "budget drains after the run" {:cpu 0 :mem-mb 0} (:used (plane/stats plane))))
-        (finally (plane/close! plane))))))
+(deftest n-sandboxes-over-rap-under-budget
+  (with-e2e
+    (fn [h]
+      (let [{:keys [plane srv]} (new-harness h {:cpu 2 :mem-mb 1024})]
+        (try
+          (let [results (run-calls srv (mapv #(tool-call %) (range 6)))]
+            (is (= ["ok" "ok" "ok" "ok" "ok" "ok"] (mapv :status results)))
+            (is (= [0 0 0 0 0 0] (mapv :exit-code results)))
+            (is (every? #(re-find #"ok-" (get-in % [:segments 0 :content])) results))
+            (is (= 2 @(:max-live h)))
+            (is (= {:cpu 0 :mem-mb 0} (:used (plane/stats plane)))))
+          (finally (plane/close! plane)))))))
 
 ;; -- policy deny + unknown egress over RAP -----------------------------------
 
-(with-e2e
-  (fn [h]
-    (let [{:keys [plane srv]} (new-harness h {:cpu 4 :mem-mb 4096})]
-      (try
-        (let [results (run-calls srv
-                       [(tool-call 0)
-                        (tool-call 1 {:egress forbidden-egress})
-                        (tool-call 2 {:egress {:ref "egr_bad"}})
-                        (tool-call 3 {:egress {:ref "egr_missing"}})])]
-          (check "clean ok; forbidden/ref denied; unknown ref error"
-                 ["ok" "error" "error" "error"] (mapv :status results))
-          (check "inline forbidden terminal carries denied code"
-                 "denied" (get-in results [1 :error :code]))
-          (check "ref forbidden terminal carries denied code"
-                 "denied" (get-in results [2 :error :code]))
-          (check "unknown egress ref terminal carries egress-unknown code"
-                 "egress-unknown" (get-in results [3 :error :code]))
-          (check "denies/errors charge no budget" {:cpu 0 :mem-mb 0} (:used (plane/stats plane))))
-        (finally (plane/close! plane))))))
-
-(if (zero? @failures)
-  (println "faraday-core e2e (RAP through the gate): all green")
-  (do (println (str @failures " FAILURES"))
-      (System/exit 1)))
+(deftest policy-deny-and-unknown-egress-over-rap
+  (with-e2e
+    (fn [h]
+      (let [{:keys [plane srv]} (new-harness h {:cpu 4 :mem-mb 4096})]
+        (try
+          (let [results (run-calls srv
+                         [(tool-call 0)
+                          (tool-call 1 {:egress forbidden-egress})
+                          (tool-call 2 {:egress {:ref "egr_bad"}})
+                          (tool-call 3 {:egress {:ref "egr_missing"}})])]
+            (is (= ["ok" "error" "error" "error"] (mapv :status results)))
+            (is (= "denied" (get-in results [1 :error :code])))
+            (is (= "denied" (get-in results [2 :error :code])))
+            (is (= "egress-unknown" (get-in results [3 :error :code])))
+            (is (= {:cpu 0 :mem-mb 0} (:used (plane/stats plane)))))
+          (finally (plane/close! plane)))))))

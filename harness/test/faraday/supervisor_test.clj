@@ -4,7 +4,7 @@
 ;; already-green loop reports :no-improvement; a loop that fails for a reason
 ;; the proposer cannot fix reports :no-proposal (never a guess).
 ;; Run: cd harness && jolt run test/faraday/supervisor_test.clj
-(ns jolt.test.supervisor
+(ns faraday.supervisor-test
   (:require [faraday.harness :as h]
             [faraday.harness.supervisor :as sup]
             [faraday.harness.main :as main]))

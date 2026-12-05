@@ -1,10 +1,10 @@
 ;; faraday-agent scheduler test: yieldable loops over a thread-keyed rap server,
-;; using fakes for faraday.pool and jolt.microvm (no KVM/libkrun). Proves the
+;; using fakes for faraday.ensemble and jolt.microvm (no KVM/libkrun). Proves the
 ;; infinity properties: one sandbox per thread reused across its tool calls,
 ;; agents parked as data while waiting (no per-agent future), resume on result,
 ;; and hibernate-to-snapshot on completion.
 ;; Run: cd faraday-agent && jolt run test/faraday/scheduler_test.clj
-(ns jolt.test.scheduler
+(ns faraday.scheduler-test
   (:require [faraday.agent.scheduler :as sched]
             [faraday.thread :as thread]
             [faraday.rap :as rap]
@@ -12,10 +12,10 @@
             [faraday.ledger :as ledger]
             [faraday.memo :as memo]
             [faraday.memory :as memory]
-            [faraday.pool :as pool]
+            [faraday.ensemble :as pool]
             [jolt.microvm :as microvm]))
 
-(jolt.host/agent-threads-daemon!)
+(do (require (quote jolt.host)) (jolt.host/agent-threads-daemon!))
 
 (defn check [label expected got]
   (if (= expected got)

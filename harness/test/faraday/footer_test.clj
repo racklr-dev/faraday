@@ -3,7 +3,7 @@
 ;; usage, context readout, and the joined one-liner. No mounts, no network,
 ;; no terminal: deterministic.
 ;; Run: cd harness && jolt run test/faraday/footer_test.clj
-(ns jolt.test.footer
+(ns faraday.footer-test
   (:require [faraday.harness.render :as render]))
 
 (defn check [label expected got]

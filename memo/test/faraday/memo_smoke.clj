@@ -2,7 +2,7 @@
 ;; Topic (board nc-40AE): cache hit/miss round-trip survives the durable boundary.
 ;; Fail-fast: the first mismatch prints and exits 1.
 ;; Run: cd faraday-memo && jolt run test/jolt/memo_smoke.clj
-(ns jolt.smoke.memo
+(ns faraday.memo-smoke
   (:require [faraday.memo :as memo]))
 
 (defn check [label expected got]

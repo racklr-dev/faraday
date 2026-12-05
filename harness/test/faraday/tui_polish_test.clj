@@ -1,7 +1,7 @@
 ;; faraday-harness TUI polish test: the nodecode-style chat surface (role
 ;; colours, markdown headings, fenced-code slabs, dark composer, status line)
 ;; and the transcript renderer. Hermetic, no network.
-(ns jolt.test.tui-polish
+(ns faraday.tui-polish-test
   (:require [faraday.harness.render :as render]
             [faraday.harness.console :as c]
             [faraday.themes :as themes]

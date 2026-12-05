@@ -5,13 +5,13 @@
 ;;   2. token-helper provider ("!python3 -c '...'") -> same, proving the "!"
 ;;      command path yields a working key end-to-end.
 ;; Run: cd harness && jolt run test/faraday/functional_test.clj
-(ns jolt.test.functional
+(ns faraday.functional-test
   (:require [faraday.harness.config :as c]
             [faraday.harness.llm :as llm]
             [faraday.harness.tools :as tools]
             [clojure.data.json :as json]))
 
-(jolt.host/agent-threads-daemon!)
+(do (require (quote jolt.host)) (jolt.host/agent-threads-daemon!))
 
 (defn check [label expected got]
   (if (= expected got)

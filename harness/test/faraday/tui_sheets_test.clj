@@ -5,7 +5,7 @@
 ;; and persist it to the temp settings file; /tree, /execs and /memory report
 ;; their honest state; /compact summarizes the prefix and drops the oldest turns.
 ;; Run: cd harness && jolt run test/faraday/tui_sheets_test.clj
-(ns jolt.test.tui-sheets
+(ns faraday.tui-sheets-test
   (:require [faraday.harness.app :as app]
             [clojure.data.json :as json]
             [clojure.string :as str]

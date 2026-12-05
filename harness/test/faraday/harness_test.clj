@@ -2,7 +2,7 @@
 ;; must-be-able-to-fail hook rejection, task-start reification, and the
 ;; end-to-end honest run (expected⊆ran + blocking⊆pass).
 ;; Run: cd harness && jolt run test/faraday/harness_test.clj
-(ns jolt.test.harness
+(ns faraday.harness-test
   (:require [faraday.harness :as h]
             [faraday.harness.main :as main]
             [faraday.harness.config :as config]

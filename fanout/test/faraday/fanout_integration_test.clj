@@ -3,7 +3,7 @@
 ;; back, reconstruct the parent->children edges, and verify the tree + payloads
 ;; round-tripped.
 ;; Run: cd faraday-fanout && jolt run test/jolt/fanout_integration_test.clj
-(ns jolt.integration.fanout
+(ns faraday.fanout-integration-test
   (:require [faraday.fanout :as fanout]
             [faraday.ledger :as ledger]))
 

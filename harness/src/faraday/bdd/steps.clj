@@ -27,7 +27,15 @@
             [faraday.harness :as h]
             [faraday.harness.image :as image]
             [jolt.gherkin :as g]
-            [jolt.sandbox :as sb]))
+            [jolt.sandbox :as sb]
+            [faraday.harness.app :as app]
+            [glimmer.core :as ui]
+            [glimmer.backend :as gb]
+            [glimmer-tui.core :as tui]
+            [glimmer-tui.screen :as scr]
+            [glimmer-tui.widget :as w]
+            [faraday.console.views.glimmer :as gv]
+            [faraday.console.board :as cboard]))
 
 (def pending! g/pending!)
 (def assert! g/assert!)
@@ -104,6 +112,27 @@
    :timeout-ms 0})
 
 (defn- parse-long! [s] (Long/parseLong s))
+
+(defn- find-tag
+  "Depth-first search for the first widget node with `tag`."
+  [tag node]
+  (when node
+    (if (= tag (:tag node))
+      node
+      (some #(find-tag tag %) (:children node)))))
+
+(defn- mount-tui!
+  "Mount a glimmer-tui component on an in-memory buffer screen and return the
+  reconciled widget tree. Headless: no terminal, no ncurses."
+  [component]
+  (let [screen (scr/buffer-screen 80 24)
+        root (w/node :window {})]
+    (tui/attach! root screen)
+    (ui/mount root :window [component])
+    (reset! @#'ui/live-root {:inst root})
+    (reset! @#'gb/loop-running? true)
+    (tui/frame!)
+    (tui/tree)))
 
 (defn- good-should-compact
   "A policy that satisfies every default rule: compact at >= trigger*window,
@@ -575,11 +604,21 @@
    [#"^Then closing returns nil$"
     (fn [] (assert! (nil? (:closed @ctx)) "close! did not return nil"))]
 
-   ;; ---- console: TUI rendering (pending — no headless TUI assert yet) ----
+   ;; ---- console: TUI rendering (headless via glimmer-tui buffer-screen) ----
    [#"^Then the chat surface shows the transcript$"
-    (fn [] (pending! "TUI rendering is covered by tui_*_test.clj, not the spec"))]
+    (fn []
+      (let [component (app/chat-app {:call (fn [_] "")
+                                     :exec (fn [_ _] {:status :ok :exit 0 :stdout ""})
+                                     :wrap 60})
+            tree (mount-tui! component)]
+        (assert! (some? (find-tag :scroll tree))
+                 "the chat surface rendered no transcript scroll area")))]
    [#"^Then the dashboard shows the board$"
-    (fn [] (pending! "TUI rendering is covered by tui_*_test.clj, not the spec"))]])
+    (fn []
+      (let [component (fn [] (gv/app @cboard/board (atom "overview")))
+            tree (mount-tui! component)]
+        (assert! (some? (find-tag :button tree))
+                 "the dashboard rendered no board tabs")))]])
 
 ;; Gherkin's And inherits the prior keyword, but jolt.gherkin keeps the keyword
 ;; literal in the step text — so each step-def regex is widened to accept any

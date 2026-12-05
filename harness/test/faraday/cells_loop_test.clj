@@ -2,7 +2,7 @@
 ;; context cells and the samizdat-style editable loop manifest. Hermetic: temp
 ;; dir, no network, no KVM, no model.
 ;; Run: cd harness && jolt run test/faraday/cells_loop_test.clj
-(ns jolt.test.cells-loop
+(ns faraday.cells-loop-test
   (:require [faraday.harness.cells :as cells]
             [faraday.harness.loop :as loop]
             [faraday.harness.app :as app]

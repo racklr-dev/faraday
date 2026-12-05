@@ -7,7 +7,7 @@
 ;; the cross-field invariants (parent-id != thread-id, unique mount tags,
 ;; stream variant exclusivity) actually reject violations.
 ;; Run: cd contracts && jolt run test/faraday/contracts_props.clj
-(ns jolt.test.contracts-props
+(ns faraday.contracts-props
   (:require [faraday.contracts :as c]
             [clojure.test.check :as tc]
             [clojure.test.check.generators :as gen]

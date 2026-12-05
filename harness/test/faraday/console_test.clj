@@ -1,7 +1,7 @@
 ;; faraday-harness console test: the terminal client is the chat surface
 ;; (the dashboard is the web gateway's client). Hermetic (buffer-screen, fake
 ;; call/exec seams, no network/KVM).
-(ns jolt.test.console
+(ns faraday.console-test
   (:require [faraday.harness.console :as c]
             [glimmer.core :as ui]
             [glimmer-tui.core :as tui]

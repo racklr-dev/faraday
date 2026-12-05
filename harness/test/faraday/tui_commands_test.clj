@@ -4,7 +4,7 @@
 ;; completes the selection, enter runs a command (clear wired first), and the
 ;; composer consumes the command exactly as nodecode does.
 ;; Run: cd harness && jolt run test/faraday/tui_commands_test.clj
-(ns jolt.test.tui-commands
+(ns faraday.tui-commands-test
   (:require [faraday.harness :as h]
             [faraday.harness.app :as app]
             [clojure.string :as str]

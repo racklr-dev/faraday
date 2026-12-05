@@ -1,7 +1,7 @@
 ;; faraday console <-> native client data chain: the handler's EDN body must
 ;; decode through glimmer-datastar-client's edn codec into glimmer hiccup.
 ;; Hermetic: no KVM, no server, no network.
-(ns jolt.test.console-edn-chain
+(ns faraday.edn-chain-test
   (:require [faraday.console.handler :as handler]
             [jolt.datastar.client.codec :as codec]
             [clojure.string :as str]))

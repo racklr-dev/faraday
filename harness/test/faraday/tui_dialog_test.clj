@@ -3,7 +3,7 @@
 ;; modal dialog, typing filters the list, down+enter activates a row, and esc
 ;; closes it — the nodecode-style sheet over the composer.
 ;; Run: cd harness && jolt run test/faraday/tui_dialog_test.clj
-(ns jolt.test.tui-dialog
+(ns faraday.tui-dialog-test
   (:require [faraday.harness.app :as app]
             [clojure.string :as str]
             [glimmer.core :as ui]

@@ -1,6 +1,6 @@
 ;; faraday-harness session test: the chat's durable session layer — persist,
 ;; resume, history, and the post-session extract! orchestrator. Hermetic.
-(ns jolt.test.session
+(ns faraday.session-test
   (:require [faraday.harness.session :as s]
             [faraday.ledger :as ledger]
             [clojure.string :as str]))

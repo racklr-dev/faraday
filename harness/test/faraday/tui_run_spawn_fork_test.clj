@@ -5,7 +5,7 @@
 ;; runner (faraday.harness.run/run-manifest!) is asserted directly here — the
 ;; same seam the async command path calls.
 ;; Run: cd harness && jolt run test/faraday/tui_run_spawn_fork_test.clj
-(ns jolt.test.tui-run-spawn-fork
+(ns faraday.tui-run-spawn-fork-test
   (:require [faraday.harness :as h]
             [faraday.harness.app :as app]
             [faraday.harness.run :as run]

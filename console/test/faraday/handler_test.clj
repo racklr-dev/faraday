@@ -1,7 +1,7 @@
 ;; faraday-console handler test: content negotiation between the browser
 ;; (HTML) and a native glimmer client (EDN hiccup). Hermetic: no KVM, no
 ;; server, just the handler + the board ratom.
-(ns jolt.test.console-handler
+(ns faraday.handler-test
   (:require [faraday.console.handler :as handler]
             [clojure.edn :as edn]
             [clojure.string :as str]))

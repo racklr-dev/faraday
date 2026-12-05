@@ -1,6 +1,6 @@
 ;; faraday.calculus.prune test: march M2 prune_tool_output.
 ;; Run: cd calculus && jolt run test/faraday/calculus/prune_test.clj
-(ns jolt.test.prune
+(ns faraday.calculus.prune-test
   (:require [faraday.calculus.prune :as p]))
 
 (defn check [label expected got]

@@ -1,6 +1,6 @@
 ;; faraday-memo test: real behavior of the content-addressed cache.
 ;; Run: cd faraday-memo && jolt run test/jolt/memo_test.clj
-(ns jolt.test.memo
+(ns faraday.memo-test
   (:require [faraday.memo :as memo]
             [faraday.memo.sha256 :as sha]
             [clojure.java.io :as io]))

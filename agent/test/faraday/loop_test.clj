@@ -2,18 +2,18 @@
 ;; run-manifest!, soak (pass + fail), and the promote/rollback gate over the
 ;; ledger pointer. Exercises the fake pool seam from agent_test, no KVM.
 ;; Run: cd agent && jolt run test/faraday/loop_test.clj
-(ns jolt.test.agent-loop
+(ns faraday.loop-test
   (:require [faraday.agent :as agent]
             [faraday.agent.loop :as loop]
             [faraday.contracts :as contracts]
             [faraday.rap :as rap]
             [faraday.ledger :as ldg]
             [faraday.fanout :as fanout]
-            [faraday.pool :as pool]
+            [faraday.ensemble :as pool]
             [faraday.memo :as memo]
             [jolt.microvm :as microvm]))
 
-(jolt.host/agent-threads-daemon!)
+(do (require (quote jolt.host)) (jolt.host/agent-threads-daemon!))
 
 (defn check [label expected got]
   (if (= expected got)
@@ -53,8 +53,8 @@
   @exec-result)
 
 (defmacro with-fakes [& body]
-  `(with-redefs [faraday.pool/acquire fake-acquire
-                 faraday.pool/release fake-release
+  `(with-redefs [faraday.ensemble/acquire fake-acquire
+                 faraday.ensemble/release fake-release
                  jolt.microvm/exec fake-exec]
      ~@body))
 

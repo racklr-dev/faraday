@@ -13,6 +13,7 @@
             [faraday.harness.exec :as exec]
             [faraday.agent.mw :as mw]
             [clojure.string :as str]
+            [clojure.edn :as edn]
             [clojure.java.io :as io]))
 
 (def canary-forms

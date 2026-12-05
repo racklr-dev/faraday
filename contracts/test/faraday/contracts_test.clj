@@ -2,7 +2,7 @@
 ;; canonical examples, refusals name the first bad member, and the schema
 ;; projection advertises the declaration.
 ;; Run: cd contracts && jolt run test/faraday/contracts_test.clj
-(ns jolt.test.contracts
+(ns faraday.contracts-test
   (:require [faraday.contracts :as c]
             [clojure.data.json :as json]))
 

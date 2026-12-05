@@ -1,7 +1,7 @@
 ;; faraday.harness.settings test: the /settings editor surface — flattening a
 ;; config map to dialog rows, secret masking, path edits, coercion, and write-
 ;; back to the user settings file. Run: cd harness && jolt run test/faraday/settings_test.clj
-(ns jolt.test.settings
+(ns faraday.settings-test
   (:require [faraday.harness.settings :as s]
             [faraday.harness.config :as config]
             [clojure.data.json :as json]

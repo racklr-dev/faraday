@@ -1,7 +1,7 @@
 ;; faraday-memory test: two-tier facts, FTS5 over ledger+memo, durable
 ;; checkpoint/resume, and the post-session extract! orchestrator.
 ;; Run: cd memory && jolt run test/faraday/memory_test.clj
-(ns jolt.test.memory
+(ns faraday.memory-test
   (:require [faraday.memory :as memory]
             [faraday.ledger :as ledger]
             [faraday.memo :as memo]))

@@ -1,7 +1,7 @@
 ;; Real-KVM proof for the pinned stack (jolt-microvm 80a384134 via vm-pool).
 ;; Boots alpine:3.20, execs in-guest over SSH, prints real guest output.
 ;; Run: sudo -u jm --preserve-env env HOME=/home/jm JOLT_BIN=... JOLT_LIBKRUN_DIR=... jolt run test/jolt/kvm_proof.clj
-(ns jolt.kvm-proof
+(ns faraday.kvm-proof
   (:require [jolt.microvm :as microvm]))
 
 (def image "alpine:3.20")

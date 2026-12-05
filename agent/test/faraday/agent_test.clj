@@ -2,16 +2,16 @@
 ;; over a faked vm-pool/microvm and a real ledger/fanout. Exercises run!,
 ;; run-all!, transcript shape, max-turns, and error recovery.
 ;; Run: cd agent && jolt run test/faraday/agent_test.clj
-(ns jolt.test.agent
+(ns faraday.agent-test
   (:require [faraday.agent :as agent]
             [faraday.agent.mw :as mw]
             [faraday.rap :as rap]
             [faraday.ledger :as ldg]
             [faraday.fanout :as fanout]
-            [faraday.pool :as pool]
+            [faraday.ensemble :as pool]
             [jolt.microvm :as microvm]))
 
-(jolt.host/agent-threads-daemon!)
+(do (require (quote jolt.host)) (jolt.host/agent-threads-daemon!))
 
 (defn check [label expected got]
   (if (= expected got)
@@ -24,7 +24,7 @@
 (defn tmp-dir []
   (str (System/getProperty "java.io.tmpdir") "/faraday-agent-test-" (System/nanoTime)))
 
-;; -- fakes for faraday.pool / jolt.microvm -----------------------------------
+;; -- fakes for faraday.ensemble / jolt.microvm -----------------------------------
 (def acquired (atom []))
 (def released (atom []))
 (def exec-cmds (atom []))
@@ -49,8 +49,8 @@
   @exec-result)
 
 (defmacro with-fakes [& body]
-  `(with-redefs [faraday.pool/acquire fake-acquire
-                 faraday.pool/release fake-release
+  `(with-redefs [faraday.ensemble/acquire fake-acquire
+                 faraday.ensemble/release fake-release
                  jolt.microvm/exec fake-exec]
      ~@body))
 

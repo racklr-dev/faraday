@@ -1,10 +1,10 @@
 ;; faraday-ledger real test: seq assignment, msg-id dedup, history order,
 ;; processed?/last-seq, cross-thread independence, and persistence.
 ;; Run: cd faraday-ledger && jolt run test/jolt/ledger_test.clj
-(ns jolt.test.ledger
+(ns faraday.ledger-test
   (:require [faraday.ledger :as ledger]))
 
-(jolt.host/agent-threads-daemon!)
+(do (require (quote jolt.host)) (jolt.host/agent-threads-daemon!))
 
 (def failures (atom 0))
 

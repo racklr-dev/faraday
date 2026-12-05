@@ -1,7 +1,7 @@
 ;; faraday.harness.commands test: the slash-command registry, matcher,
 ;; resolver and dropdown picker are pure data, so they pin without a terminal.
 ;; Run: cd faraday-harness && jolt run test/faraday/commands_test.clj
-(ns jolt.test.commands
+(ns faraday.commands-test
   (:require [faraday.harness.commands :as cmds]))
 
 (defn check [label expected got]

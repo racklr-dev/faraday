@@ -4,7 +4,7 @@
 ;; action and usage out of one HTTP call so a cost-tracking caller does not
 ;; re-call the model. Hermetic: with-redefs stubs curl-http, so no network.
 ;; Run: cd harness && jolt run test/faraday/llm_test.clj
-(ns jolt.test.llm
+(ns faraday.llm-test
   (:require [clojure.data.json :as json]
             [faraday.harness.llm :as llm]))
 

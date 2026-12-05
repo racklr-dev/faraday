@@ -4,7 +4,7 @@
 ;; space toggles a boolean (persisted to the temp settings file), enter opens the
 ;; value editor, esc cancels back to the list, and /config browses read-only.
 ;; Run: cd harness && jolt run test/faraday/tui_settings_test.clj
-(ns jolt.test.tui-settings
+(ns faraday.tui-settings-test
   (:require [faraday.harness.app :as app]
             [clojure.data.json :as json]
             [clojure.string :as str]

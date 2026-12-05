@@ -6,7 +6,7 @@
 ;; finish_reason dropped its content, surfacing as an empty model response), and
 ;; the last non-nil usage and finish_reason must win. Run:
 ;; cd harness && jolt run test/faraday/llm_stream_props.clj
-(ns jolt.test.llm-stream-props
+(ns faraday.llm-stream-props
   (:require [faraday.harness.llm :as llm]
             [clojure.test.check :as tc]
             [clojure.test.check.generators :as gen]

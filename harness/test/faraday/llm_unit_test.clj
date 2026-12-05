@@ -6,7 +6,7 @@
 ;; fixture) and llm_stream_scenari_test.clj (BDD).
 ;;
 ;; Run: cd harness && jolt run test/faraday/llm_unit_test.clj
-(ns jolt.test.llm-unit
+(ns faraday.llm-unit-test
   (:require [clojure.test :refer [deftest is testing run-tests]]
             [clojure.string :as str]
             [faraday.harness.llm :as llm]))

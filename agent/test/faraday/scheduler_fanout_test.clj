@@ -5,7 +5,7 @@
 ;; every child is terminal. Proves the superagent/subagent fanout shape over the
 ;; same yieldable-loop state machine, with fakes for pool + microvm (no KVM).
 ;; Run: cd faraday-agent && jolt run test/faraday/scheduler_fanout_test.clj
-(ns jolt.test.scheduler-fanout
+(ns faraday.scheduler-fanout-test
   (:require [faraday.agent.scheduler :as sched]
             [faraday.thread :as thread]
             [faraday.rap :as rap]
@@ -13,10 +13,10 @@
             [faraday.ledger :as ledger]
             [faraday.memo :as memo]
             [faraday.memory :as memory]
-            [faraday.pool :as pool]
+            [faraday.ensemble :as pool]
             [jolt.microvm :as microvm]))
 
-(jolt.host/agent-threads-daemon!)
+(do (require (quote jolt.host)) (jolt.host/agent-threads-daemon!))
 
 (defn check [label expected got]
   (if (= expected got)

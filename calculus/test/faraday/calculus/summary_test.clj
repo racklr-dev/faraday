@@ -1,6 +1,6 @@
 ;; faraday.calculus.summary test: march M3/M4.
 ;; Run: cd calculus && jolt run test/faraday/calculus/summary_test.clj
-(ns jolt.test.summary
+(ns faraday.calculus.summary-test
   (:require [faraday.calculus.summary :as s]))
 
 (defn check [label expected got]

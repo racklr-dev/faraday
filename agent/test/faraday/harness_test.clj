@@ -1,22 +1,22 @@
 ;; faraday-agent harness test: the operator surface (launch/steer/observe N
 ;; agents) over the yieldable scheduler + middleware spine. Uses fakes for
-;; faraday.pool and jolt.microvm (no KVM/libkrun), one thread-keyed rap server
+;; faraday.ensemble and jolt.microvm (no KVM/libkrun), one thread-keyed rap server
 ;; per harness, and a thread store whose sandbox is a fake handle. A
 ;; CountDownLatch-in-atom blocks the fake exec so steering is deterministic.
 ;; Run: cd agent && jolt run test/faraday/harness_test.clj
-(ns jolt.test.agent-harness
+(ns faraday.harness-test
   (:require [faraday.agent.harness :as harness]
             [faraday.thread :as thread]
             [faraday.rap :as rap]
             [faraday.ledger :as ldg]
             [faraday.fanout :as fanout]
-            [faraday.pool :as pool]
+            [faraday.ensemble :as pool]
             [faraday.memo :as memo]
             [faraday.memory :as memory]
             [jolt.microvm :as microvm]
             [clojure.string :as str]))
 
-(jolt.host/agent-threads-daemon!)
+(do (require (quote jolt.host)) (jolt.host/agent-threads-daemon!))
 
 (defn check [label expected got]
   (if (= expected got)
@@ -83,10 +83,10 @@
         :else (do (Thread/sleep 5) (recur))))))
 
 (defmacro with-fakes [exec-fn & body]
-  `(with-redefs [faraday.pool/acquire fake-acquire
-                 faraday.pool/release fake-release
-                 faraday.pool/hibernate fake-hibernate
-                 faraday.pool/restore fake-restore
+  `(with-redefs [faraday.ensemble/acquire fake-acquire
+                 faraday.ensemble/release fake-release
+                 faraday.ensemble/hibernate fake-hibernate
+                 faraday.ensemble/restore fake-restore
                  jolt.microvm/exec ~exec-fn]
      ~@body))
 

@@ -1,7 +1,7 @@
 ;; faraday-harness TUI fold + copy test: tool results and long code blocks fold
 ;; to a header (open on Enter/click), and Ctrl+Y copies the last answer through
 ;; OSC 52. Hermetic, no network, no terminal.
-(ns jolt.test.tui-fold-copy
+(ns faraday.tui-fold-copy-test
   (:require [faraday.harness.app :as app]
             [faraday.harness.render :as render]
             [faraday.harness.console :as c]
@@ -12,7 +12,7 @@
             [glimmer-tui.widget :as w]
             [clojure.string :as str]))
 
-(jolt.host/agent-threads-daemon!)
+(do (require (quote jolt.host)) (jolt.host/agent-threads-daemon!))
 
 (defn check [label expected got]
   (if (= expected got)

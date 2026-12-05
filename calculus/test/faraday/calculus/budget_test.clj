@@ -5,7 +5,7 @@
 ;; refusals); pressure is :unknown/:ok/:pressure at the 0.85 trigger.
 ;; Hermetic: every stateful fn takes an explicit atom, so no globals are read.
 ;; Run: cd calculus && jolt run test/faraday/calculus/budget_test.clj
-(ns jolt.test.budget
+(ns faraday.calculus.budget-test
   (:require [faraday.calculus.budget :as ctx]))
 
 (defn check [label expected got]

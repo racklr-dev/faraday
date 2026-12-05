@@ -3,7 +3,7 @@
 ;; chat run-turn!) dispatch through. Pins the full action vocabulary,
 ;; including the chat's richer surface (:tool-calls batch, :repair, :fault).
 ;; Run: cd agent && jolt run test/faraday/turn_test.clj
-(ns jolt.test.agent-turn
+(ns faraday.turn-test
   (:require [faraday.agent.turn :as turn]))
 
 (defn check [label expected got]

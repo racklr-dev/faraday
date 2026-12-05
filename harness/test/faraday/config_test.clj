@@ -3,7 +3,7 @@
 ;; model-step bridge + validation. Hermetic: temp files, a fake provider
 ;; builder, no network, and the operator's real key never leaks.
 ;; Run: cd harness && jolt run test/faraday/config_test.clj
-(ns jolt.test.config
+(ns faraday.config-test
   (:require [faraday.harness.config :as c]
             [faraday.agent.model :as model]
             [clojure.data.json :as json]))

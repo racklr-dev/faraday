@@ -3,7 +3,7 @@
 ;; bottom and re-follow, Home jumps to the top while unlocked, and a round that
 ;; finishes re-pins the bottom even if the operator scrolled up while it was
 ;; working. Headless, no network, no terminal.
-(ns jolt.test.tui-scroll-follow
+(ns faraday.tui-scroll-follow-test
   (:require [faraday.harness.app :as app]
             [glimmer.core :as ui]
             [glimmer.backend :as b]

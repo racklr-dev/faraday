@@ -4,7 +4,7 @@
 ;; honest (able to fail), and the end-to-end green + backlog-blocked turns.
 ;; Hermetic: temp dir, no network, no KVM, no model.
 ;; Run: cd harness && jolt run test/faraday/gates_test.clj
-(ns jolt.test.gates
+(ns faraday.gates-test
   (:require [faraday.harness :as h]
             [faraday.harness.gates :as gates]
             [faraday.harness.main :as main]

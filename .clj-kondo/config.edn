@@ -1,8 +1,15 @@
-{:lint-as {jolt.ffi/defcfn clojure.core/def
-           jolt.scheme/defsfn clojure.core/def
-           faraday.contracts/define-contract clojure.core/def}
- :linters {:unresolved-namespace
-           {:exclude [jolt.host jolt.ffi jolt.fibers jolt.scheme jolt.fs
-                      jolt.image jolt.infix jolt.io-poller jolt.nrepl
-                      jolt.parser jolt.process jolt.socket jolt.time
-                      jolt.util]}}}
+;; clj-kondo config for faraday (EDN — no regex literals). The one signal we
+;; gate on is :unresolved-namespace: a (require '[faraday.pool ...]) or
+;; faraday.pool/... reference to a namespace that no longer exists (the
+;; "obsolete reference" bug that bit us when faraday.pool became faraday.ensemble).
+;; Everything else is silenced: jolt's custom macros misparse as "keyword :x
+;; called with N args" and writ's DSL reads as unresolved symbols, neither of
+;; which is a real defect.
+{:linters
+ {:unresolved-namespace
+  {:level :error
+   :exclude ["jolt.*" "org.*" "io.*" "writ.*" "racklr.*" "jlt-commons.*" "scenari.*" "clojure.edn"]}
+  :unresolved-symbol {:level :off}
+  :invalid-arity {:level :off}
+  :unused-namespace {:level :warning}
+  :unused-binding {:level :warning}}}

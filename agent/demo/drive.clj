@@ -2,12 +2,12 @@
 ;; print the transcript as it happens. No KVM: the vm-pool/microvm are faked,
 ;; the ledger/fanout are real, exactly like the unit test.
 ;; Run: cd agent && jolt run demo/drive.clj
-(ns faraday.agent.demo
+(ns demo.drive
   (:require [faraday.agent :as agent]
             [faraday.rap :as rap]
             [faraday.ledger :as ldg]
             [faraday.fanout :as fanout]
-            [faraday.pool :as pool]
+            [faraday.ensemble :as pool]
             [jolt.microvm :as microvm]))
 
 ;; -- fakes -------------------------------------------------------------------
@@ -28,8 +28,8 @@
             {:tool-call {:name "run_shell" :args {:argv ["ls" "-la" "/"]} :display-as "ls -la /"}}
             {:tool-call {:name "run_shell" :args {:argv ["cat" "/etc/hostname"]} :display-as "cat /etc/hostname"}}
             {:done "sandbox probing complete"}])]
-    (with-redefs [faraday.pool/acquire fake-acquire
-                  faraday.pool/release fake-release
+    (with-redefs [faraday.ensemble/acquire fake-acquire
+                  faraday.ensemble/release fake-release
                   jolt.microvm/exec fake-exec]
       (println "== driving agent: task = \"probe the sandbox\" ==")
       (let [out (agent/run!

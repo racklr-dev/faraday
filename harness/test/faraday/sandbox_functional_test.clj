@@ -3,7 +3,7 @@
 ;; (jolt.sandbox warm alpine VM) runs only when /dev/kvm is openable and the
 ;; libkrun 2.0 artifacts are present, else it skips so CI stays green.
 ;; Run (real KVM): cd harness && sudo -u jm --preserve-env jolt run test/faraday/sandbox_functional_test.clj
-(ns jolt.test.sandbox-functional
+(ns faraday.sandbox-functional-test
   (:require [faraday.harness.app :as app]
             [faraday.harness.exec :as exec]
             [faraday.harness.turn :as turn]

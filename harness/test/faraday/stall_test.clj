@@ -1,7 +1,7 @@
 ;; faraday-harness stall guard: a model that keeps making valid-but-useless
 ;; (read-only) tool calls must stop early with a clear error, not grind to
 ;; :max-turns. Hermetic (fake call/exec seams).
-(ns jolt.test.stall
+(ns faraday.stall-test
   (:require [faraday.harness.app :as app]
             [faraday.harness.turn :as turn]
             [glimmer.ratom :as r]

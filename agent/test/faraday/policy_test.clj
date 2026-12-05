@@ -1,6 +1,6 @@
 ;; faraday.policy seam (ext/eBPF model, P1): the default reproduces today's
 ;; hardcoded compaction behavior; resolve-policy lets an override change it.
-(ns jolt.test.policy
+(ns faraday.policy-test
   (:require [faraday.policy :as policy]
             [faraday.agent.mw :as mw]
             [clojure.string :as str]))

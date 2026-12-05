@@ -3,7 +3,7 @@
 ;; learned window (estimate->decision); prune = march M2's one-line fold with
 ;; an only-raise floor; summary = march M3/M4's seven sections + clamp.
 ;; Run: cd calculus && jolt run test/faraday/calculus/props_test.clj
-(ns jolt.test.calculus-props
+(ns faraday.calculus.props-test
   (:require [faraday.calculus.budget :as b]
             [faraday.calculus.prune :as p]
             [faraday.calculus.summary :as s]

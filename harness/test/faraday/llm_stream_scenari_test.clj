@@ -6,7 +6,7 @@
 ;; unit + property suites cannot: the actual curl subprocess + reader thread.
 ;;
 ;; Run: cd harness && jolt run test/faraday/llm_stream_scenari_test.clj
-(ns jolt.test.llm-stream-scenari
+(ns faraday.llm-stream-scenari-test
   (:require [clojure.test :refer [is run-tests]]
             [clojure.string :as str]
             [clojure.data.json :as json]

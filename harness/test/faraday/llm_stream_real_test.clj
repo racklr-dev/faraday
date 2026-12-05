@@ -4,7 +4,7 @@
 ;; which is exactly why the missing (recur) bug was invisible.
 ;;
 ;; Run: cd harness && jolt run test/faraday/llm_stream_real_test.clj
-(ns jolt.test.llm-stream-real
+(ns faraday.llm-stream-real-test
   (:require [faraday.harness.llm :as llm]
             [faraday.harness.app :as app]
             [clojure.java.io :as io]

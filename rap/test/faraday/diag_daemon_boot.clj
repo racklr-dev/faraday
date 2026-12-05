@@ -1,6 +1,6 @@
 ;; one-off diagnostic: bake exec-daemon into a distroless session, boot it
 ;; mode-exec (no net), capture the guest's stdout/stderr. Run via jolt run.
-(ns jolt.diag-daemon-boot
+(ns faraday.diag-daemon-boot
   (:require [jolt.microvm.rootfs :as rootfs]
             [jolt.exec.bundle :as bundle]
             [jolt.microvm.deps :as guest-deps]
