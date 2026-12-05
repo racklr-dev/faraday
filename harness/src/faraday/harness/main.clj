@@ -21,6 +21,7 @@
             [faraday.harness.llm :as llm]
             [faraday.harness.image :as image]
             [clojure.edn :as edn]
+            [clojure.tools.cli :refer [parse-opts]]
             [clojure.string :as str]
             [clojure.java.io :as io]
             [fipp.edn :as fipp]
@@ -28,26 +29,11 @@
 
 ;; -- argv --------------------------------------------------------------------
 
-(def ^:private bool-flags #{"disable" "help" "force" "verbose"})
-
 (defn parse-args
-  "--key v / --key=v -> :key v; boolean flags (no value) -> :key true; bare
-  positionals accumulate."
-  [args]
-  (loop [as (seq args) pos [] flags {}]
-    (if-not as
-      {:positional pos :flags flags}
-      (let [a (first as)]
-        (cond
-          (str/starts-with? a "--")
-          (let [[k v] (str/split (subs a 2) #"=" 2)
-                key (keyword k)]
-            (cond
-              v (recur (next as) pos (assoc flags key v))
-              (contains? bool-flags k) (recur (next as) pos (assoc flags key true))
-              (nil? (second as)) (recur (next as) pos (assoc flags key true))
-              :else (recur (nnext as) pos (assoc flags key (second as)))))
-          :else (recur (next as) (conj pos a) flags))))))
+  "Parse args against a tools.cli option spec; return {:positional :flags :errors}."
+  [spec args]
+  (let [{:keys [options arguments errors]} (parse-opts args spec)]
+    {:positional arguments :flags options :errors errors}))
 
 (defn flag [flags k] (get flags k))
 (defn- edn-flag [flags k] (when-let [v (get flags k)] (edn/read-string v)))
@@ -88,8 +74,13 @@
 
 ;; -- commands ----------------------------------------------------------------
 
+(def ^:private init-spec
+  [["-r" "--root DIR" "project root directory"]
+   ["-n" "--name NAME" "project name"]
+   ["-m" "--default-manifest M" "default manifest name"]])
+
 (defn- cmd-init [args]
-  (let [{:keys [flags]} (parse-args args)
+  (let [{:keys [flags]} (parse-args init-spec args)
         root (.getCanonicalPath (io/file (or (flag flags :root) (invocation-cwd))))
         name (or (flag flags :name) (.getName (io/file root)))
         dm (or (flag flags :default-manifest) "default")
@@ -107,8 +98,13 @@
             hd (open-db root)]
         (fipp/pprint (current-project hd root))))))
 
+(def ^:private scope-spec
+  [["-r" "--rel-path P" "scope rel path"]
+   ["-m" "--meta EDN" "scope meta (EDN)"]
+   ["--root" "mark this scope as the project root"]])
+
 (defn- cmd-scope [args]
-  (let [{:keys [positional flags]} (parse-args args)
+  (let [{:keys [positional flags]} (parse-args scope-spec args)
         sub (first positional)
         root (find-project-root)
         hd (open-db root)
@@ -124,8 +120,21 @@
                    (fipp/pprint (h/scope-set-meta! hd scope-id (edn-flag flags :meta))))
       (usage))))
 
+(def ^:private hook-spec
+  [["-s" "--scope S" "scope rel path"]
+   ["--scope-id ID" "scope id (overrides --scope)"]
+   ["-r" "--rel-path P" "scope rel path"]
+   ["-c" "--cell C" "cell name (default *)"]
+   ["-p" "--position POS" "position (default pre)"]
+   ["-k" "--kind K" "hook kind"]
+   ["--how EDN" "hook how (EDN)"]
+   ["--why S" "hook why"]
+   ["-g" "--gate G" "gate (default advisory)"]
+   ["--priority N" "priority"]
+   ["--timeout-ms N" "timeout ms"]])
+
 (defn- cmd-hook [args]
-  (let [{:keys [positional flags]} (parse-args args)
+  (let [{:keys [positional flags]} (parse-args hook-spec args)
         sub (first positional)
         root (find-project-root)
         hd (open-db root)
@@ -149,8 +158,19 @@
       "remove" (fipp/pprint (h/hook-remove! hd (second positional)))
       (usage))))
 
+(def ^:private task-spec
+  [["-s" "--scope S" "scope rel path"]
+   ["-t" "--title S" "task title"]
+   ["-b" "--body S" "task body"]
+   ["-p" "--priority P" "priority (default normal)"]
+   ["--epic ID" "epic id"]
+   ["--manifest EDN" "manifest (EDN)"]
+   ["--assignee A" "assignee"]
+   ["--dedup-key K" "dedup key"]
+   ["--status S" "status filter"]])
+
 (defn- cmd-task [args]
-  (let [{:keys [positional flags]} (parse-args args)
+  (let [{:keys [positional flags]} (parse-args task-spec args)
         sub (first positional)
         rest (rest positional)]
     (case sub
@@ -178,8 +198,11 @@
                                              (or (flag flags :status) (second rest))))
       (usage))))
 
+(def ^:private hooks-for-spec
+  [["-s" "--scope S" "scope rel path"]])
+
 (defn- cmd-hooks-for [args]
-  (let [{:keys [positional flags]} (parse-args args)
+  (let [{:keys [positional flags]} (parse-args hooks-for-spec args)
         root (find-project-root)
         hd (open-db root)
         p (current-project hd root)]
@@ -205,8 +228,12 @@
   [root task-id & {:keys [manifest exec]}]
   (run/run-task! root task-id :manifest manifest :exec exec))
 
+(def ^:private run-spec
+  [["-m" "--manifest FILE" "manifest file (EDN)"]
+   ["-e" "--exec K" "exec backend: shell|sandbox"]])
+
 (defn- cmd-run [args]
-  (let [{:keys [positional flags]} (parse-args args)
+  (let [{:keys [positional flags]} (parse-args run-spec args)
         task-id (first positional)
         root (find-project-root)
         manifest (when-let [f (flag flags :manifest)] (edn/read-string (slurp f)))]
@@ -221,8 +248,15 @@
 
 ;; -- improve: the self-improvement gate --------------------------------------
 
+(def ^:private improve-spec
+  [["-p" "--proposer K" "proposer: budget|model"]
+   ["-d" "--delta N" "budget delta"]
+   ["--model M" "model name"]
+   ["--base-url U" "base url"]
+   ["-n" "--n N" "number of trials"]])
+
 (defn- cmd-improve [args]
-  (let [{:keys [positional flags]} (parse-args args)
+  (let [{:keys [positional flags]} (parse-args improve-spec args)
         task-id (first positional)
         root (find-project-root)]
     (if-not task-id
@@ -257,8 +291,14 @@
               :else v)))
    {} m))
 
+(def ^:private config-spec
+  [["--check" "validate the settings.json surface"]
+   ["-p" "--provider P" "provider name"]
+   ["-r" "--role R" "role name"]
+   ["-a" "--agent A" "agent name"]])
+
 (defn- cmd-config [args]
-  (let [{:keys [positional flags]} (parse-args args)
+  (let [{:keys [positional flags]} (parse-args config-spec args)
         sub (first positional)
         root (try (find-project-root) (catch Exception _ nil))
         opts (cond-> {} root (assoc :project-root root))
@@ -307,8 +347,11 @@
 
 ;; -- world: the jolt-image migration surface ----------------------------------
 
+(def ^:private world-spec
+  [["-d" "--dir D" "session directory"]])
+
 (defn- cmd-world [args]
-  (let [{:keys [positional flags]} (parse-args args)
+  (let [{:keys [positional flags]} (parse-args world-spec args)
         sub (first positional)
         root (try (find-project-root) (catch Exception _ (invocation-cwd)))
         dir (or (flag flags :dir) (str root "/.faraday/session"))]
