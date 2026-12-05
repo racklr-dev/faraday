@@ -19,6 +19,7 @@
             [ensemble.application :as app]
             [ensemble.actor :as act]
             [ensemble.logger :as logger]
+            [faraday.ensemble.egress :as egress]
             [jolt.sandbox :as sb]
             [clojure.string :as str]))
 
@@ -126,6 +127,10 @@
       ;; actually boots via vm/start!), so a boot failure surfaces now
       (let [h (or handle (sb/make-sandbox (:opts this)))]
         (sb/warm! h)
+        ;; apply the static egress baseline from settings.json so the sandbox
+        ;; is not fail-closed when the operator configured an allow-list
+        (doseq [ep (egress/egress-pairs (:egress (:opts this)))]
+          (sb/add-egress! h ep))
         [:reply :warm (assoc st :handle h)])
       :exec
       ;; the SSH exec is blocking (Process.waitFor + stream deref); run it on a

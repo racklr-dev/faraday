@@ -6,6 +6,7 @@
   (:require [clojure.string :as str]
             [faraday.harness :as h]
             [faraday.harness.bootstrap :as bootstrap]
+            [faraday.harness.boot-heal :as boot-heal]
             [faraday.harness.config :as config]
             [faraday.harness.exec :as exec]
             [faraday.ensemble :as ensemble]
@@ -145,14 +146,22 @@
                                                           (println "  boot " (name stage) "…")))}))
         _ (when sandbox
             ;; capture the guest serial console + libkrun logs so a failed
-            ;; boot is visible in ~/.cache/faraday/boot.log, not a silent hang
-            (host/setenv! "JOLT_RUNNER_LOG" (str (System/getProperty "user.home") "/.cache/faraday/boot.log"))
-            (binding [*out* *err*] (println "warming sandbox VM (first boot)…"))
-            (when-let [err ((:warm! sandbox))]
+            ;; boot is visible in ~/.cache/faraday/boot.log, not a silent hang.
+            ;; Ensure the dir exists first: the runner redirects its output to
+            ;; this path and Java's ProcessBuilder will not create the parent.
+            (let [boot-log (boot-heal/ensure-boot-log-dir!)]
+              (host/setenv! "JOLT_RUNNER_LOG" boot-log)
               (binding [*out* *err*]
-                (println "⚠ faraday: could not warm the sandbox VM — " err)
-                (println "   retry, or run with --exec shell to use host exec."))
-              (System/exit 1)))
+                (println "warming sandbox VM (first boot)…")
+                (println "  (boot log: " boot-log ")"))
+              (when-let [err ((:warm! sandbox))]
+                (binding [*out* *err*]
+                  (println "⚠ faraday: could not warm the sandbox VM — " err)
+                  (when-let [tail (boot-heal/boot-log-tail boot-log 40)]
+                    (println "   --- last boot.log lines ---")
+                    (println tail))
+                  (println "   retry, or run with --exec shell to use host exec."))
+                (System/exit 1))))
         sandbox-ctx (when sandbox
                       (str "Tools run in a jolt-sandbox microVM (alpine); the workspace is mounted at its own host path, so host paths work inside"
                            (when (:nix-flake sandbox-cfg)

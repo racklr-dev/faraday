@@ -61,3 +61,19 @@ Feature: Sandbox pool (OTP ensemble)
     When I make the next boot succeed
     And I acquire another worker
     Then the fresh worker runs
+
+    @covered-by faraday.ensemble.egress/egress-pairs
+    @covered-by-writ faraday.ensemble-spec
+    @covered-by-test faraday.ensemble-test/egress-pairs-cross-product
+  Scenario: the static egress allow-list maps to domain:port pairs
+    Given a fresh policy context
+    Given a static egress config allowing github.com and pypi.org on ports 80 and 443
+    When I compute the egress pairs
+    Then the allow pairs cover each domain on each port
+
+    @covered-by faraday.ensemble/warm
+  Scenario: warming applies the configured egress allow-list
+    Given a fresh policy context
+    Given a fake sandbox pool with egress github.com on ports 80 and 443
+    When I warm the pool
+    Then the sandbox applied egress github.com on ports 80 and 443
