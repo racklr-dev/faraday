@@ -15,6 +15,10 @@
  ;; concat of every delta) rather than just the fixed SSE fixture.
  :deps {org.clojure/test.check {:mvn/version "1.1.1"}
 
+        org.clojure/tools.cli {:mvn/version "1.0.219"}
+
+        fipp/fipp {:mvn/version "0.6.26"}
+
         io.defsquare/scenari {:mvn/version "2.0.2"}
 
         racklr-dev/jolt-markdown

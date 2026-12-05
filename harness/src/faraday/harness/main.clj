@@ -16,6 +16,7 @@
             [faraday.harness.supervisor :as sup]
             [faraday.harness.model-proposer :as mp]
             [faraday.harness.chat :as chat]
+            [faraday.harness.cli :as cli]
             [faraday.harness.config :as config]
             [faraday.harness.llm :as llm]
             [faraday.harness.image :as image]
@@ -82,48 +83,7 @@
       (throw (ex-info (str "no project registered for " root "; run `faraday init`") {}))))
 
 (defn- usage []
-  (println (str "faraday — the harness CLI\n"
-                "\n"
-                "usage: jolt -M:harness -- <command> [args]   (or bin/faraday <command> [args])\n"
-                "\n"
-                "  init   --root <dir> [--name N] [--default-manifest M]\n"
-                "         create .faraday/harness.db and register the project\n"
-                "  project [add]        show (or add) the project for cwd\n"
-                "  scope  add --rel-path src/db [--meta EDN] [--root]\n"
-                "  scope  list\n"
-                "  scope  set-meta --rel-path src/db --meta EDN\n"
-                "  hook   add --scope src --cell step --position post --kind slop-cop\n"
-                "              --how EDN --why S [--gate blocking] [--priority N]\n"
-                "  hook   list | enable ID | disable ID | remove ID\n"
-                "  task   add --scope src --title S [--body S] [--priority high]\n"
-                "              [--epic ID] [--manifest EDN]\n"
-                "  task   list [--status open] | show ID | start ID | close ID\n"
-                "  hooks-for <rel-path>   reify the scope's nested hooks as loop-as-data\n"
-                "  run    <task-id> [--manifest file.edn] [--exec shell|sandbox]\n"
-                "         fire the task's hooks around a yieldable scheduler loop, record\n"
-                "         hook_runs, and finalize the honesty invariant; --exec sandbox runs\n"
-                "         tools in a warm faraday-pool microVM (needs /dev/kvm), shell runs\n"
-                "         them on the host (default)\n"
-                "  improve <task-id> [--n N] [--delta D] [--proposer budget|model]\n"
-                "         observe the task's loop run, propose a manifest rewrite, and gate it\n"
-                "         (validate + soak + rollback); persists the winner to the task.\n"
-                "         --proposer model uses faraday.harness.model-proposer; the key is\n"
-                "         resolved from FARADAY_LLM_API_KEY/DEEPSEEK_API_KEY env, then\n"
-                "         ~/.faraday/settings.json, then ~/.nodecode/auth.json\n"
-                "  board                  kanban by status\n"
-                "  chat    [--model M] [--base-url U] [--system S] [--wrap N]\n"
-                "          [--thread ID] [--exec sandbox|shell]\n"
-                "          [--mount host:guest[:ro|rw]]... a chat TUI\n"
-                "          over the DeepSeek completions API (glimmer-tui); tools run\n"
-                "          in a jolt-sandbox microVM by default, with ~/.faraday and\n"
-                "          ~/.nodecode mounted at the sandbox user's home when present\n"
-                "  config [provider P | role R | agent A | model-step] [--check]\n"
-                "          print (or validate) the resolved settings.json surface:\n"
-                "          providers, roles, agents, and the escalation ladder\n"
-                "  world   scan | dump | restore [path] | stubs\n"
-                "          jolt.image migration: dump the whole faraday process to a\n"
-                "          portable world.jimg, restore it in another process, and list\n"
-                "          the open resources that travelled as stubs\n")))
+  (println (cli/help-text cli/commands)))
 
 ;; -- commands ----------------------------------------------------------------
 

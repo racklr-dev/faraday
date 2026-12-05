@@ -27,6 +27,7 @@
             [faraday.harness :as h]
             [faraday.harness.image :as image]
             [faraday.harness.shutdown :as sd]
+            [faraday.harness.cli :as cli]
             [jolt.gherkin :as g]
             [jolt.sandbox :as sb]
             [faraday.harness.app :as app]
@@ -641,7 +642,14 @@
     (fn [] (assert! (empty? (sd/leaked [:sampler] [:sampler])) "a resource leaked on exit"))]
    [#"^Then an unstopped resource is a leak$"
     (fn [] (assert! (= [:gateway] (sd/leaked [:sampler :gateway] [:sampler]))
-                    "an unstopped resource did not leak"))]])
+                    "an unstopped resource did not leak"))]
+
+   ;; ---- cli: self-documenting help -------
+   [#"^Then the CLI help lists every command$"
+    (fn [] (assert! (every? #(str/includes? (cli/help-text cli/commands) (:name %)) cli/commands)
+                    "the CLI help omitted a command"))]
+   [#"^Then the command list includes serve$"
+    (fn [] (assert! (some #(= "serve" (:name %)) cli/commands) "serve is not a documented command"))]])
 
 ;; Gherkin's And inherits the prior keyword, but jolt.gherkin keeps the keyword
 ;; literal in the step text — so each step-def regex is widened to accept any
