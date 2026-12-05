@@ -96,7 +96,7 @@
       _ (reset! injected-ctx nil)
       _ (h/hook-add! hd {:project-id (:id project) :scope-id (:id src)
                          :cell :finalize :position :pre :kind :gate
-                         :how {:predicate 'jolt.test.gates/spy-gate}
+                         :how {:predicate 'faraday.gates-test/spy-gate}
                          :why "spy the injected ctx" :gate :advisory})
       task (h/task-add! hd {:project-id (:id project) :scope-id (:id src) :title "run me"})
       out (main/run-task! root (:id task))]
