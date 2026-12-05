@@ -17,6 +17,20 @@
   share of the window (nodecode *context-eviction-trigger-ratio*)."
   0.85)
 
+(def context-target
+  "march bounded_context: the operating context budget in tokens, deliberately
+  below the model's max window, so compression fires at the 75% trigger and a
+  long task folds (head + summary + tail) instead of force-stopping."
+  250000)
+
+(defn bounded-context-budget
+  "march bounded_context: min(model_window, context_target). The effective
+  budget the loop compacts against — never the raw model window. nil when no
+  window is known."
+  [model-window]
+  (when (number? model-window)
+    (min model-window context-target)))
+
 (def calibration
   "\"provider/model\" -> the newest round's measured prompt tokens over its
   estimated tokens (nodecode *context-estimate-calibration*). In-image only:
@@ -119,9 +133,10 @@
   :context-tokens-operator-p (true when the prior is explicit operator config)."
   ([cfg] (effective-context-budget windows cfg))
   ([state cfg]
-   (context-window-belief state (:provider cfg) (:model cfg)
-                          (:context-tokens cfg)
-                          (:context-tokens-operator-p cfg))))
+   (bounded-context-budget
+    (context-window-belief state (:provider cfg) (:model cfg)
+                           (:context-tokens cfg)
+                           (:context-tokens-operator-p cfg)))))
 
 (defn context-window-floor
   "The largest prompt the server has processed for (PROVIDER, MODEL): the

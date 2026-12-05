@@ -5,6 +5,7 @@
 (ns faraday.calculus-summary-spec
   (:require [clojure.string :as str]
             [faraday.calculus.summary :as s]
+            [faraday.calculus.delimiter :as delimiter]
             [writ.spec :refer [spec ann refine law graph]]))
 
 (spec faraday.calculus.summary {:require :tested})
@@ -33,9 +34,9 @@
     (and (str/includes? (s/build-summary-prompt turns budget focus) "Active Task")
          (str/includes? (s/build-summary-prompt turns budget focus) "Blocked"))))
 
-;; the prompt wraps the turns: it opens with the fixed preamble and ends with
-;; the transcript text it was handed
+;; the prompt wraps the turns in the reference-material fence
 (law prompt-wraps-the-turns
   (forall [turns String]
     (and (str/starts-with? (s/build-summary-prompt turns 200 "") "Compress the session transcript")
-         (str/ends-with? (s/build-summary-prompt turns 200 "") turns))))
+         (str/includes? (s/build-summary-prompt turns 200 "") delimiter/open-delimiter)
+         (str/ends-with? (s/build-summary-prompt turns 200 "") delimiter/close-delimiter))))

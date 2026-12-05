@@ -44,3 +44,10 @@ Feature: Context calculus (budget, summary, prune)
     Given a fresh policy context
     When I prune a read of 10 chars with threshold 100
     Then the pruned output is unchanged
+
+    @covered-by faraday.calculus.delimiter/wrap-reference
+    @covered-by-writ faraday.calculus-delimiter-spec
+  Scenario: reference material is fenced against injection
+    Given a fresh policy context
+    When I wrap data as reference material
+    Then it is fenced with the OPEN and CLOSE markers

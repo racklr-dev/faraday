@@ -223,6 +223,8 @@
                  (= "read_file" name) (tools/read-file proj-root args)
                  (= "edit_file" name) (tools/edit-file proj-root args)
                  (= "write_file" name) (tools/write-file proj-root args)
+                 (= "grep" name) (tools/grep proj-root args)
+                 (= "outline" name) (tools/outline proj-root args)
                  (= "list_tools" name) (tools/list-tools)
 
                  (= "sandbox_status" name)

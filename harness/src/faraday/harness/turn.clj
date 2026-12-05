@@ -14,6 +14,7 @@
 (ns faraday.harness.turn
   (:require [clojure.string :as str]
             [faraday.agent.mw :as mw]
+            [faraday.agent.failure :as failure]
             [faraday.agent.turn :as turn]
             [faraday.harness.guard :as guard]
             [faraday.harness.llm :as llm]
@@ -79,6 +80,14 @@
        (when (some? (:exit e)) (str ", exit " (:exit e)))
        (when (seq (:error e)) (str ", error: " (:error e)))
        ":\n" (or (:text e) "")))
+
+(defn tool-result-text
+  "Combine a tool run's stdout and stderr into one text block, stderr labeled,
+  so a failed run_shell surfaces its real error. The old (or stdout stderr)
+  hid stderr whenever stdout was non-empty."
+  [stdout stderr]
+  (str (when (seq stdout) stdout)
+       (when (seq stderr) (str (when (seq stdout) "\n") "[stderr]\n" stderr))))
 
 (defn- fold-summary
   "A deterministic one-line summary of the folded entries: counts, errors, and
@@ -190,9 +199,11 @@
 
 (defn- truncate-tool-out
   "Cap a tool's output so a whole-file dump cannot flood the model's context.
-  The marker tells the model to re-read the needed part with sed/grep. The
-  truncate decision is a faraday.policy hook (:output/should-truncate) so a
-  verified policy (P3) can shape outputs; the truncation mechanism stays here."
+  Keeps the head and tail and drops the middle, with a marker steering the
+  model to outline (the form map), read_file {:start :end} (a range), or grep
+  (a symbol) instead of re-dumping. The truncate decision is a faraday.policy
+  hook (:output/should-truncate) so a verified policy (P3) can shape outputs;
+  the truncation mechanism stays here."
   [s & {:keys [policy]}]
   (let [p (policy/resolve-policy policy)
         s (str s)
@@ -204,11 +215,14 @@
          max-lines max-chars)
       (cond
         (> (count lines) max-lines)
-        (str (str/join "\n" (take max-lines lines))
-             "\n… [truncated " (- (count lines) max-lines) " more lines — use sed -n / grep -n for the part you need]")
+        (let [head (quot max-lines 2)
+              tail (- max-lines head 1)]
+          (str (str/join "\n" (take head lines))
+               "\n… [" (- (count lines) head tail) " lines in the middle omitted — use outline for the form map, read_file {:start :end} for a range, or grep for a symbol]"
+               "\n" (str/join "\n" (take-last tail lines))))
         :else
         (str (subs s 0 max-chars)
-             "\n… [truncated — use sed -n / grep -n for the part you need]"))
+             "\n… [truncated — use outline / read_file / grep for the part you need]"))
       s)))
 
 (defn- force-final-answer!
@@ -233,6 +247,14 @@
     (emit! state (stream/completion text))
     (swap! state assoc :busy? false :error nil)
     text))
+
+(defn run-batch
+  "Run (f item) for each item concurrently (jolt future snapshots the dynamic
+  bindings), returning the per-item entry seqs flattened in item order. This is
+  the fan-out behind the chat's multi-tool batch: execution overlaps, the
+  transcript stays ordered."
+  [f items]
+  (vec (mapcat identity (mapv deref (mapv (fn [it] (future (f it))) items)))))
 
 (defn run-turn!
   "Drive one agentic turn: loop model call -> tool exec until the model answers.
@@ -280,7 +302,7 @@
                                        {:role :tool-result :name name
                                         :status (:status res)
                                         :exit (:exit res)
-                                        :text (truncate-tool-out (or (:stdout res) (:stderr res) "") :policy policy*)
+                                        :text (truncate-tool-out (tool-result-text (:stdout res) (:stderr res)) :policy policy*)
                                         :error (:error res)
                                         :fatal? (true? (:fatal? res))
                                         :interrupted? (true? (:interrupted? res))
@@ -359,15 +381,9 @@
                          "A few tool turns left: start editing now; only read a file if one targeted read unblocks the edit."
                          :else nil))
         error-note (fn [es]
-                     (let [tail (vec (take-last 2 es))]
-                       (when (and (= 2 (count tail))
-                                  (every? #(and (= :tool-result (:role %))
-                                                (= :error (:status %)))
-                                          tail))
-                         (str "Your last 2 tool calls both errored"
-                              (when-let [codes (seq (keep :exit tail))]
-                                (str " (exit " (str/join ", " codes) ")"))
-                              ". Stop and reconsider: prefer read_file/edit_file over sed/grep, each argv element is already one argument (do not wrap in sh -c unless necessary), and run one simple command to verify before the next attempt."))))
+                     (let [streak (failure/failure-streak es)]
+                       (when (failure/should-reflect? streak failure/failure-threshold)
+                         (failure/reflection-nudge streak))))
         stall-note (fn [es stall progressed?]
                      (when (and progressed?
                                 (>= stall (dec max-stall))
@@ -423,10 +439,14 @@
                        :fatal fatal
                        :interrupted interrupted})
 
-                    ;; several tool calls (native multi-tool batch)
+                    ;; several tool calls (native multi-tool batch): fan out the
+                    ;; independent calls concurrently (jolt future snapshots the
+                    ;; dynamic bindings, so *interrupt*/*on-eval* still reach the
+                    ;; exec seam), then collect in order so the transcript stays
+                    ;; ordered while execution overlaps instead of running serially.
                     (= :tool-calls (:t t))
                     (let [tcs (:calls t)
-                          entries (vec (mapcat (fn [tc] (run-one (:name tc) (:args tc) es)) tcs))
+                          entries (run-batch (fn [tc] (run-one (:name tc) (:args tc) es)) tcs)
                           fatal (some (fn [e] (when (:fatal? e) (or (:error e) "fatal tool error"))) entries)
                           interrupted (boolean (some :interrupted? entries))]
                       {:cont (into es entries)

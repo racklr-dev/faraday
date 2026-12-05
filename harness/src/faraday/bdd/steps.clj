@@ -20,6 +20,8 @@
             [faraday.calculus.budget :as budget]
             [faraday.calculus.summary :as summary]
             [faraday.calculus.prune :as prune]
+            [faraday.calculus.delimiter :as delimiter]
+            [faraday.agent.failure :as failure]
             [faraday.ledger :as ledger]
             [faraday.contracts :as contracts]
             [faraday.harness.exec :as exec]
@@ -28,6 +30,7 @@
             [faraday.harness :as h]
             [faraday.harness.boot-heal :as boot-heal]
             [faraday.harness.image :as image]
+            [faraday.harness.scan :as scan]
             [faraday.harness.shutdown :as sd]
             [faraday.harness.cli :as cli]
             [jolt.gherkin :as g]
@@ -153,6 +156,66 @@
   [;; ---- scenario state reset ----
    [#"^Given a fresh policy context$"
     (fn [] (reset! ctx {}) true)]
+
+   ;; ---- failure reflection (dirge failure_tracker) ----
+   [#"^Given three errored tool results$"
+    (fn []
+      (swap! ctx assoc :entries
+             [{:role :tool-call :name "run_shell"}
+              {:role :tool-result :status :error}
+              {:role :tool-call :name "run_shell"}
+              {:role :tool-result :status :error}
+              {:role :tool-call :name "run_shell"}
+              {:role :tool-result :status :error}])
+      true)]
+   [#"^Given two errors then a success then one error$"
+    (fn []
+      (swap! ctx assoc :entries
+             [{:role :tool-result :status :error}
+              {:role :tool-result :status :error}
+              {:role :tool-result :status :ok}
+              {:role :tool-result :status :error}])
+      true)]
+   [#"^When I compute the failure streak$"
+    (fn [] (swap! ctx assoc :streak (failure/failure-streak (:entries @ctx))) true)]
+   [#"^Then the streak is (.+)$"
+    (fn [n] (assert! (= (parse-long! n) (:streak @ctx)) "wrong streak"))]
+   [#"^Then the loop should reflect$"
+    (fn [] (assert! (failure/should-reflect? (:streak @ctx) 3) "should have reflected"))]
+   [#"^Then the loop should not reflect$"
+    (fn [] (assert! (not (failure/should-reflect? (:streak @ctx) 3)) "should not have reflected"))]
+
+   ;; ---- delimiter safety (march delimiter_safety) ----
+   [#"^When I wrap (.+) as reference material$"
+    (fn [m] (swap! ctx assoc :wrapped (delimiter/wrap-reference m)) true)]
+   [#"^Then it is fenced with the OPEN and CLOSE markers$"
+    (fn []
+      (assert! (and (str/starts-with? (:wrapped @ctx) delimiter/open-delimiter)
+                    (str/ends-with? (:wrapped @ctx) delimiter/close-delimiter))
+               "reference material was not fenced"))]
+
+   ;; ---- scan: outline + grep (file-scoping tools) ----
+   [#"^Given the source (.+)$"
+    (fn [s] (swap! ctx assoc :src (str/replace s "\\n" "\n")) true)]
+   [#"^When I outline the source$"
+    (fn [] (swap! ctx assoc :outline (scan/outline-forms (:src @ctx))) true)]
+   [#"^Then the outline has (.+) forms$"
+    (fn [n] (assert! (= (parse-long! n) (count (:outline @ctx))) "wrong form count"))]
+   [#"^Then the first form is (.+) (.+)$"
+    (fn [head name]
+      (assert! (= {:head head :name name :start 1 :end 1} (first (:outline @ctx)))
+               "first form mismatch"))]
+   [#"^Then the second form is (.+) (.+) on line (.+)$"
+    (fn [head name ln]
+      (assert! (= {:head head :name name :start (parse-long! ln) :end (parse-long! ln)}
+                  (second (:outline @ctx)))
+               "second form mismatch"))]
+   [#"^When I grep the source for (.+)$"
+    (fn [pat] (swap! ctx assoc :grep (scan/grep-lines (:src @ctx) pat)) true)]
+   [#"^Then the match is on line (.+)$"
+    (fn [ln]
+      (assert! (= [{:line (parse-long! ln) :text "the middle"}] (:grep @ctx))
+               "grep mismatch"))]
 
    ;; ---- boot-heal: self-healing boot environment ----
    [#"^Given a boot-log path whose directory is removed$"

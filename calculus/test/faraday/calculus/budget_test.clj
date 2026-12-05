@@ -115,6 +115,28 @@
        nil
        (ctx/context-window-floor (atom {}) "deepseek" "m"))
 
+;; -- bounded context (march bounded_context) ---------------------------------
+(check "context-target is 250k"
+       250000
+       ctx/context-target)
+
+(check "bounded-context-budget caps the model window at the target"
+       250000
+       (ctx/bounded-context-budget 1048576))
+
+(check "bounded-context-budget passes a smaller window through"
+       128000
+       (ctx/bounded-context-budget 128000))
+
+(check "bounded-context-budget is nil for no window"
+       nil
+       (ctx/bounded-context-budget nil))
+
+(check "effective-context-budget caps a 1M prior at 250k"
+       250000
+       (ctx/effective-context-budget (atom {})
+                                     {:provider "deepseek" :model "flash" :context-tokens 1048576}))
+
 (let [cal (atom {}) win (atom {})]
   (ctx/observe-context-floor! win :deepseek :m 9000)
   (let [r (ctx/context-estimate cal win

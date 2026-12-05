@@ -3,7 +3,8 @@
 ;; faithful_mapping); build-summary-prompt renders it into the auxiliary-LM
 ;; prompt; summary-budget clamps the summary's token allowance.
 (ns faraday.calculus.summary
-  (:require [clojure.string :as str]))
+  (:require [clojure.string :as str]
+            [faraday.calculus.delimiter :as delimiter]))
 
 (def compression-sections
   "march summary_sections, order preserved (all_sections ∧ order_preserved)."
@@ -39,4 +40,4 @@
          (when focus (str "\n\nFocus: " focus))
          (when budget (str "\nBudget: " budget " tokens"))
          "\n\nAnswer with only the summary, no preamble.\n\n"
-         turns)))
+         (delimiter/wrap-reference turns))))

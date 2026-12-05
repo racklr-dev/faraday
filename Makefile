@@ -27,7 +27,9 @@ test: kondo
 	cd agent && $(JOLT) run test/faraday/policy_test.clj
 	cd agent && $(JOLT) run test/faraday/mw_test.clj
 	cd agent && $(JOLT) run test/faraday/turn_test.clj
+	cd agent && $(JOLT) run test/faraday/failure_test.clj
 	cd harness && $(JOLT) run test/faraday/chat_test.clj
+	cd harness && $(JOLT) run test/faraday/turn_batch_test.clj
 	cd harness && $(JOLT) run test/faraday/recall_test.clj
 	cd harness && $(JOLT) run test/faraday/self_test.clj
 

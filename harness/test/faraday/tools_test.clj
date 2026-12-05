@@ -126,4 +126,28 @@
   (check-true "prompt lists edit_file" (str/includes? tp "edit_file"))
   (check-true "prompt lists write_file" (str/includes? tp "write_file")))
 
+;; -- grep / outline (file scoping) --------------------------------------------
+(let [f "foo.clj"
+      _ (spit (str root "/" f) "(ns foo.core)\n\n(defn bar [x] (+ x 1))\n(def ^:private answer 42)\n")]
+  (let [r (tools/outline root {:path f})]
+    (check "outline ok" :ok (:status r))
+    (check-true "outline names the defn" (str/includes? (:stdout r) "bar"))
+    (check-true "outline names the metadata'd def" (str/includes? (:stdout r) "answer"))
+    (check-true "outline drops ^metadata from the name" (not (str/includes? (:stdout r) "^:private"))))
+  (let [r (tools/grep root {:pattern "defn bar" :path f})]
+    (check "grep ok" :ok (:status r))
+    (check-true "grep finds the defn with a line number" (str/includes? (:stdout r) "bar"))
+    (check-true "grep reports path:line" (boolean (re-find #"foo\.clj:\d+:" (:stdout r))))))
+
+(check-true "grep is read-only" (contains? tools/read-only-tools "grep"))
+(check-true "outline is read-only" (contains? tools/read-only-tools "outline"))
+
+(let [ots (tools/openai-tools)]
+  (check-true "openai tools include grep" (boolean (some #(= "grep" (get-in % [:function :name])) ots)))
+  (check-true "openai tools include outline" (boolean (some #(= "outline" (get-in % [:function :name])) ots))))
+
+(let [tp (tools/tool-prompt)]
+  (check-true "prompt lists grep" (str/includes? tp "grep"))
+  (check-true "prompt lists outline" (str/includes? tp "outline")))
+
 (println "ALL TOOLS TESTS PASSED")

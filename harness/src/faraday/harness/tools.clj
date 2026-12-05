@@ -6,6 +6,7 @@
 ;; .faraday/harness.db.
 (ns faraday.harness.tools
   (:require [faraday.harness :as h]
+            [faraday.harness.scan :as scan]
             [faraday.ensemble :as ensemble]
             [clojure.string :as str]))
 
@@ -68,7 +69,7 @@
 
 (def read-only-tools
   #{"board" "task_list" "task_show" "scope_list" "hook_list" "hooks_for" "sandbox_status" "read_file"
-    "list_tools" "cells" "cell_show" "loop_get" "snapshot" "restore" "improvements" "improvement_show" "session_recall"})
+    "grep" "outline" "list_tools" "cells" "cell_show" "loop_get" "snapshot" "restore" "improvements" "improvement_show" "session_recall"})
 
 (defn dispatch
   "Run a chat tool. `hd` is the harness DB, `root` the project root, `pool-handle`
@@ -115,6 +116,11 @@
       "task_set_status"
       (let [t (h/task-set-status! hd (:id args) (:status args))]
         (if t (ok (str (:id t) " -> " (:status t)))
+            (err (str "no task " (:id args)))))
+
+      "task_set_body"
+      (let [t (h/task-set-body! hd (:id args) (:body args))]
+        (if t (ok (str (:id t) " body updated"))
             (err (str "no task " (:id args)))))
 
       "scope_list"
@@ -225,6 +231,93 @@
     (catch Exception e
       (assoc (err (str "write_file failed: " (or (ex-message e) "?"))) :progress? false))))
 
+;; -- structured search/navigation tools (grep / outline) ---------------------
+;; grep regex-searches the project tree and outline maps a file's top-level
+;; forms to line ranges; both are read-only and return the run_shell shape.
+
+(def ^:private skip-path-dirs
+  [".git" ".faraday" "target" "node_modules" ".cpcache" ".scratch" "dist" "build"])
+
+(defn- walk-files
+  "Regular files under `dir` (recursive), skipping VCS/build/cache dirs; when
+  `glob` is given (e.g. \"*.clj\") keep only files whose name matches it."
+  [dir glob]
+  (let [re (when glob
+             (re-pattern (str "^" (str/replace (str/replace (str glob) "." "\\.") "*" ".*") "$")))
+        files (->> (file-seq dir)
+                   (filter #(.isFile ^java.io.File %))
+                   (remove (fn [^java.io.File f]
+                             (some #(str/includes? (.getPath f) (str "/" % "/"))
+                                   skip-path-dirs))))]
+    (if re
+      (filter (fn [^java.io.File f] (boolean (re-find re (.getName f)))) files)
+      files)))
+
+(defn- rel-to
+  "The path of `path` relative to `root` (falling back to the absolute path)."
+  [root path]
+  (let [r (.getCanonicalPath (java.io.File. (str root)))
+        p (.getCanonicalPath (java.io.File. (str path)))]
+    (if (str/starts-with? p r)
+      (let [sub (subs p (count r))]
+        (if (str/starts-with? sub "/") (subs sub 1) sub))
+      p)))
+
+(defn grep
+  "grep: regex-search `:pattern` over the project (or a `:path`), returning
+  `rel-path:line: text` for each match (with `:context` surrounding lines
+  marked `line-`). Optional `:glob` (e.g. \"*.clj\"), `:ignore-case`, `:max`."
+  [root args]
+  (try
+    (let [pattern (str (:pattern args))]
+      (when (str/blank? pattern) (throw (ex-info "grep: :pattern is required" {})))
+      (let [re (re-pattern (if (:ignore-case args) (str "(?i)" pattern) pattern))
+            base (file-path root (:path args))
+            target (java.io.File. base)
+            ctx (or (:context args) 0)
+            glob (:glob args)
+            max-matches (or (:max args) 200)
+            files (cond
+                    (.isFile target) [target]
+                    (.isDirectory target) (walk-files target glob)
+                    :else (throw (ex-info (str "grep: " base " does not exist") {})))
+            hits (loop [fs (seq files) acc []]
+                   (if (or (empty? fs) (>= (count acc) max-matches))
+                     acc
+                     (let [f (first fs)
+                           rel (rel-to root f)
+                           lines (vec (str/split-lines (slurp f)))
+                           idxs (keep-indexed (fn [i l] (when (re-find re l) i)) lines)]
+                       (recur (rest fs)
+                              (into acc (mapcat (fn [i]
+                                                  (for [k (range (max 0 (- i ctx))
+                                                                 (min (count lines) (+ i ctx 1)))]
+                                                    (str rel ":" (inc k) (if (= k i) ":" "-") " " (nth lines k))))
+                                                idxs))))))]
+        (assoc (ok (str (count (distinct hits)) " matches in " (count files) " files\n"
+                        (str/join "\n" (take max-matches (distinct hits)))))
+               :progress? false)))
+    (catch Exception e
+      (assoc (err (str "grep failed: " (or (ex-message e) "?"))) :progress? false))))
+
+(defn outline
+  "outline: the top-level forms of the file at `:path`, as `L..R  head  name`
+  lines — the map the model reads before read_file of the exact range."
+  [root args]
+  (try
+    (let [path (file-path root (:path args))
+          f (java.io.File. path)]
+      (if-not (.isFile f)
+        (assoc (err (str "outline: " path " does not exist")) :progress? false)
+        (let [forms (scan/outline-forms (slurp f))]
+          (assoc (ok (str (count forms) " top-level forms in " (str (:path args)) "\n"
+                          (str/join "\n" (map (fn [{:keys [start end head name]}]
+                                                (format "%4d..%-4d %-10s %s" start end head (or name "")))
+                                              forms))))
+                 :progress? false))))
+    (catch Exception e
+      (assoc (err (str "outline failed: " (or (ex-message e) "?"))) :progress? false))))
+
 (def tool-specs
   "The tools: name, one-line description, the prompt args shape, and the JSON
   schema for OpenAI-style native function calling."
@@ -248,6 +341,19 @@
     :desc "write the whole file at :path with :content (creates parent dirs, overwrites)"
     :args "{:path ... :content ...}"
     :parameters (req {:path {:type "string"} :content {:type "string"}} ["path" "content"])}
+   {:name "grep"
+    :desc "regex-search the project (or :path) for :pattern, returning path:line: text — prefer over run_shell grep"
+    :args "{:pattern regex :path rel/or/abs :glob \"*.clj\" :context 2 :ignore-case true :max 200}"
+    :parameters (req {:pattern {:type "string"}
+                      :path {:type "string"}
+                      :glob {:type "string"}
+                      :context {:type "integer"}
+                      :ignore-case {:type "boolean"}
+                      :max {:type "integer"}} ["pattern"])}
+   {:name "outline"
+    :desc "map a file's top-level forms to line ranges (L..R head name) — read this before read_file of a specific range"
+    :args "{:path rel/or/abs}"
+    :parameters (req {:path {:type "string"}} ["path"])}
    {:name "list_tools"
     :desc "list every available tool with its args shape"
     :args "{}"
@@ -323,6 +429,10 @@
     :desc "move a task (open|in_progress|blocked|done|cancelled)"
     :args "{:id \"...\" :status \"in_progress\"}"
     :parameters (req {:id {:type "string"} :status {:type "string"}} ["id" "status"])}
+   {:name "task_set_body"
+    :desc "rewrite a task's body text in place (e.g. clear a stale blocker note)"
+    :args "{:id \"...\" :body \"...\"}"
+    :parameters (req {:id {:type "string"} :body {:type "string"}} ["id" "body"])}
    {:name "scope_list"
     :desc "list the project's folder scopes"
     :args "{}"
