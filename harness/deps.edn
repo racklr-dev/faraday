@@ -71,7 +71,7 @@
 
         racklr-dev/jolt-sandbox
         {:git/url "https://github.com/racklr-dev/jolt-sandbox"
-         :git/sha "d1033c4c6be81d1c1fb53e1ef00c8027958eaaf1"}
+         :git/sha "29de1d7a198f3a22c808953ac1d3996c2841cdf0"}
 
         jolt-lang/jolt-pty
         {:git/url "https://github.com/racklr-dev/jolt-pty"
