@@ -1,8 +1,12 @@
 #!/bin/sh
-# faraday - the harness CLI. Resolve the repo root (the dir holding this bin/)
-# and inject the :harness alias via -Sdeps with an absolute local/root, so
-# jolt resolves deps from any cwd without changing directory; the CLI's
-# project discovery then starts from the caller's cwd.
+# faraday - the CLI. Resolve the repo root (the dir holding this bin/) and
+# inject :harness and :serve aliases via -Sdeps with absolute local/roots, so
+# jolt resolves deps from any cwd without changing directory; project
+# discovery then starts from the caller's cwd.
+#
+#   faraday             harness CLI (scopes/hooks/tasks/board/chat/...)
+#   faraday serve       web dashboard -> http://127.0.0.1:8787
+#   faraday serve tui   dashboard in the terminal
 SCRIPT=$0
 while [ -L "$SCRIPT" ]; do
   LINK=$(readlink "$SCRIPT")
@@ -13,4 +17,16 @@ while [ -L "$SCRIPT" ]; do
 done
 ROOT=$(CDPATH= cd -- "$(dirname -- "$SCRIPT")/.." && pwd)
 export FARADAY_HARNESS_DIR="$ROOT/harness"
-exec jolt -Sdeps "$(printf '{:aliases {:harness {:extra-deps {racklr-dev/faraday-harness {:local/root "%s/harness"}} :main-opts ["-m" "faraday.harness.main"]}}}' "$ROOT")" -M:harness -- "$@"
+export FARADAY_CONSOLE_DIR="$ROOT/console"
+
+DEPS="$(printf '{:aliases {:harness {:extra-deps {racklr-dev/faraday-harness {:local/root "%s/harness"}} :main-opts ["-m" "faraday.harness.main"]} :serve {:extra-deps {racklr-dev/faraday-console {:local/root "%s/console"}} :main-opts ["-m" "faraday.console.main"]}}}' "$ROOT" "$ROOT")"
+
+case "$1" in
+  serve)
+    shift
+    exec jolt -Sdeps "$DEPS" -M:serve -- "$@"
+    ;;
+  *)
+    exec jolt -Sdeps "$DEPS" -M:harness -- "$@"
+    ;;
+esac

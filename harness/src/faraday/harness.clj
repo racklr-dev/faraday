@@ -529,6 +529,16 @@
                  [status ts closed task-id])
       (task h task-id))))
 
+(defn task-set-body!
+  "Rewrite a task's body text in place. Returns the updated task, or nil when
+  the task does not exist. The write path the `task_set_body` tool drives, so a
+  stale blocker note can be corrected without dropping the task's history."
+  [h task-id body]
+  (locking (:lock h)
+    (sql/query (:conn h) "update tasks set body = ?, updated_at = ? where id = ?"
+               [(or body "") (now) task-id])
+    (task h task-id)))
+
 (defn task-set-manifest!
   "Persist a loop-as-data manifest EDN onto a task; nil clears it. Returns the
   updated task. This is the taskboard surface the supervisor writes when a

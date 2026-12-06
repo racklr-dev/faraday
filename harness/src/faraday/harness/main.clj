@@ -18,6 +18,7 @@
             [faraday.harness.chat :as chat]
             [faraday.harness.cli :as cli]
             [faraday.harness.config :as config]
+            [faraday.harness.gateway :as gateway]
             [faraday.harness.llm :as llm]
             [faraday.harness.image :as image]
             [clojure.edn :as edn]
@@ -396,6 +397,7 @@
           "improve" (cmd-improve (rest args))
           "board" (cmd-board (rest args))
           "chat" (chat/cmd-chat (rest args))
+          "gateway" (gateway/cmd-gateway (rest args))
           "config" (cmd-config (rest args))
           "world" (cmd-world (rest args))
           "help" (usage)

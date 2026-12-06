@@ -19,7 +19,8 @@
    {:name "chat" :summary "a chat TUI over the DeepSeek completions API"}
    {:name "config" :summary "print or validate the resolved settings.json surface"}
    {:name "world" :summary "jolt.image migration: scan/dump/restore/stubs"}
-   {:name "serve" :summary "web dashboard gateway (systemd-managed; deploy/faraday-gateway.service)"}])
+   {:name "serve" :summary "web dashboard -> http://127.0.0.1:8787 (manage it with `faraday gateway`)"}
+   {:name "gateway" :summary "manage the web gateway as a user service (on/off/restart/status)"}])
 
 (defn command-names
   "The ordered command names."
