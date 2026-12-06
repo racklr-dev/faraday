@@ -262,6 +262,11 @@
 
                  (= "snapshot" name) (snapshot-tool @stores thread-id)
                  (= "restore" name) (restore-tool @stores thread-id args)
+                 (= "load_skill" name) (tools/load-skill-tool proj-root args)
+                 (= "skills" name) (tools/skills-tool)
+
+                 ;; a loaded skill tool (falls through when name is not a skill)
+                 (tools/skill-exec name args)
 
                  :else (tools/dispatch @hd proj-root @pool-ref name args)))
         opts (cond-> {:exec exec :session @stores :thread-id thread-id

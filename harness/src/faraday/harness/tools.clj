@@ -7,6 +7,7 @@
 (ns faraday.harness.tools
   (:require [faraday.harness :as h]
             [faraday.harness.scan :as scan]
+            [faraday.harness.skill :as skill]
             [faraday.ensemble :as ensemble]
             [clojure.string :as str]))
 
@@ -452,7 +453,61 @@
    {:name "restore"
     :desc "load a jolt image (.jimg) back into this session's transcript"
     :args "{:path \".faraday/session/snapshot.jimg\"}"
+    :parameters (req {:path {:type "string"}} ["path"])}
+   {:name "skills"
+    :desc "list the loaded skills (scoped .skills/*.clj bundles: tools + guidance + hooks)"
+    :args "{}"
+    :parameters (obj {})}
+   {:name "load_skill"
+    :desc "load a .skills/*.clj file, registering its tools + hooks as new tools"
+    :args "{:path \".skills/git-ops.clj\"}"
     :parameters (req {:path {:type "string"}} ["path"])}])
+
+(defn skill-tool-specs
+  "The loaded skill tools as tool-spec maps (name/desc/args/parameters)."
+  []
+  (mapv #(select-keys % [:name :desc :args :parameters]) (skill/skill-tools)))
+
+(defn all-tool-specs
+  "The static tool-specs plus any loaded skill tools."
+  []
+  (vec (concat tool-specs (skill-tool-specs))))
+
+(defn skill-exec
+  "Run a loaded skill tool by name: (name args) -> the run_shell result shape."
+  [name args]
+  (when-let [t (skill/skill-tool name)]
+    (assoc ((:exec t) args) :progress? true)))
+
+(defn load-skill-tool
+  "load_skill: load a .skills/*.clj file, registering its tools + hooks into the
+  live harness. Returns the names of the skills it registered."
+  [root args]
+  (try
+    (let [path (file-path root (:path args))]
+      (if-not (.isFile (java.io.File. path))
+        (assoc (err (str "load_skill: " path " does not exist")) :progress? false)
+        (let [names (skill/load-skill path)
+              _ (try
+                  (when-let [hd (open root)]
+                    (when-let [p (h/project-by-root hd root)]
+                      (skill/register-skill-hooks! hd (:id p))))
+                  (catch Exception _ nil))]
+          (assoc (ok (str "loaded skill(s): " (str/join ", " names)
+                         (when-let [hs (seq (skill/skill-hooks))]
+                           (str " (+ " (count hs) " hook(s))")))
+                 :progress? true)))))
+    (catch Exception e
+      (assoc (err (str "load_skill failed: " (or (ex-message e) "?"))) :progress? true))))
+
+(defn skills-tool
+  "skills: list the loaded skill bundles (name + guidance)."
+  []
+  (let [skills (skill/loaded-skills)]
+    (assoc (ok (if (seq skills)
+                 (str/join "\n" (map (fn [s] (str (:name s) " — " (:guidance s))) skills))
+                 "(no skills loaded — load one with load_skill)"))
+           :progress? false)))
 
 (defn openai-tools
   "The OpenAI tools array (one {type function, function {name description
@@ -461,7 +516,7 @@
   (mapv (fn [{:keys [name desc parameters]}]
           {:type "function"
            :function {:name name :description desc :parameters parameters}})
-        tool-specs))
+        (all-tool-specs)))
 
 (declare tool-prompt)
 
@@ -477,7 +532,7 @@
   (str/join "\n"
             (map (fn [{:keys [name desc args]}]
                    (str "- " name " — " desc "\n    args: " args))
-                 tool-specs)))
+                 (all-tool-specs))))
 
 (defn language-prompt
   "Guidance for the run_* code-eval tools, injected into the agentic system
