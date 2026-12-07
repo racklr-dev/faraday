@@ -248,6 +248,37 @@
     (swap! state assoc :busy? false :error nil)
     text))
 
+(defn- task-focus
+  "The active task topic for the 7-section summary prompt: the first user turn's
+  content, clipped to a summary-appropriate length."
+  [es]
+  (let [first-user (first (keep (fn [e]
+                                  (when (= :user (:role e))
+                                    (or (:content e) (:text e))))
+                                es))]
+    (when (seq (str first-user))
+      (subs (str first-user) 0 (min 200 (count (str first-user)))))))
+
+(defn- compact-and-continue!
+  "The turn's tool budget ran out but it is not stalled: fold the transcript to
+  head ⊕ summary ⊕ tail (the same fold wrap-compress does), then append a
+  reflection checkpoint so the model resumes from the summary toward the goal
+  instead of the loop force-stopping with 'ran out of tool turns'. Returns the
+  new entry vector (folded + checkpoint)."
+  [{:keys [summarize on-compress! policy]} es reason]
+  (when on-compress! (on-compress! {:transcript (vec es)}))
+  (let [folded (mw/compress-entries (vec es)
+                                    :summarize summarize
+                                    :task (task-focus es)
+                                    :policy policy)
+        checkpoint {:role :user
+                    :content (str reason
+                                  " I have folded the transcript so far into the summary above "
+                                  "(full detail is still re-openable via session_recall {:ref \"#N\"}). "
+                                  "Reflect on what is done and what remains, then continue: take the next "
+                                  "concrete action now and keep going until the goal is actually finished.")}]
+    (conj folded checkpoint)))
+
 (defn run-batch
   "Run (f item) for each item concurrently (jolt future snapshots the dynamic
   bindings), returning the per-item entry seqs flattened in item order. This is
@@ -263,7 +294,7 @@
   Appends entries to `state` and clears :busy?; on a fault or stall sets :error.
   Safe to run on a worker thread (only ratom swaps, no widget touches)."
   [opts state entries]
-  (let [{:keys [call exec system max-turns max-stall max-repairs goal-fn context-budget guard cfg memory hooks summarize on-compress! thread-id crash-dir]} opts
+  (let [{:keys [call exec system max-turns max-stall max-repairs max-compactions goal-fn context-budget guard cfg memory hooks summarize on-compress! thread-id crash-dir]} opts
         ;; the execution policy (faraday.policy): resolved once here, so the
         ;; output/stop hooks and wrap-compress share one effective policy
         policy* (policy/resolve-policy (:policy opts))
@@ -279,6 +310,7 @@
         interrupt (or *interrupt* (:interrupt opts) (atom false))
         max-stall (or max-stall 3)
         max-repairs (or max-repairs 3)
+        max-compactions (or max-compactions 3)
         context-budget (or context-budget 40)
         step-fn (compile-chat-step-fn {:call call :system system
                                        :goal-fn goal-fn
@@ -286,7 +318,6 @@
                                        :cfg cfg :memory memory :hooks hooks :summarize summarize
                                        :on-compress! on-compress!
                                        :policy policy*})
-        start-count (count entries)
         seen (atom {})
         mutates? (fn [name args]
                    (if (contains? #{"run_shell" "shell" "exec"} name)
@@ -490,7 +521,9 @@
            stall 0
            reported 0
            repairs 0
+           compactions 0
            progressed? false
+           start-count (count entries)
            es entries]
       (cond
         (>= reported 3)
@@ -501,13 +534,31 @@
         (force-final-answer! call system es state
           "Your tool calls keep failing to parse — stop calling tools and give your best final answer now, as plain text or {:done \"...\"}.")
 
-        (> (- (count es) start-count) (* 3 context-budget))
-        (force-final-answer! call system es state
-          "You've used most of your tool turns — give your best final answer now, and say plainly if it is unfinished.")
-
-        (zero? left)
-        (force-final-answer! call system es state
-          "You have used every tool turn.")
+        ;; tool budget exhausted (entry-count OR max-turns) but not stalled:
+        ;; fold head ⊕ summary ⊕ tail and continue toward the goal instead of
+        ;; force-stopping, so a long-horizon task keeps making progress across
+        ;; budget boundaries. Only after several successive no-progress folds
+        ;; (a real stall) do we force-final.
+        (or (> (- (count es) start-count) (* 3 context-budget))
+            (zero? left))
+        (if (< compactions max-compactions)
+          (let [es' (compact-and-continue! {:summarize summarize
+                                            :on-compress! on-compress!
+                                            :policy policy*}
+                                           es
+                                           (if (zero? left)
+                                             "You have used every tool turn."
+                                             "You've used most of your tool turns."))]
+            (recur (or max-turns 96)  ; reset the turn budget for the new window
+                   0                  ; reset stall
+                   reported           ; keep: repeated progress-reports are a real stall
+                   repairs            ; keep: parse failures are not fixed by folding
+                   (inc compactions)
+                   false              ; reset progressed?
+                   (count es')        ; new start-count for the folded window
+                   es'))
+          (force-final-answer! call system es state
+            "You have compacted and continued repeatedly without finishing — give your best final answer now, and say plainly if it is unfinished."))
 
         ;; stall bites only after the turn already made progress: a pure-read
         ;; task is bounded by budget/turns, but a fix task that mutates then
@@ -562,6 +613,8 @@
                      (if (:progress? outcome) 0 (inc stall))
                      (if (:reported? outcome) (inc reported) 0)
                      (if (:repair? outcome) (inc repairs) 0)
+                     compactions
                      (or progressed? (:progress? outcome))
+                     start-count
                      (:cont outcome)))
             :else            (swap! state assoc :busy? false)))))))

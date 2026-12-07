@@ -618,6 +618,34 @@
   (check "max-turns clears the error banner" nil (:error st))
   (check "max-turns clears busy" false (:busy? st)))
 
+;; -- max-turns exhaustion folds + continues, force-final only after N folds --
+(let [compactions (atom 0)
+      calls (atom 0)
+      seen (atom [])
+      state (atom {:messages []})
+      fake-call (fn [msgs]
+                  (swap! calls inc)
+                  (swap! seen into msgs)
+                  (if (some #(str/includes? (str (:content %)) "do not call tools") msgs)
+                    "{:done \"best effort answer\"}"
+                    "{:tool-call {:name \"read_file\" :args {:path \"a.clj\"}}}"))
+      fake-exec (fn [_ _] {:status :ok :exit 0 :stdout "x"})]
+  (binding [turn/*on-eval* (fn [_])]
+    (turn/run-turn! {:call fake-call :exec fake-exec :system "S"
+                     :max-turns 2 :max-compactions 2
+                     :on-compress! (fn [_] (swap! compactions inc))
+                     :summarize (fn [_] "FOLDED-SUMMARY")}
+                    state [{:role :user :content "do the thing"}]))
+  (let [msgs (:messages @state)]
+    (check "max-turns exhaustion compacts instead of force-stopping at once"
+           2 @compactions)
+    (check "a folded summary reached the model (continuation, not a dead stop)"
+           true (some #(str/includes? (str (:content %)) "FOLDED-SUMMARY") @seen))
+    (check "the agent still reaches a final answer after folding"
+           "best effort answer" (-> msgs last :content))
+    (check "the agent kept working past the first budget boundary"
+           true (> @calls 3))))
+
 ;; -- malformed tool calls are fed back for repair, not treated as the answer --
 (let [calls (atom 0)
       fake-call (fn [msgs]

@@ -175,6 +175,46 @@
       cfg (budget/effective-context-budget cfg)
       :else nil)))
 
+(defn compress-entries
+  "The wrap-compress fold, lifted out as a pure function so both the middleware
+  and the turn loop's budget-exhaustion gate fold a transcript the same way:
+  prune long tool results, summarize the middle under the summary-budget clamp,
+  and return head ⊕ summary ⊕ tail. opts: :summarize ((fn [prompt] -> string);
+  nil -> deterministic default-summarize), :summary-budget ((fn [tokens] ->
+  budget), default summary/summary-budget), :task (the focus for the 7-section
+  prompt), :policy (a RESOLVED faraday.policy map)."
+  [entries & {:keys [summarize summary-budget task policy]}]
+  (let [prune-bytes (or (:compaction/prune-bytes policy) 500)
+        compact-action (:compaction/compact-action policy)
+        summary-budget (or summary-budget summary/summary-budget)
+        t (vec entries)
+        pruned (mapv (fn [e]
+                       (if (= :prune (compact-action {:role (:role e)
+                                                      :text-len (count (tool-result-text e))}
+                                                     prune-bytes))
+                         (prune-entry e prune-bytes)
+                         e))
+                     t)
+        middle (vec (butlast (rest pruned)))
+        content (let [base (if summarize
+                             (try
+                               (summarize
+                                (summary/build-summary-prompt
+                                 (transcript-text middle)
+                                 (summary-budget (budget/estimate-messages-tokens middle))
+                                 task))
+                               (catch Exception _
+                                 (default-summarize middle)))
+                             (default-summarize middle))
+                      base-str (if (string? base) base (pr-str base))]
+                  ;; cite the folded entries by their 1-based position in the
+                  ;; full transcript (#1 is the kept head), so session_recall
+                  ;; {:ref "#N"} can re-open any of them
+                  (str base-str (ref-footer middle 2)))]
+    (vec (concat [(first pruned)]
+                 [{:role :compressed :content content}]
+                 [(peek pruned)]))))
+
 (defn wrap-compress
   "Token-triggered compress cell (march M1/M2/M3/M4): estimate the
   transcript's tokens (chars/4 JSON); once past :trigger·W, prune long tool
@@ -196,9 +236,7 @@
   (fn [handler]
     (let [policy (policy/resolve-policy (:policy opts))
           trigger (or (:compaction/trigger policy) 0.75)
-          prune-bytes (or (:compaction/prune-bytes policy) 500)
           should-compact (:compaction/should-compact policy)
-          compact-action (:compaction/compact-action policy)
           summarize (:summarize opts)
           on-compress! (:on-compress! opts)
           summary-budget (or (:summary-budget opts) summary/summary-budget)]
@@ -208,34 +246,13 @@
               w (resolve-window opts)
               tokens (budget/estimate-messages-tokens t)]
           (if (should-compact {:tokens tokens :window w :n n} trigger)
-            (let [pruned (mapv (fn [e]
-                                 (if (= :prune (compact-action {:role (:role e)
-                                                               :text-len (count (tool-result-text e))}
-                                                              prune-bytes))
-                                   (prune-entry e prune-bytes)
-                                   e))
-                               t)
-                  middle (vec (butlast (rest pruned)))
-                  content (let [base (if summarize
-                                       (try
-                                         (summarize
-                                          (summary/build-summary-prompt
-                                           (transcript-text middle)
-                                           (summary-budget (budget/estimate-messages-tokens middle))
-                                           (:task ctx)))
-                                         (catch Exception _
-                                           (default-summarize middle)))
-                                       (default-summarize middle))
-                                base-str (if (string? base) base (pr-str base))]
-                            ;; cite the folded entries by their 1-based position
-                            ;; in the full transcript (#1 is the kept head), so
-                            ;; session_recall {:ref "#N"} can re-open any of them
-                            (str base-str (ref-footer middle 2)))]
-              (when on-compress! (on-compress! ctx))
-              (handler (assoc ctx :transcript
-                              (vec (concat [(first pruned)]
-                                           [{:role :compressed :content content}]
-                                           [(peek pruned)])))))
+            (do (when on-compress! (on-compress! ctx))
+                (handler (assoc ctx :transcript
+                                (compress-entries t
+                                                  :summarize summarize
+                                                  :summary-budget summary-budget
+                                                  :task (:task ctx)
+                                                  :policy policy))))
             (handler ctx)))))))
 
 ;; -- wrap-memory --------------------------------------------------------------
