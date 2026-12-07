@@ -265,10 +265,9 @@
                  (= "load_skill" name) (tools/load-skill-tool proj-root args)
                  (= "skills" name) (tools/skills-tool)
 
-                 ;; a loaded skill tool (falls through when name is not a skill)
-                 (tools/skill-exec name args)
-
-                 :else (tools/dispatch @hd proj-root @pool-ref name args)))
+                 ;; a loaded skill tool, else the static dispatch
+                 :else (or (tools/skill-exec name args)
+                           (tools/dispatch @hd proj-root @pool-ref name args))))
         opts (cond-> {:exec exec :session @stores :thread-id thread-id
                       :cwd root :proj-root proj-root :harness hd :board board
                       :boot-context boot-context
