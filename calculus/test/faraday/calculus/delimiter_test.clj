@@ -1,7 +1,8 @@
 ;; faraday.calculus.delimiter-test — deftests for march delimiter_safety.
 (ns faraday.calculus.delimiter-test
   (:require [faraday.calculus.delimiter :as d]
-            [clojure.test :refer [deftest is]]))
+            [clojure.test :refer [deftest is]]
+            [clojure.string :as str]))
 
 (deftest injection-check
   (is (d/injection-free? "hello"))
@@ -13,12 +14,12 @@
 
 (deftest wrap-fences-and-strips
   (let [w (d/wrap-reference "data")]
-    (is (clojure.string/starts-with? w d/open-delimiter))
-    (is (clojure.string/ends-with? w d/close-delimiter)))
+    (is (str/starts-with? w d/open-delimiter))
+    (is (str/ends-with? w d/close-delimiter)))
   (is (= (str d/open-delimiter "\n" "data" "\n" d/close-delimiter)
          (d/wrap-reference "data")))
   ;; a smuggled marker is stripped before fencing
-  (is (not (clojure.string/includes?
+  (is (not (str/includes?
             (d/wrap-reference (str d/open-delimiter "x" d/close-delimiter))
             (str d/open-delimiter "x" d/close-delimiter)))))
 

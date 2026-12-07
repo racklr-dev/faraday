@@ -5,7 +5,8 @@
             [faraday.harness.tools :as tools]
             [faraday.harness :as h]
             [clojure.test :refer [deftest is]]
-            [clojure.java.io :as io]))
+            [clojure.java.io :as io]
+            [clojure.string :as str]))
 
 (defn tmp-root []
   (str (System/getProperty "java.io.tmpdir") "/faraday-skill-" (System/nanoTime)))
@@ -33,7 +34,7 @@
     (is (= {:status :ok :stdout "hi" :stderr "" :progress? true}
            (tools/skill-exec "hi" {})))
     (is (some #(= "hi" (:name %)) (tools/all-tool-specs)))
-    (is (clojure.string/includes? (tools/tool-prompt) "hi"))))
+    (is (str/includes? (tools/tool-prompt) "hi"))))
 
 (deftest nearest-skill-overrides-on-name-collision
   (let [root (tmp-root)

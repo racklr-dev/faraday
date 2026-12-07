@@ -2,7 +2,8 @@
 ;; the writ laws pin, expressed as clojure.test).
 (ns faraday.failure-test
   (:require [faraday.agent.failure :as failure]
-            [clojure.test :refer [deftest is]]))
+            [clojure.test :refer [deftest is]]
+            [clojure.string :as str]))
 
 (def err {:role :tool-result :status :error})
 (def ok  {:role :tool-result :status :ok})
@@ -25,7 +26,7 @@
   (is (not (failure/should-reflect? 0 3))))
 
 (deftest nudge-names-the-count
-  (is (clojure.string/includes? (failure/reflection-nudge 3) "3 tool calls")))
+  (is (str/includes? (failure/reflection-nudge 3) "3 tool calls")))
 
 (def summary (clojure.test/run-tests 'faraday.failure-test))
 (println "failure_test:" (if (zero? (+ (:fail summary) (:error summary))) "OK" "FAIL"))
