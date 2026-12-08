@@ -64,7 +64,6 @@ Feature: Sandbox pool (OTP ensemble)
 
     @covered-by faraday.ensemble.egress/egress-pairs
     @covered-by-writ faraday.ensemble-spec
-    @covered-by-test faraday.ensemble-test/egress-pairs-cross-product
   Scenario: the static egress allow-list maps to domain:port pairs
     Given a fresh policy context
     Given a static egress config allowing github.com and pypi.org on ports 80 and 443

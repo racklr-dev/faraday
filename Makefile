@@ -3,7 +3,7 @@ KONDO ?= /home/jm/.local/bin/clj-kondo
 SPEC_DIR := spec
 MODULES := core rap agent ensemble fanout ledger memo memory thread harness console calculus contracts
 
-.PHONY: spec check test ci deps clean kondo
+.PHONY: spec check triangulate test ci deps clean kondo
 
 # Lint every module's source + test tree with clj-kondo (the "ruff" step).
 # Gates on :unresolved-namespace — an obsolete reference like the old
@@ -20,6 +20,12 @@ spec: kondo
 # Run writ over every spec namespace a .feature names with @covered-by-writ.
 check: kondo
 	cd harness && $(JOLT) run -m faraday.bdd.check ../$(SPEC_DIR)
+
+# Triangulation only: every @covered-by-test/@covered-by-writ tag must resolve
+# and no test var may be orphaned. Fails fast (exit 3) with file:line before
+# any law or test runs — the coverage-integrity gate.
+triangulate: kondo
+	cd harness && $(JOLT) run -m jolt.gherkin.triangulate ../$(SPEC_DIR)
 
 # The unit/integration tests (the hermetic core: policy, mw, turn, chat,
 # recall, self). Run from each module so its own deps.edn resolves.
