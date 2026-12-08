@@ -474,3 +474,57 @@
     (merge base {:error {:type (or (:type err) :unknown)
                          :reason (:reason err)}})))
 
+;; -- UC1: tool calls as cells (arg->request shaping) --------------------------
+;; Today flat tool-specs + ad-hoc arg parsing in the exec dispatch
+;; (faraday.harness.exec/host-exec + faraday.ensemble/sandbox-exec-factory);
+;; UC1 makes every tool a cell whose input/output are contracts schemas, and
+;; compile-time input validation replaces the ad-hoc (:argv args)/(:title args)
+;; checks. The PURE core is the arg->request shaper: validate a sandbox-bound
+;; tool cell's raw :args against the sandbox-request contract and emit the
+;; canonical request map request->boot-opts + the exec layer consume.
+
+(defn cell-input->sandbox-request
+  "UC1 -- shape a sandbox-bound tool cell's raw :args into a canonical sandbox
+  request (the map faraday.ensemble/request->boot-opts + the exec layer
+  consume). Replaces the ad-hoc arg checks in the exec dispatch with
+  contract-driven validation. Pure, total, JVM-free: returns
+  {:ok true :request {:v 1 :argv [..] :image .. :cpu .. :mem-mb ..}} with :v
+  pinned to 1 and :argv normalized to a non-empty vector of strings (the one
+  invariant the exec path enforces today), or
+  {:ok false :error {:type .. :got ..}} on the first failure: :non-map-args,
+  :missing-argv, :non-vector-argv, :empty-argv, :non-string-argv (an argv
+  element that is not a string), :bad-image (present but not a non-blank
+  string). :image is optional here (the boot layer defaults a missing/blank
+  one via request->boot-opts); the remaining optional contract fields (:cpu
+  :mem-mb :env :mounts :repo :timeout-ms :egress :stdin) pass through
+  unchanged for the boot layer to validate; :request-id is the impure caller's
+  envelope, not shaped here."
+  [args]
+  (let [argv (:argv args)]
+    (cond
+      (not (map? args))
+      {:ok false :error {:type :non-map-args}}
+
+      (not (contains? args :argv))
+      {:ok false :error {:type :missing-argv}}
+
+      (not (vector? argv))
+      {:ok false :error {:type :non-vector-argv :got argv}}
+
+      (empty? argv)
+      {:ok false :error {:type :empty-argv}}
+
+      (not (every? string? argv))
+      {:ok false :error {:type :non-string-argv :got argv}}
+
+      (and (contains? args :image)
+           (not (and (string? (:image args))
+                     (not (str/blank? (:image args))))))
+      {:ok false :error {:type :bad-image :got (:image args)}}
+
+      :else
+      {:ok true
+       :request (merge {:v 1 :argv argv}
+                       (select-keys args [:image :cpu :mem-mb :env :mounts
+                                          :repo :timeout-ms :egress :stdin]))})))
+

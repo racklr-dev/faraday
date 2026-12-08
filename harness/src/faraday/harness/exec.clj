@@ -9,7 +9,8 @@
   (:require [clojure.string :as str]
             [faraday.harness :as h]
             [faraday.harness.tools :as tools]
-            [faraday.harness.turn :as turn]))
+            [faraday.harness.turn :as turn]
+            [faraday.mycelium :as myc]))
 
 (def ^:private dump-guard-re
   #"(?:(?:^|[;&|]\s*)|(?:bash|sh)\s+(?:-lc|-c)\s+)(?:cat\s+\S|head\s+-n\s*[0-9]{4,}\s+\S)")
@@ -52,10 +53,13 @@
   [name args]
   (let [argv (if (tools/run-code-tool? name)
                (:argv (tools/run-code-argv name (:code args) (System/getProperty "user.dir")))
-               (:argv args))]
+               (:argv args))
+        shaped (myc/cell-input->sandbox-request {:argv argv})]
     (cond
-      (not (and (vector? argv) (seq argv)))
-      {:status :error :error "tool args must be {:argv [..]}, or {:code \"...\"} for a run_* tool"}
+      (not (:ok shaped))
+      {:status :error
+       :error (str "tool args must be {:argv [..]}, or {:code \"...\"} for a run_* tool"
+                   " [" (clojure.core/name (get-in shaped [:error :type])) "]")}
 
       (not (or (contains? #{"run_shell" "shell" "exec"} name)
                (tools/run-code-tool? name)))

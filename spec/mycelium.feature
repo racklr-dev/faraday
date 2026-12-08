@@ -86,3 +86,12 @@ Feature: mycelium runs on jolt (in faraday's own project, not a /tmp probe)
     Then the base keys are preserved and the error nests under :error
     And a step-invalid cell classifies into the repair payload
     And an open circuit yields one canonical brief shape
+
+    @covered-by faraday.mycelium/cell-input->sandbox-request
+    @covered-by-writ faraday.mycelium-spec
+  Scenario: a sandbox tool's args shape into a validated request
+    Given the raw args of a sandbox-bound tool cell
+    When I shape the args into a sandbox request
+    Then a shell argv becomes a request with the version pinned
+    And a missing or empty argv is refused with a structured error
+    And a non-string argv element is refused, never thrown

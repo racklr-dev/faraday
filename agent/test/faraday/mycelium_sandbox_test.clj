@@ -1,0 +1,62 @@
+;; faraday.mycelium-sandbox-test — UC1: tool calls as cells.
+;; Proves the pure arg->request shaper cell-input->sandbox-request shapes a
+;; sandbox-bound tool cell's raw :args into a canonical request (with :v pinned
+;; to 1 and :argv normalized to a non-empty vector of strings) and refuses a
+;; malformed input with a structured error instead of the ad-hoc arg checks the
+;; exec dispatch used to inline. This is the compile-time input validation that
+;; replaces faraday.harness.exec/host-exec's inline (:argv args) check.
+(ns faraday.mycelium-sandbox-test
+  (:require [faraday.mycelium :as myc]))
+
+(defn check [label expected got]
+  (if (= expected got)
+    (println (str "PASS " label))
+    (do (println (str "FAIL " label))
+        (println (str "  expected " (pr-str expected)))
+        (println (str "  got      " (pr-str got)))
+        (System/exit 1))))
+
+;; -- the pure arg->request shaping -------------------------------------------
+(check "shapes a shell argv into a request with :v pinned"
+       {:ok true :request {:v 1 :argv ["echo" "hi"]}}
+       (myc/cell-input->sandbox-request {:argv ["echo" "hi"]}))
+
+(check "normalizes argv to the vector the exec layer runs"
+       {:ok true :request {:v 1 :argv ["sh" "-c" "true"]}}
+       (myc/cell-input->sandbox-request {:argv ["sh" "-c" "true"]}))
+
+(check "carries image/cpu/mem-mb through to the request"
+       {:ok true :request {:v 1 :argv ["true"] :image "alpine:3.20" :cpu 2 :mem-mb 512}}
+       (myc/cell-input->sandbox-request {:argv ["true"] :image "alpine:3.20" :cpu 2 :mem-mb 512}))
+
+;; -- the refusal cases (compile-time input validation) -----------------------
+(check "missing argv is refused"
+       {:ok false :error {:type :missing-argv}}
+       (myc/cell-input->sandbox-request {}))
+
+(check "empty argv is refused"
+       {:ok false :error {:type :empty-argv}}
+       (myc/cell-input->sandbox-request {:argv []}))
+
+(check "a non-vector argv is refused"
+       {:ok false :error {:type :non-vector-argv :got "echo hi"}}
+       (myc/cell-input->sandbox-request {:argv "echo hi"}))
+
+(check "a non-string argv element is refused"
+       {:ok false :error {:type :non-string-argv :got ["echo" 42]}}
+       (myc/cell-input->sandbox-request {:argv ["echo" 42]}))
+
+(check "a present-but-blank image is refused"
+       {:ok false :error {:type :bad-image :got ""}}
+       (myc/cell-input->sandbox-request {:argv ["true"] :image ""}))
+
+;; -- totality ---------------------------------------------------------------
+(check "nil args is a structured error, not a throw"
+       {:ok false :error {:type :non-map-args}}
+       (myc/cell-input->sandbox-request nil))
+
+(check "non-map args is a structured error, not a throw"
+       {:ok false :error {:type :non-map-args}}
+       (myc/cell-input->sandbox-request "argv"))
+
+(println "ALL MYCELIUM SANDBOX TESTS PASSED")

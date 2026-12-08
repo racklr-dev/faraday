@@ -35,6 +35,7 @@
 (ann hydrate-workflow-state [Any Any -> Any])
 (ann workflow-state->board [Any Any -> Any])
 (ann reassignment-brief [Any Any -> Any])
+(ann cell-input->sandbox-request [Any -> Any])
 
 (refine ResultKey [k Any] (or (keyword? k) (nil? k)))
 
@@ -441,3 +442,51 @@
           (myc/reassignment-brief 42 "not-a-map"))
        (= {:cell :c :error {:type :unknown :reason nil}}
           (myc/reassignment-brief {:cell :c} nil))))
+
+;; -- UC1: tool calls as cells (arg->request shaping) --------------------------
+
+;; a shell argv shapes into a request with :v pinned and :argv normalized
+(law sandbox-request-shapes-argv
+  (= {:ok true :request {:v 1 :argv ["echo" "hi"]}}
+     (myc/cell-input->sandbox-request {:argv ["echo" "hi"]})))
+
+;; a non-empty vector of strings is the one invariant the exec path enforces
+(law sandbox-request-keeps-vector-of-strings
+  (= {:ok true :request {:v 1 :argv ["sh" "-c" "true"]}}
+     (myc/cell-input->sandbox-request {:argv ["sh" "-c" "true"]})))
+
+;; a missing argv is a structured error, not a throw
+(law sandbox-request-missing-argv
+  (= {:ok false :error {:type :missing-argv}}
+     (myc/cell-input->sandbox-request {})))
+
+;; an empty argv is refused (the E2BIG/empty-command failure mode)
+(law sandbox-request-empty-argv
+  (= {:ok false :error {:type :empty-argv}}
+     (myc/cell-input->sandbox-request {:argv []})))
+
+;; a non-vector argv is refused
+(law sandbox-request-non-vector-argv
+  (= {:ok false :error {:type :non-vector-argv :got "echo hi"}}
+     (myc/cell-input->sandbox-request {:argv "echo hi"})))
+
+;; a non-string argv element is refused
+(law sandbox-request-non-string-argv
+  (= {:ok false :error {:type :non-string-argv :got ["echo" 42]}}
+     (myc/cell-input->sandbox-request {:argv ["echo" 42]})))
+
+;; a present image must be a non-blank string; optional fields pass through
+(law sandbox-request-image-and-optionals
+  (and (= {:ok true :request {:v 1 :argv ["true"] :image "alpine:3.20"
+                              :cpu 2 :mem-mb 512}}
+          (myc/cell-input->sandbox-request
+           {:argv ["true"] :image "alpine:3.20" :cpu 2 :mem-mb 512}))
+       (= {:ok false :error {:type :bad-image :got ""}}
+          (myc/cell-input->sandbox-request {:argv ["true"] :image ""}))))
+
+;; total: a non-map args degrades to a structured error, never a throw
+(law sandbox-request-is-total
+  (and (= {:ok false :error {:type :non-map-args}}
+          (myc/cell-input->sandbox-request nil))
+       (= {:ok false :error {:type :non-map-args}}
+          (myc/cell-input->sandbox-request "argv"))))

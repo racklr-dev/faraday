@@ -162,8 +162,25 @@ parsing in the exec dispatch (`.../exec.clj`). Each tool has a loose
 Mycelium: every tool (grep, outline, read_file, host-exec, sandbox-exec)
 becomes a cell whose input/output are `contracts` schemas; the exec dispatch
 becomes the handler. Compile-time input validation replaces ad-hoc arg checks.
-- writ: arg→request *shaping* is pure (`cell-input->sandbox-request`).
-- gherkin: drives the real tool through the exec dispatch (fake sandbox/ledger).
+- writ: arg→request *shaping* is pure (`cell-input->sandbox-request`) —
+  **LANDED**: `faraday.mycelium/cell-input->sandbox-request` validates a
+  sandbox-bound tool cell's raw `:args` against the sandbox-request contract
+  and emits the canonical request `{:v 1 :argv [..] :image .. :cpu .. :mem-mb
+  ..}` (the map `request->boot-opts` + the exec layer consume), with `:v`
+  pinned to 1 and `:argv` normalized to a non-empty vector of strings — the
+  one invariant the exec path enforces today. A malformed input yields a
+  structured `{:ok false :error {:type ..}}` (never a throw): `:non-map-args`,
+  `:missing-argv`, `:non-vector-argv`, `:empty-argv`, `:non-string-argv`,
+  `:bad-image`. Pure, total, JVM-free — writ-proven in `mycelium_spec.clj`
+  (8 new laws, 59 → 67).
+- gherkin/deftest: the real seam — **LANDED**: `faraday.harness.exec/host-exec`
+  now delegates its inline `(vector? argv)` check to the shaper (its error
+  message carries the structured `:type`); the existing `sandbox_functional_test`
+  host-exec section (echo/nonzero/unknown-tool/empty-argv) still passes, and
+  `mycelium_sandbox_test.clj` (registered in the Makefile test target) proves the
+  pure shaper's shape + refusal + totality on the JVM. The remaining `tools→cells`
+  *sweep* (wiring grep/outline/read_file/`sandbox-exec-factory` to per-tool
+  contracts) is the ongoing incremental half of UC1.
 
 ### UC2 — A turn as a workflow (landed as a tool)
 Band A: a `:run-workflow` tool — `{:name :run-workflow :args {:manifest m
@@ -493,7 +510,11 @@ UC10 (console observable) is landed: `workflow-state->board` writ-proven (4 laws
 + `mycelium_board_test.clj` + the Workflows tab in both renderers.
 UC9 (reassignment briefs) is landed: `reassignment-brief` writ-proven (4 laws) +
 `mycelium_brief_test.clj` + `with-resilience` now emits the one canonical brief.
-Remaining, in order: **UC1 (tools→cells sweep)**,
+UC1's writ core is landed: `cell-input->sandbox-request` (arg→request shaping,
+writ-proven, 8 laws) + `host-exec` delegation + `mycelium_sandbox_test.clj`;
+the remaining `tools→cells` sweep (per-tool contracts for grep/outline/read_file/
+`sandbox-exec-factory`) is the ongoing incremental half.
+Remaining, in order: **UC1 sweep** (finish the per-tool wiring), **UC5 (sandbox cell)**,
 
 plus **UC5 (sandbox cell)** — the keystone deferred out of Band A — and
 **Track 2 M1** (glimmer widget→HTML mapping in `glimmer-datastar`, pure and
