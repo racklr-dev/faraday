@@ -3,12 +3,21 @@
 ;; them: app (direct glimmer-tui, :view ratom) and live-region (datastar EDN,
 ;; $view-gated).
 (ns faraday.console.views.glimmer
-  (:require [clojure.string :as str]))
+  (:require [clojure.string :as str]
+            [glimmer-tui.keys :as keys]))
 
 (def nav-items
   [["overview" "Overview"] ["runs" "Runs"] ["agents" "Agents"]
    ["threads" "Threads"] ["vms" "VMs"] ["policy" "Policy"]
    ["egress" "Egress"] ["bench" "Bench"]])
+
+(defn cycle-view
+  "The view one step `dir` (+1 next, -1 prev) from `current`, cycling the nav.
+  An unknown `current` starts from the first view."
+  [current dir]
+  (let [ks (mapv first nav-items)
+        i (max 0 (.indexOf ks current))]
+    (nth ks (mod (+ i dir) (count ks)))))
 
 (defn- run-line [r]
   (str "  " (:agent r) "  " (:tool r) "  "
@@ -114,7 +123,14 @@
   "The direct glimmer-tui console: a :view ratom, tab buttons with :on-click,
   and the active section only."
   [b view]
-  [:vbox {:spacing 0}
+  [:vbox {:spacing 0
+          ;; alt+n / alt+p cycle the views, emacs-style: the focused widget
+          ;; declines them, so they bubble to this root box's :on-key.
+          :on-key (fn [event]
+                    (cond
+                      (keys/match? event "alt+n") (do (swap! view cycle-view 1) true)
+                      (keys/match? event "alt+p") (do (swap! view cycle-view -1) true)
+                      :else nil))}
    [:label {:label " faraday console " :bold true :color :bright-cyan}]
    [:hbox {:spacing 1 :margin [0 1]}
     (for [[k label] nav-items]

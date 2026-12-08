@@ -36,4 +36,20 @@
   ((get-in runs-btn [1 :on-click]))
   (check "clicking Runs sets the view" "runs" @view))
 
+;; --- emacs-style view cycling (M-n / M-p) ------------------------------------
+(check "cycle-view next wraps overview->runs" "runs" (gv/cycle-view "overview" 1))
+(check "cycle-view prev wraps overview->bench" "bench" (gv/cycle-view "overview" -1))
+(check "cycle-view unknown starts at first (next)" "runs" (gv/cycle-view "nope" 1))
+(check "cycle-view unknown starts at first (prev)" "bench" (gv/cycle-view "nope" -1))
+
+(let [view (r/atom "overview")
+      h (gv/app @board/board view)
+      on-key (:on-key (second h))]
+  (check-true "root box carries an :on-key handler" (some? on-key))
+  (on-key {:type :alt :ch \n})
+  (check "alt+n advances the view" "runs" @view)
+  (on-key {:type :alt :ch \p})
+  (check "alt+p retreats the view" "overview" @view)
+  (check "an unbound key is declined" nil (on-key {:type :char :ch \q})))
+
 (println "ALL CONSOLE TABS TESTS PASSED")
