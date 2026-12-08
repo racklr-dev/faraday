@@ -299,7 +299,12 @@
                         (str/join "\n" (take max-matches (distinct hits)))))
                :progress? false)))
     (catch Exception e
-      (assoc (err (str "grep failed: " (or (ex-message e) "?"))) :progress? false))))
+      (let [msg (or (ex-message e) "?")
+            fd? (clojure.string/includes? msg "Too many open files")]
+        (assoc (err (str "grep failed: " msg
+                         (when fd?
+                           " — too many open files; narrow the search with :path or a more specific :glob")))
+               :progress? false)))))
 
 (defn outline
   "outline: the top-level forms of the file at `:path`, as `L..R  head  name`

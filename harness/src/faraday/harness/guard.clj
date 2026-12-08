@@ -40,6 +40,12 @@
    {:re #"\bcurl\b[^|]*\|\s*(ba)?sh"
     :why "curl-pipe-to-shell"
     :kind :reject}
+   ;; whole-file cat (no pipe, no redirect) is the wrong tool: read_file (with a
+   ;; line range) exists precisely for this. A pipe to head/tail/grep is a
+   ;; read-only pager and stays allowed.
+   {:re #"\bcat\b[^|>]*$"
+    :why "whole-file cat — use read_file (with a line range) instead"
+    :kind :reject}
    {:re #"\b(chmod|chown)\s+-R\s+/"
     :why "recursive permission/ownership change on a root path"
     :kind :reject}
