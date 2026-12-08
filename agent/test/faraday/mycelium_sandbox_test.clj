@@ -99,4 +99,40 @@
         {:type "object" :properties {:title {:type "string"}} :required ["title"]}
         {:title "x" :unexpected 42}))
 
+;; -- UC5: sandbox exec as a cell (request -> boot-opts shaping) -------------
+(check "cpu/mem-mb rename to the pool's :cpus/:memory-mib"
+       {:ok true :boot-opts {:cpus 2 :memory-mib 512}}
+       (myc/cell-input->boot-opts {:cpu 2 :mem-mb 512}))
+
+(check "a non-blank image passes through to boot opts"
+       {:ok true :boot-opts {:image "alpine:3.20"}}
+       (myc/cell-input->boot-opts {:image "alpine:3.20"}))
+
+(check "a blank image is dropped (the pool default applies)"
+       {:ok true :boot-opts {}}
+       (myc/cell-input->boot-opts {:image ""}))
+
+(check "mounts validate into {:host :guest :tag :readonly?}"
+       {:ok true :boot-opts {:mounts [{:host "/data" :guest "/mnt/data"
+                                       :tag "data" :readonly? false}
+                                      {:host "/code" :guest "/mnt/code"
+                                       :tag "code" :readonly? true}]}}
+       (myc/cell-input->boot-opts
+        {:mounts [{:host-path "/data" :tag "data"}
+                  {:host-path "/code" :tag "code" :readonly true}]}))
+
+(check "a mount without a tag is refused with its index"
+       {:ok false :error {:type :bad-mount :index 1 :got {:host-path "/x" :tag ""}}}
+       (myc/cell-input->boot-opts
+        {:mounts [{:host-path "/ok" :tag "ok"}
+                  {:host-path "/x" :tag ""}]}))
+
+(check "a non-map request is a structured error, not a throw"
+       {:ok false :error {:type :non-map-request}}
+       (myc/cell-input->boot-opts nil))
+
+(check "a non-vector mounts value is refused"
+       {:ok false :error {:type :non-vector-mounts :got {:tag "x"}}}
+       (myc/cell-input->boot-opts {:mounts {:tag "x"}}))
+
 (println "ALL MYCELIUM SANDBOX TESTS PASSED")

@@ -37,6 +37,8 @@
 (ann reassignment-brief [Any Any -> Any])
 (ann cell-input->sandbox-request [Any -> Any])
 (ann validate-cell-input [Any Any -> Any])
+(ann mount->boot [Any -> Any])
+(ann cell-input->boot-opts [Any -> Any])
 
 (refine ResultKey [k Any] (or (keyword? k) (nil? k)))
 
@@ -544,3 +546,51 @@
   (:ok (myc/validate-cell-input
         {:type "object" :properties {:title {:type "string"}} :required ["title"]}
         {:title "x" :unexpected 42})))
+
+;; -- UC5: sandbox exec as a cell (request -> boot-opts shaping) --------------
+
+;; :cpu -> :cpus and :mem-mb -> :memory-mib (the key renames the pool reads)
+(law boot-opts-renames-resource-keys
+  (= {:ok true :boot-opts {:cpus 2 :memory-mib 512}}
+     (myc/cell-input->boot-opts {:cpu 2 :mem-mb 512})))
+
+;; a non-blank image passes through; a blank/nil image is dropped (pool default)
+(law boot-opts-passes-image-through
+  (and (= {:ok true :boot-opts {:image "alpine:3.20"}}
+          (myc/cell-input->boot-opts {:image "alpine:3.20"}))
+       (= {:ok true :boot-opts {}}
+          (myc/cell-input->boot-opts {:image ""}))
+       (= {:ok true :boot-opts {}}
+          (myc/cell-input->boot-opts {:image nil}))))
+
+;; a mount validates into {:host :guest :tag :readonly?} (host-path->host,
+;; readonly->readonly?, guest defaults to /mnt/<tag>)
+(law boot-opts-maps-mounts
+  (= {:ok true :boot-opts {:mounts [{:host "/data" :guest "/mnt/data"
+                                     :tag "data" :readonly? false}
+                                    {:host "/code" :guest "/mnt/code"
+                                     :tag "code" :readonly? true}]}}
+     (myc/cell-input->boot-opts
+      {:mounts [{:host-path "/data" :tag "data"}
+                {:host-path "/code" :tag "code" :readonly true}]})))
+
+;; a mount without a non-empty :tag is refused with its index, never thrown
+(law boot-opts-refuses-bad-mount
+  (= {:ok false :error {:type :bad-mount :index 1 :got {:host-path "/x" :tag ""}}}
+     (myc/cell-input->boot-opts
+      {:mounts [{:host-path "/ok" :tag "ok"}
+                {:host-path "/x" :tag ""}]})))
+
+;; the boot-opts mapping is total: non-map request and non-vector mounts refuse
+(law boot-opts-is-total
+  (and (= {:ok false :error {:type :non-map-request}}
+          (myc/cell-input->boot-opts nil))
+       (= {:ok false :error {:type :non-map-request}}
+          (myc/cell-input->boot-opts "not-a-map"))
+       (= {:ok false :error {:type :non-vector-mounts :got {:tag "x"}}}
+          (myc/cell-input->boot-opts {:mounts {:tag "x"}}))))
+
+;; an empty request shapes into an empty boot-opts map (the caller merges defaults)
+(law boot-opts-empty-request-is-empty
+  (= {:ok true :boot-opts {}}
+     (myc/cell-input->boot-opts {})))

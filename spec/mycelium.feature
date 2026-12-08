@@ -95,3 +95,12 @@ Feature: mycelium runs on jolt (in faraday's own project, not a /tmp probe)
     Then a shell argv becomes a request with the version pinned
     And a missing or empty argv is refused with a structured error
     And a non-string argv element is refused, never thrown
+
+    @covered-by faraday.mycelium/cell-input->boot-opts
+    @covered-by-writ faraday.mycelium-spec
+  Scenario: a sandbox cell's request shapes into pool boot opts
+    Given a shaped sandbox request with cpu mem and mounts
+    When I shape the request into boot opts
+    Then cpu and mem rename to cpus and memory-mib
+    And mounts validate into host guest tag and readonly
+    And a mount without a tag is refused with its index, never thrown

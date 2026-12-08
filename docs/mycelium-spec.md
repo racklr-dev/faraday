@@ -256,7 +256,20 @@ The warm-VM pool (ensemble) exposed as a `:sandbox` resource; `host-exec` /
 output (exit-code/stdout/stderr). Supervisor recycle = outer safety net;
 breaker = inner policy.
 - writ: `cell-input->boot-opts` (generalizing the existing request→boot-opts
-  shaper) is pure.
+  shaper) is pure — **LANDED**: `faraday.mycelium/cell-input->boot-opts` maps a
+  sandbox cell's shaped request (`cell-input->sandbox-request`'s `:request`) to
+  the boot opts a pool acquires against (the pure core of
+  `faraday.ensemble/request->boot-opts`): `:cpu`→`:cpus`, `:mem-mb`→`:memory-mib`,
+  `:image` passes through (a blank/nil/non-string image is dropped, the pool
+  default applies), `:mounts` validate into `{:host :guest :tag :readonly?}` via
+  the pure `mount->boot` (the total generalization of `req-mount->boot`: a mount
+  without a non-empty `:tag` is refused as `:bad-mount` with its `:index`, never
+  thrown). Returns `{:ok true :boot-opts {..}}` or a structured
+  `{:ok false :error {:type ..}}` (`:non-map-request`, `:non-vector-mounts`,
+  `:bad-mount`). Pure, total, JVM-free (no `System`/env, no default-image
+  fallback — the caller merges pool-opts over the result); writ-proven in
+  `mycelium_spec.clj` (6 new laws), deftested in `mycelium_sandbox_test.clj`
+  (7 new checks).
 - gherkin: workflow → cell → pool acquire → exec → report, against the fake pool.
 
 ### UC6 — Policy/egress as dispatch predicates
@@ -528,8 +541,13 @@ writ-proven, 8 laws) + `host-exec` delegation + the dispatch wiring (DB tools
 reject malformed args) + `mycelium_sandbox_test.clj` + `tools_test.clj`; the
 remaining `tools→cells` sweep (wiring grep/outline/read_file/`sandbox-exec-factory`
 through the same validator) is the ongoing incremental half.
-Remaining, in order: **UC1 sweep** (wire grep/outline/read_file/sandbox-exec-factory), **UC5 (sandbox cell)**, 
+UC5's writ core is landed: `cell-input->boot-opts` + `mount->boot` (the pure,
+total request→boot-opts shaping, writ-proven, 6 laws) + `mycelium_sandbox_test.clj`
+(7 new checks). Track 2's widget→HTML mapping is landed in `glimmer-datastar`
+(`widget.clj` + `html.clj`, the one-vocabulary meld).
 
-plus **UC5 (sandbox cell)** — the keystone deferred out of Band A — and
-**Track 2 M1** (glimmer widget→HTML mapping in `glimmer-datastar`, pure and
-writ-checkable) in parallel.
+Remaining, in order: **UC1 sweep** (wire grep/outline/read_file/sandbox-exec-factory
+through the validator), **UC5 gherkin** (workflow → cell → pool acquire → exec →
+report against the fake pool), and **Track 2 M2/M3** polish (the `views.glimmer.clj`
+single-tree meld is landed; remaining is the lockstep canary + any leftover
+`views.clj` shrink).

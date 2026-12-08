@@ -607,3 +607,64 @@
                     (sort-by (comp str key) props))
               {:ok true}))))))
 
+;; -- UC5: sandbox exec as a cell (request -> boot-opts shaping) --------------
+;; The warm-VM pool (faraday.ensemble) is the :sandbox resource; its
+;; request->boot-opts maps a shaped sandbox request ({:image :cpu :mem-mb
+;; :mounts}) to the boot opts a pool acquires against. UC5 extracts that
+;; mapping's PURE core here (cell-input->boot-opts), so writ can check it:
+;; :cpu -> :cpus, :mem-mb -> :memory-mib, :image passes through (a blank/nil or
+;; non-string image is dropped, the caller's pool default applies), :mounts
+;; validate into [{:host :guest :tag :readonly?}]. The impure half (the
+;; pool-opts merge, the default-image fallback, the System/env project-dir)
+;; stays in faraday.ensemble.
+
+(defn mount->boot
+  "UC5 -- one sandbox-cell mount -> its boot shape {:host :guest :tag
+  :readonly?} (the pure core of faraday.ensemble/req-mount->boot). Total: a
+  non-map mount, or one without a non-empty :tag, is nil (the caller refuses it
+  as a :bad-mount) -- never a throw. :host is the mount's :host-path, :guest
+  defaults to /mnt/<tag>, :readonly? is the mount's :readonly (false when
+  absent)."
+  [mount]
+  (when (and (map? mount) (seq (str (:tag mount))))
+    {:host (:host-path mount)
+     :guest (or (:guest mount) (str "/mnt/" (:tag mount)))
+     :tag (:tag mount)
+     :readonly? (boolean (:readonly mount))}))
+
+(defn cell-input->boot-opts
+  "UC5 -- map a sandbox cell's shaped request (cell-input->sandbox-request's
+  :request) to the boot opts a pool acquires against (the pure core of
+  faraday.ensemble/request->boot-opts). :cpu -> :cpus, :mem-mb -> :memory-mib,
+  :image passes through (a blank/nil or non-string image is dropped, so the
+  pool default applies), :mounts validate into [{:host :guest :tag
+  :readonly?}]. Returns {:ok true :boot-opts {..}} or {:ok false :error {..}}
+  on the first failure: :non-map-request, :non-vector-mounts, :bad-mount (with
+  :index + :got for the mount missing a non-empty :tag). Pure, total, JVM-free:
+  no System/env, no default-image fallback -- the caller merges pool-opts over
+  the result."
+  [request]
+  (if-not (map? request)
+    {:ok false :error {:type :non-map-request}}
+    (let [mounts (:mounts request)]
+      (if (and (some? mounts) (not (vector? mounts)))
+        {:ok false :error {:type :non-vector-mounts :got mounts}}
+        (let [booted (mapv mount->boot (or mounts []))
+              bad (first (keep-indexed (fn [i m] (when (nil? m) i)) booted))]
+          (if (some? bad)
+            {:ok false :error {:type :bad-mount :index bad :got (nth mounts bad)}}
+            (let [boot-opts (cond-> {}
+                              (and (string? (:image request))
+                                   (not (str/blank? (:image request))))
+                              (assoc :image (:image request))
+
+                              (some? (:cpu request))
+                              (assoc :cpus (:cpu request))
+
+                              (some? (:mem-mb request))
+                              (assoc :memory-mib (:mem-mb request))
+
+                              (seq booted)
+                              (assoc :mounts booted))]
+              {:ok true :boot-opts boot-opts})))))))
+
