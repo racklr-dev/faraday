@@ -16,6 +16,13 @@
         racklr-dev/faraday-core
         {:local/root "../core"}
 
+        ;; the workflow read-model: list-workflows projects a (manifest, live
+        ;; state) pair into a board row via faraday.mycelium/workflow-state->board
+        ;; (the writ-proven UC10 projection). mycelium itself is a leaf over
+        ;; faraday.policy, so this adds no heavy transitive surface.
+        racklr-dev/faraday-agent
+        {:local/root "../agent"}
+
         jolt-lang/glimmer-tui
         {:local/root "../../glimmer-tui"}}
 

@@ -8,7 +8,8 @@
             [faraday.ensemble :as fe]
             [faraday.fanout :as fanout]
             [faraday.ledger :as ledger]
-            [faraday.rap :as rap]))
+            [faraday.rap :as rap]
+            [faraday.mycelium :as myc]))
 
 (def q (str (char 34)))
 
@@ -57,6 +58,10 @@
                                 :weights {:cpu 1 :mem-mb 1}
                                 :policy-set {:policies policies :schema {} :entities []}})
         calls (atom {})
+        ;; live workflow graph runs (mycelium): thread-id -> {:manifest m :state l}.
+        ;; list-workflows projects each into a board row via the writ-proven
+        ;; faraday.mycelium/workflow-state->board (UC10).
+        workflows (atom {})
         ;; default plane exec-hook runs argv in-guest over SSH (microvm/exec);
         ;; no fake boundary.
         runner (plane/new-runner {:plane plane :pool pl :fanout fan
@@ -78,7 +83,8 @@
                            result)))))
         srv (rap/new-server {:fanout fan :run-hook run-hook})]
     {:plane plane :pool pl :fanout fan :ledger db :runner runner :rap srv
-     :root root :calls calls :policies policies :egress egresses :image image}))
+     :root root :calls calls :workflows workflows
+     :policies policies :egress egresses :image image}))
 
 ;; -- read adapters ------------------------------------------------------------
 
@@ -112,6 +118,17 @@
          (sort-by :call-id))
     (catch Exception _ [])))
 
+(defn list-workflows [rt]
+  "UC10 -- the workflow read adapter: project every tracked (manifest, state)
+  pair into a :workflows board row via the writ-proven projection, sorted by
+  workflow id. Total: an absent/unset :workflows atom reads as no workflows."
+  (try
+    (->> (vals @(:workflows rt))
+         (mapv (fn [{:keys [manifest state]}]
+                 (myc/workflow-state->board manifest state)))
+         (sort-by :workflow-id))
+    (catch Exception _ [])))
+
 (defn history [rt thread-id]
   (try (vec (ledger/history (:ledger rt) thread-id)) (catch Exception _ [])))
 
@@ -121,6 +138,15 @@
   "Queue a RAP tool invocation; returns the call-id (runs async)."
   (swap! (:calls rt) assoc (:call-id call) call)
   (rap/invoke (:rap rt) call))
+
+(defn track-workflow! [rt manifest state]
+  "UC10 -- record a live workflow (manifest + loop state) under its thread-id
+  so list-workflows surfaces it as a Workflows-tab row. The projection is the
+  writ-proven faraday.mycelium/workflow-state->board; here we just store the
+  raw pair keyed by the workflow's thread-id (or manifest id)."
+  (let [key (or (:thread-id state) (:id manifest)
+                (str "wf_" (System/nanoTime)))]
+    (swap! (:workflows rt) assoc key {:manifest manifest :state state})))
 
 (defn cancel! [rt call-id]
   (rap/cancel (:rap rt) call-id))

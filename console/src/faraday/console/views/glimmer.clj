@@ -8,8 +8,8 @@
 
 (def nav-items
   [["overview" "Overview"] ["runs" "Runs"] ["agents" "Agents"]
-   ["threads" "Threads"] ["vms" "VMs"] ["policy" "Policy"]
-   ["egress" "Egress"] ["bench" "Bench"]])
+   ["threads" "Threads"] ["workflows" "Workflows"] ["vms" "VMs"]
+   ["policy" "Policy"] ["egress" "Egress"] ["bench" "Bench"]])
 
 (defn cycle-view
   "The view one step `dir` (+1 next, -1 prev) from `current`, cycling the nav.
@@ -72,6 +72,26 @@
         [:scroll {:orientation :vertical :vexpand true}
          (into [:vbox {:spacing 0}]
                (mapv (fn [m] [:label {:label (msg-line m)}]) (:msgs detail)))]])]))
+
+(defn- workflow-line [w]
+  (str "  " (:name w)
+       "  [" (:workflow-id w) "]"
+       "  " (name (or (:status w) :unknown))
+       (when (:cell w) (str "  cell=" (name (:cell w))))
+       "  turns=" (or (:turns w) 0)
+       (when-let [cs (seq (:open-circuits w))]
+         (str "  open=" (str/join "," (map name cs))))
+       (when-let [d (:last-decision w)]
+         (str "  " (name (or (:verdict d) :fail)) "@" (name (or (:cell d) :?))))))
+
+(defn workflows-section [b]
+  (let [ws (:workflows b)]
+    [:frame {:label " workflows " :border :rounded :vexpand true :margin [0 1]}
+     [:scroll {:orientation :vertical :vexpand true}
+      (into [:vbox {:spacing 0}]
+            (if (empty? ws)
+              [[:label {:label "(no workflows yet)" :dim true}]]
+              (mapv (fn [w] [:label {:label (workflow-line w)}]) ws)))]]))
 
 (defn vms-section [b]
   (let [pool (:pool b)]
@@ -140,6 +160,7 @@
      "runs" (runs-section b)
      "agents" (agents-section b)
      "threads" (threads-section b)
+     "workflows" (workflows-section b)
      "vms" (vms-section b)
      "policy" (policy-section b)
      "egress" (egress-section b)
@@ -160,6 +181,7 @@
        "runs" (with-meta (runs-section b) {:data-show "$view == 'runs'"})
        "agents" (with-meta (agents-section b) {:data-show "$view == 'agents'"})
        "threads" (with-meta (threads-section b) {:data-show "$view == 'threads'"})
+       "workflows" (with-meta (workflows-section b) {:data-show "$view == 'workflows'"})
        "vms" (with-meta (vms-section b) {:data-show "$view == 'vms'"})
        "policy" (with-meta (policy-section b) {:data-show "$view == 'policy'"})
        "egress" (with-meta (egress-section b) {:data-show "$view == 'egress'"})

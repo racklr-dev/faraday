@@ -13,7 +13,7 @@
                :plane {:budget {:cpu 4 :mem-mb 4096}
                        :used {:cpu 0 :mem-mb 0} :granted 0 :waiting 0}
                :pool {:warm 0 :total 0 :snapshots 0 :sandboxes []}
-               :gate [] :runs [] :calls [] :faults []
+               :gate [] :runs [] :calls [] :workflows [] :faults []
                :policies [] :egress [] :image "" :notice nil
                :dry-result nil :thread-detail nil :bench nil}))
 
@@ -36,6 +36,7 @@
          :plane (rt/plane-stats runtime)
          :pool (assoc (rt/pool-stats runtime) :sandboxes (rt/list-sandboxes runtime))
          :calls (rt/list-calls runtime)
+         :workflows (rt/list-workflows runtime)
          :bench (read-bench!)))
 
 (defn seed-config!

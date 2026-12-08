@@ -33,6 +33,7 @@
 (ann system->dot [Any -> Any])
 (ann serialize-workflow-state [Any -> Any])
 (ann hydrate-workflow-state [Any Any -> Any])
+(ann workflow-state->board [Any Any -> Any])
 
 (refine ResultKey [k Any] (or (keyword? k) (nil? k)))
 
@@ -372,3 +373,40 @@
        (dissoc (myc/hydrate-workflow-state
                 (myc/serialize-workflow-state state) m)
                :manifest))))
+
+;; -- UC10: the workflow as a console observable (the pure read-model projection)
+
+;; the projection reads name from the manifest, id/status/cell/turns from state
+(law workflow-board-projects-name-and-state
+  (= {:workflow-id "thr_w" :name "grep-then-summarize" :status :yielded
+      :cell :grep :open-circuits [] :last-decision nil :turns 3}
+     (myc/workflow-state->board
+      {:name "grep-then-summarize" :id :wf}
+      {:thread-id "thr_w" :status :yielded :pending-name :grep :turns 3})))
+
+;; an open per-cell breaker surfaces as an open circuit; closed/absent do not
+(law workflow-board-open-circuits
+  (= [:grep]
+     (:open-circuits
+      (myc/workflow-state->board
+       {:name "wf"}
+       {:thread-id "t" :breaker {:grep {:failures 3 :open? true}
+                                 :read {:failures 0 :open? false}}}))))
+
+;; the most recent predicate decision is carried through unchanged
+(law workflow-board-carries-last-decision
+  (= {:cell :grep :verdict :pass :reason "x matches"}
+     (:last-decision
+      (myc/workflow-state->board
+       {:name "wf"}
+       {:thread-id "t"
+        :last-decision {:cell :grep :verdict :pass :reason "x matches"}}))))
+
+;; total: nil manifest + nil state -> a bare row (no throw, no effect)
+(law workflow-board-is-total
+  (and (= {:workflow-id "?" :name "workflow" :status nil :cell nil
+           :open-circuits [] :last-decision nil :turns nil}
+          (myc/workflow-state->board nil nil))
+       (= {:workflow-id "?" :name "workflow" :status nil :cell nil
+           :open-circuits [] :last-decision nil :turns nil}
+          (myc/workflow-state->board 42 "not-a-map"))))

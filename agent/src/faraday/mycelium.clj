@@ -423,3 +423,32 @@
   [stored manifest]
   (assoc (or stored {}) :manifest manifest))
 
+;; -- UC10: the workflow as a first-class console observable ------------------
+;; mycelium lands in the read-model the console already IS (one glimmer board
+;; ratom + read adapters), not in a new UI. The PURE core is the projection:
+;; a workflow manifest + its live loop state (the faraday.agent.yield loop map)
+;; -> one :workflows board row the Workflows tab renders. The impure half
+;; (sample! polling a live runtime, record-run! pushing a gate row) is the
+;; console board's existing sampler/push seams, not here.
+
+(defn workflow-state->board
+  "UC10 -- the pure read-model projection: a workflow manifest + its live loop
+   state -> one :workflows board row. :workflow-id is the state's :thread-id
+   (the yield thread); :name the manifest's :name; :status the state's :status
+   keyword; :cell the state's :pending-name (the cell currently executing, or
+   nil when parked/done); :open-circuits the cells whose per-cell breaker
+   :open? is true (from the state's :breaker map); :last-decision the state's
+   :last-decision (the most recent route-verdict, carried through unchanged);
+   :turns the state's :turns. Total: a nil/non-map manifest or state
+   contributes whatever id/name it has, the rest nil/empty."
+  [manifest state]
+  (let [manifest (if (map? manifest) manifest {})
+        state (if (map? state) state {})]
+    {:workflow-id (or (:thread-id state) (:id manifest) "?")
+     :name (or (:name manifest) (:name state) (:id manifest) "workflow")
+     :status (:status state)
+     :cell (:pending-name state)
+     :open-circuits (vec (for [[cell br] (:breaker state) :when (:open? br)] cell))
+     :last-decision (:last-decision state)
+     :turns (:turns state)}))
+

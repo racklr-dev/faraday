@@ -67,3 +67,13 @@ Feature: mycelium runs on jolt (in faraday's own project, not a /tmp probe)
     Then the manifest and derived fns are dropped
     And hydrating with the manifest re-attaches it
     And the resumable subset round-trips through the durable store
+
+    @covered-by faraday.mycelium/workflow-state->board
+    @covered-by-writ faraday.mycelium-spec
+  Scenario: a workflow projects into the console board as a first-class row
+    Given a workflow manifest and a live loop state with an open breaker
+    When I project the workflow into the board
+    Then the row names the workflow and its executing cell
+    And the open breaker surfaces as an open circuit
+    And the last predicate decision is carried through
+    And a nil manifest and state project to a bare row

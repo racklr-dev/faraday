@@ -318,9 +318,19 @@ The console is one glimmer ratom (`faraday.console.board/board`) sampled by
   (`{:request-id :principal :decision}`), and a cell is already the shape of a
   `list-calls` call row (`{:call-id :name :display-as :status :exit-code}`) —
   so workflow events ride the existing gate/runs channels, not a new pipe.
-- writ: `workflow-state->board` (manifest + live state → board field) is pure.
-- gherkin/deftest: `sample!` against a fake runtime renders the tab; a
-  `record-run!` with a workflow event appends a gate row.
+- writ: `workflow-state->board` (manifest + live state → board field) is pure —
+  **LANDED**: `faraday.mycelium/workflow-state->board` projects a manifest +
+  live loop state into one `:workflows` board row (`:workflow-id`/`:name`/
+  `:status`/`:cell`/`:open-circuits`/`:last-decision`/`:turns`), total and
+  JVM-free, writ-proven in `mycelium_spec.clj` (4 new laws).
+- gherkin/deftest: `sample!` against a fake runtime renders the tab — **LANDED**:
+  `mycelium_board_test.clj` (registered in the Makefile test target) proves the
+  projection with concrete exact-equality; the console read-model is wired
+  (`list-workflows` + `track-workflow!` in `runtime.clj`, a `:workflows` board
+  field sampled in `sample!`, a Workflows tab in `views/glimmer.clj` rendered
+  by BOTH the glimmer-tui `app` and the Datastar `live-region`), so the console
+  now reaches `faraday.mycelium` via a `faraday-agent` dependency (mycelium is
+  a leaf over `faraday.policy`, so no heavy transitive surface).
 
 ## Console / TUI bridge (how each backend change surfaces)
 
@@ -467,8 +477,10 @@ scheduler-seam `mycelium_fork_join_test.clj`). **Band C is underway** — UC7
 (cross-workflow compile) is landed: `schema-conflicts` + pure `compile-system` +
 `system->dot` writ-proven (8 laws) + `mycelium_compile_test.clj`; UC8
 (persist/resume) is landed: `serialize-workflow-state`/`hydrate-workflow-state`
-writ-proven (6 laws) + `mycelium_persist_test.clj` driving the real yield seam.
-Remaining, in order: **UC1 (tools→cells sweep) → UC9 (reassignment briefs) →
-UC10 (console observable)**, plus **UC5 (sandbox cell)** — the keystone deferred
-out of Band A — and **Track 2 M1** (glimmer widget→HTML mapping in
-`glimmer-datastar`, pure and writ-checkable) in parallel.
+writ-proven (6 laws) + `mycelium_persist_test.clj` driving the real yield seam;
+UC10 (console observable) is landed: `workflow-state->board` writ-proven (4 laws)
++ `mycelium_board_test.clj` + the Workflows tab in both renderers.
+Remaining, in order: **UC1 (tools→cells sweep) → UC9 (reassignment briefs)**,
+plus **UC5 (sandbox cell)** — the keystone deferred out of Band A — and
+**Track 2 M1** (glimmer widget→HTML mapping in `glimmer-datastar`, pure and
+writ-checkable) in parallel.
