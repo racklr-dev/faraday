@@ -3,7 +3,8 @@
 ;; short paths are untouched, and shortening never hides the tool name, status,
 ;; exit code, or line count.
 (ns faraday.tui-test
-  (:require [clojure.test :refer [deftest is]]
+  (:require [clojure.string :as str]
+            [clojure.test :refer [deftest is]]
             [faraday.tui :as tui]))
 
 (def long-examples
@@ -20,7 +21,7 @@
 (deftest tool-call-line-shortens-long-paths
   (doseq [[path displayed] long-examples]
     (is (= displayed (tui/shorten-path path)))
-    (is (not (clojure.string/includes? (tui/tool-call-line {:tool "read_file" :path path}) path)))))
+    (is (not (str/includes? (tui/tool-call-line {:tool "read_file" :path path}) path)))))
 
 (deftest tool-call-line-keeps-short-paths
   (doseq [[path displayed] short-examples]
@@ -31,11 +32,11 @@
               {:tool "read_file"
                :path "/home/alice/projects/faraday/src/faraday/harness/cli.clj"
                :status "ok" :exit "0" :lines "23"})]
-    (is (clojure.string/includes? line "…/src/faraday/harness/cli.clj"))
-    (is (clojure.string/includes? line "read_file"))
-    (is (clojure.string/includes? line "ok"))
-    (is (clojure.string/includes? line "exit 0"))
-    (is (clojure.string/includes? line "23 lines"))))
+    (is (str/includes? line "…/src/faraday/harness/cli.clj"))
+    (is (str/includes? line "read_file"))
+    (is (str/includes? line "ok"))
+    (is (str/includes? line "exit 0"))
+    (is (str/includes? line "23 lines"))))
 
 (let [s (clojure.test/run-tests 'faraday.tui-test)]
   (when-not (zero? (+ (:fail s) (:error s))) (System/exit 1)))

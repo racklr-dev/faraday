@@ -3,7 +3,8 @@
 ;; pipeline is allowed, whole-file cat is refused with a read_file suggestion,
 ;; and shell redirection to a file stays refused.
 (ns faraday.harness.exec-test
-  (:require [clojure.test :refer [deftest is]]
+  (:require [clojure.string :as str]
+            [clojure.test :refer [deftest is]]
             [faraday.harness.guard :as guard]))
 
 (def ^:private claimed-transcript
@@ -42,11 +43,11 @@
 (deftest guard-refuses-bare-curl
   (let [r (verdict ["curl" "https://example.com"])]
     (is (string? r))
-    (is (clojure.string/includes? r "webfetch"))))
+    (is (str/includes? r "webfetch"))))
 
 (deftest guard-refuses-wget-and-nc
-  (is (clojure.string/includes? (verdict ["wget" "https://example.com"]) "webfetch"))
-  (is (clojure.string/includes? (verdict ["nc" "example.com" "443"]) "webfetch")))
+  (is (str/includes? (verdict ["wget" "https://example.com"]) "webfetch"))
+  (is (str/includes? (verdict ["nc" "example.com" "443"]) "webfetch")))
 
 (let [s (clojure.test/run-tests 'faraday.harness.exec-test)]
   (when-not (zero? (+ (:fail s) (:error s))) (System/exit 1)))

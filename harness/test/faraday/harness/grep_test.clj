@@ -3,7 +3,8 @@
 ;; closes each before the next), and a genuine fd-exhaustion failure surfaces an
 ;; actionable error rather than aborting silently.
 (ns faraday.harness.grep-test
-  (:require [clojure.test :refer [deftest is]]
+  (:require [clojure.string :as str]
+            [clojure.test :refer [deftest is]]
             [clojure.java.io :as io]
             [faraday.harness.tools :as tools]))
 
@@ -50,8 +51,8 @@
     (with-redefs [clojure.core/slurp (fn [& _] (throw (java.io.IOException. "Too many open files")))]
       (let [r (tools/grep dir {:pattern "needle"})]
         (is (= :error (:status r)))
-        (is (clojure.string/includes? (str (:error r)) "Too many open files"))
-        (is (clojure.string/includes? (str (:error r)) "narrow"))))))
+        (is (str/includes? (str (:error r)) "Too many open files"))
+        (is (str/includes? (str (:error r)) "narrow"))))))
 
 (let [s (clojure.test/run-tests 'faraday.harness.grep-test)]
   (when-not (zero? (+ (:fail s) (:error s))) (System/exit 1)))

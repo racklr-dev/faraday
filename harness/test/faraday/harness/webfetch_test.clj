@@ -2,7 +2,8 @@
 ;; builds a curl argv with a timeout, a non-http scheme is refused, and the
 ;; guard refuses bare curl/wget/nc with a webfetch suggestion.
 (ns faraday.harness.webfetch-test
-  (:require [clojure.test :refer [deftest is]]
+  (:require [clojure.string :as str]
+            [clojure.test :refer [deftest is]]
             [faraday.webfetch :as wf]
             [faraday.harness.guard :as guard]))
 
@@ -23,7 +24,7 @@
 (deftest build-argv-rejects-non-http-scheme
   (let [r (wf/build-argv "file:///etc/passwd")]
     (is (contains? r :refusal))
-    (is (clojure.string/includes? (:refusal r) "file"))))
+    (is (str/includes? (:refusal r) "file"))))
 
 (let [s (clojure.test/run-tests 'faraday.harness.webfetch-test)]
   (when-not (zero? (+ (:fail s) (:error s))) (System/exit 1)))
