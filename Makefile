@@ -39,6 +39,7 @@ test: kondo
 	cd harness && $(JOLT) run test/faraday/skill_test.clj
 	cd harness && $(JOLT) run test/faraday/recall_test.clj
 	cd harness && $(JOLT) run test/faraday/self_test.clj
+	cd mycelium && $(JOLT) run test/faraday/mycelium_test.clj
 
 # Full gate: lint, then unit tests, then the spec, then the writ laws.
 ci: test spec check

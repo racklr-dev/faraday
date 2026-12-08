@@ -30,5 +30,5 @@ Feature: mycelium runs on jolt (in faraday's own project, not a /tmp probe)
   Scenario: run-workflow does not need the JVM-only resilience4j
     Given a plain cell with no resilience policy
     When I run-workflow over that cell
-    Then it completes without loading mycelium.resilience
+    Then it completes without loading the resilience4j classes
     And the per-cell breaker is faraday model-agent's ladder, not resilience4j

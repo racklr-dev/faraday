@@ -1,0 +1,20 @@
+{:paths ["src" "vendor/spec-alpha"]
+
+ ;; mycelium runs on jolt (Chez) directly: jolt-lang/time supplies the
+ ;; java.time.* formatter/zone classes malli's transform needs (RFC 0014
+ ;; :jolt/provides), and the vendored clojure.spec.gen.alpha + test.check
+ ;; supply malli's generation. The ONE JVM-only dep (resilience4j) stays in
+ ;; mycelium/resilience.clj, off the run-workflow critical path.
+ :deps {mycelium-clj/mycelium
+        {:git/url "https://github.com/mycelium-clj/mycelium.git"
+         :git/sha "0d826da956ea4c601cb7c0b1c2f937f7c5fa1939"}
+
+        jolt-lang/time
+        {:git/url "https://github.com/jolt-lang/time.git"
+         :git/tag "v0.0.19"
+         :git/sha "5104b050e331ff4fadd7488c958bf121ca5c91d9"}
+
+        org.clojure/test.check {:mvn/version "1.1.1"}}
+
+ :aliases
+ {:test {:extra-paths ["test"]}}}
