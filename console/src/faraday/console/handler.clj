@@ -9,7 +9,6 @@
             [jolt.datastar.html :as h]
             [faraday.console.board :as board]
             [faraday.console.runtime :as rt]
-            [faraday.console.views :as views]
             [faraday.console.views.glimmer :as views.glimmer]))
 
 (defonce runtime (atom nil))
