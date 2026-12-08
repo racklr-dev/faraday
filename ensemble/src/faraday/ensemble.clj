@@ -359,6 +359,27 @@
 (def ^:private network-fail-re
   #"(?i)(connection (timed out|refused)|could not resolve|network (is )?unreachable|no route to host|temporary failure in name resolution|name or service not known|getaddrinfo|resolve host)")
 
+(def ^:private argv-size-ceiling
+  "Max total UTF-8 bytes an argv vector may carry before exec is refused
+  (mirrors faraday.harness.exec/argv-size-ceiling). Keeps the spawn far from
+  Linux ARG_MAX so a huge inline payload fails as guidance, not E2BIG."
+  (* 128 1024))
+
+(defn- argv-byte-size
+  "Total UTF-8 byte length of an argv vector (the value handed to execve)."
+  [argv]
+  (reduce (fn [n arg] (+ n (alength (.getBytes ^String (str arg) "UTF-8")))) 0 argv))
+
+(defn- oversized-argv-guard
+  "Guidance message when an argv carries a huge inline payload (the E2BIG
+  failure mode), else nil."
+  [argv]
+  (when (> (argv-byte-size argv) argv-size-ceiling)
+    (str "argv is " (argv-byte-size argv) " bytes — over the safe " argv-size-ceiling
+         "-byte ceiling; passing a huge string inline will fail exec with E2BIG "
+         "(Argument list too long). Write the payload to /tmp first and pass it "
+         "by reference (curl --data-binary @/tmp/out.txt).")))
+
 (defn- argv-domain [argv]
   (some (fn [a]
           (let [s (str a)]
@@ -413,8 +434,8 @@
                    (not (and (vector? argv) (seq argv)))
                    {:status :error :error "tool args must be {:argv [..]} or {:code \"...\"}"}
 
-                   (dump-guard argv)
-                   {:status :error :error (dump-guard argv)}
+                   (or (oversized-argv-guard argv) (dump-guard argv))
+                   {:status :error :error (or (oversized-argv-guard argv) (dump-guard argv))}
 
                    :else
                    (try

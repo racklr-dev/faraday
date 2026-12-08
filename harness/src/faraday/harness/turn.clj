@@ -279,6 +279,20 @@
                                   "concrete action now and keep going until the goal is actually finished.")}]
     (conj folded checkpoint)))
 
+(defn egress-hint
+  "Pure mapping from an exec result to the HITL request the agent should surface
+  when sandbox egress is denied: a data-access request to the operator instead
+  of a bare retryable error (the model would otherwise thrash). Returns nil for
+  a non-egress result, so it is spec-able in isolation."
+  [res]
+  (when (= :egress-denied (:kind res))
+    {:hitl-request {:kind :egress :domain (:domain res) :port (:port res)}
+     :error (str "egress denied — outbound to "
+                 (:domain res) ":" (or (:port res) 443)
+                 " is blocked by the sandbox. Surface this to the operator and "
+                 "ask them to run /allow " (:domain res) ":" (or (:port res) 443)
+                 " (or deny it) rather than retrying.")}))
+
 (defn run-batch
   "Run (f item) for each item concurrently (jolt future snapshots the dynamic
   bindings), returning the per-item entry seqs flattened in item order. This is
@@ -328,32 +342,22 @@
                         prior (get @seen key)
                         mk-call (fn [] {:role :tool-call :name name :args args})
                         mk-result (fn [res]
-                                    (let [egress? (= :egress-denied (:kind res))]
-                                      (merge
-                                       {:role :tool-result :name name
-                                        :status (:status res)
-                                        :exit (:exit res)
-                                        :text (truncate-tool-out (tool-result-text (:stdout res) (:stderr res)) :policy policy*)
-                                        :error (:error res)
-                                        :fatal? (true? (:fatal? res))
-                                        :interrupted? (true? (:interrupted? res))
-                                        :progress? (if (contains? res :progress?)
-                                                     (:progress? res)
-                                                     (and (= :ok (:status res))
-                                                          (mutates? name args)))}
-                                       (when egress?
-                                         ;; surface a data-access request to the operator instead of
-                                         ;; letting the model thrash: the TUI can render this as an
-                                         ;; add/deny prompt, and the agent sees a clear next step.
-                                         {:hitl-request {:kind :egress
-                                                         :domain (:domain res)
-                                                         :port (:port res)}
-                                          :error (str "egress denied — outbound to "
-                                                      (:domain res) ":" (or (:port res) 443)
-                                                      " is blocked by the sandbox. Surface this to the"
-                                                      " operator and ask them to run /allow "
-                                                      (:domain res) ":" (or (:port res) 443)
-                                                      " (or deny it) rather than retrying.")}))))
+                                    (merge
+                                     {:role :tool-result :name name
+                                      :status (:status res)
+                                      :exit (:exit res)
+                                      :text (truncate-tool-out (tool-result-text (:stdout res) (:stderr res)) :policy policy*)
+                                      :error (:error res)
+                                      :fatal? (true? (:fatal? res))
+                                      :interrupted? (true? (:interrupted? res))
+                                      :progress? (if (contains? res :progress?)
+                                                   (:progress? res)
+                                                   (and (= :ok (:status res))
+                                                        (mutates? name args)))}
+                                     ;; surface a data-access request to the operator instead of
+                                     ;; letting the model thrash: the TUI can render this as an
+                                     ;; add/deny prompt, and the agent sees a clear next step.
+                                     (egress-hint res)))
                         live-call! (fn []
                                      (emit! state (stream/tool-call-event name args)))
                         live-entry! (fn [re]

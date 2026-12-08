@@ -22,6 +22,29 @@
     (when (re-find dump-guard-re cmd)
       (str "Don't cat/head a whole file — it floods the context. Use the read_file tool (read_file {:path \"rel/path\"}; add :start/:end for a line range on a large file)."))))
 
+(def ^:private argv-size-ceiling
+  "Max total UTF-8 bytes an argv vector may carry before exec is refused.
+  Linux ARG_MAX is ~2 MiB per arg list (plus env); 128 KiB is a safe, generous
+  ceiling that keeps the spawn far from E2BIG while allowing real shell work."
+  (* 128 1024))
+
+(defn- argv-byte-size
+  "Total UTF-8 byte length of an argv vector (the value handed to execve)."
+  [argv]
+  (reduce (fn [n arg] (+ n (alength (.getBytes ^String (str arg) "UTF-8")))) 0 argv))
+
+(defn- oversized-argv-guard
+  "Guidance message when an argv carries a huge inline payload (the E2BIG
+  failure mode), else nil. Refuses before spawn so a giant inline string can
+  never reach ARG_MAX and fail the exec."
+  [argv]
+  (when (> (argv-byte-size argv) argv-size-ceiling)
+    (str "argv is " (argv-byte-size argv) " bytes — over the safe " argv-size-ceiling
+         "-byte ceiling; passing a huge string inline will fail exec with E2BIG "
+         "(Argument list too long). Write the payload to /tmp first (e.g. "
+         "strings ... > /tmp/out.txt) and pass it by reference "
+         "(curl --data-binary @/tmp/out.txt).")))
+
 (defn host-exec
   "The default tool executor: run argv on the host in faraday's cwd, or evaluate
   a run_<lang> tool's :code via a scratch file. Returns
@@ -39,7 +62,7 @@
       {:status :error :error (str "unknown tool " (pr-str name))}
 
       :else
-      (if-let [guard (dump-guard argv)]
+      (if-let [guard (or (oversized-argv-guard argv) (dump-guard argv))]
         {:status :error :error guard}
         (let [r (h/run-command-streaming argv 120000 turn/*on-eval* :interrupt turn/*interrupt*)]
           (cond
