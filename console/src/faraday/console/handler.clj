@@ -57,7 +57,19 @@ pre.cedar{background:#0d1117;border:1px solid #30363d;border-radius:6px;padding:
 .row{display:flex;gap:8px;flex-wrap:wrap}
 .row button,.card button{background:#21262d;color:#c9d1d9;border:1px solid #30363d;padding:4px 10px;border-radius:6px;cursor:pointer}
 .row button:hover,.card button:hover{background:#30363d}
-footer{padding:8px 16px;font-size:11px;color:#8b949e}")
+footer{padding:8px 16px;font-size:11px;color:#8b949e}
+/* widget vocabulary (glimmer) — the single view tree, one vocabulary two surfaces */
+.vbox,.hbox,.box{display:flex}
+.vbox{flex-direction:column}
+.hbox{flex-direction:row;align-items:center;gap:8px}
+.label{color:#c9d1d9;white-space:pre-wrap}
+.frame{border:1px solid #30363d;border-radius:8px;padding:8px 12px;margin-bottom:12px;background:#161b22}
+.frame>legend{color:#58a6ff;font-size:13px;font-weight:700;padding:0 4px}
+.scroll{overflow:auto;max-height:60vh}
+.button{background:#21262d;color:#c9d1d9;border:1px solid #30363d;padding:6px 12px;border-radius:6px;cursor:pointer;font-size:13px}
+.button:hover{background:#30363d}
+.color-bright-cyan{color:#79c0ff}
+.color-bright-red{color:#f85149}")
 
 (defn- page [b]
   (h/html
@@ -69,7 +81,7 @@ footer{padding:8px 16px;font-size:11px;color:#8b949e}")
      [:style css]
      [:script {:src "/assets/datastar.js" :type "module"}]]
     [:body (ds/init-opts {:signals {:view "overview"}})
-     (views/live-region b)]]))
+     (views.glimmer/live-region b)]]))
 
 (defn wants-edn?
   "True when this request wants the elements as EDN hiccup (a native glimmer
@@ -83,7 +95,7 @@ footer{padding:8px 16px;font-size:11px;color:#8b949e}")
   (if (:jolt.datastar/sse-request req)
     {:status 200 :body (if (wants-edn? req)
                          (de/hiccup->edn (views.glimmer/live-region @board/board))
-                         (h/html (views/live-region @board/board)))}
+                         (h/html (views.glimmer/live-region @board/board)))}
     (case (:uri req)
       "/"
       {:status 200
