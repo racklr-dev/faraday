@@ -26,7 +26,7 @@
 
         racklr-dev/jolt-gherkin
         {:git/url "https://github.com/racklr-dev/jolt-gherkin"
-         :git/sha "3600b6845061dac6249c12d48141e10a53aa8d7a"}
+         :git/sha "2ac3ad6535f3d0141f28b4225adbac46c8e4ee2b"}
 
         jlt-commons/writ
         {:git/url "https://github.com/jlt-commons/writ"

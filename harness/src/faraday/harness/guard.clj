@@ -40,6 +40,12 @@
    {:re #"\bcurl\b[^|]*\|\s*(ba)?sh"
     :why "curl-pipe-to-shell"
     :kind :reject}
+   ;; bare network fetch is an unguarded egress primitive: no allow-list,
+   ;; timeout, or size cap. webfetch is the sanctioned replacement (it runs in
+   ;; the sandbox under the egress allow-list). wget/nc are the same hole.
+   {:re #"\b(curl|wget)\b|\bnc\s"
+    :why "bare network fetch — use the webfetch tool instead"
+    :kind :reject}
    ;; whole-file cat (no pipe, no redirect) is the wrong tool: read_file (with a
    ;; line range) exists precisely for this. A pipe to head/tail/grep is a
    ;; read-only pager and stays allowed.

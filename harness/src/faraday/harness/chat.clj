@@ -12,6 +12,7 @@
             [faraday.ensemble :as ensemble]
             [faraday.harness.session :as session]
             [faraday.harness.tools :as tools]
+            [faraday.webfetch :as wf]
             [faraday.harness.cells :as cells]
             [faraday.harness.loop :as loop]
             [faraday.harness.image :as image]
@@ -225,6 +226,11 @@
                  (= "write_file" name) (tools/write-file proj-root args)
                  (= "grep" name) (tools/grep proj-root args)
                  (= "outline" name) (tools/outline proj-root args)
+                 (= "webfetch" name)
+                 (let [w (wf/build-argv (:url args))]
+                   (if-let [r (:refusal w)]
+                     {:status :error :error r}
+                     (shell-exec "run_shell" {:argv (:argv w)})))
                  (= "list_tools" name) (tools/list-tools)
 
                  (= "sandbox_status" name)

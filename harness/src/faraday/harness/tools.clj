@@ -360,6 +360,10 @@
     :desc "map a file's top-level forms to line ranges (L..R head name) — read this before read_file of a specific range"
     :args "{:path rel/or/abs}"
     :parameters (req {:path {:type "string"}} ["path"])}
+   {:name "webfetch"
+    :desc "fetch a URL over http/https — runs in the sandbox under the egress allow-list; use instead of curl/wget in run_shell"
+    :args "{:url \"https://...\"}"
+    :parameters (req {:url {:type "string"}} ["url"])}
    {:name "list_tools"
     :desc "list every available tool with its args shape"
     :args "{}"

@@ -39,5 +39,14 @@
   ;; redirection is :kind :mutating — refused when no task is claimed
   (is (string? (verdict-unclaimed ["cat" "deps.edn" ">" "out.txt"]))))
 
+(deftest guard-refuses-bare-curl
+  (let [r (verdict ["curl" "https://example.com"])]
+    (is (string? r))
+    (is (clojure.string/includes? r "webfetch"))))
+
+(deftest guard-refuses-wget-and-nc
+  (is (clojure.string/includes? (verdict ["wget" "https://example.com"]) "webfetch"))
+  (is (clojure.string/includes? (verdict ["nc" "example.com" "443"]) "webfetch")))
+
 (let [s (clojure.test/run-tests 'faraday.harness.exec-test)]
   (when-not (zero? (+ (:fail s) (:error s))) (System/exit 1)))
