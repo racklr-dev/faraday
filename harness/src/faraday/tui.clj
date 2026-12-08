@@ -29,3 +29,24 @@
        (when status (str " · " status))
        (when (some? exit) (str " · exit " exit))
        (when lines (str " · " lines " lines"))))
+
+(def ^:private path-tools
+  "Tools whose primary argument is a single file path (so the collapsed line
+  shortens it), versus shell tools whose :argv is a command (never shortened)."
+  #{"read_file" "write_file" "edit_file" "outline" "grep"})
+
+(defn call-command
+  "The display command text for a tool call's collapsed line: the shortened path
+  for a file-oriented tool, the joined argv for a shell tool, else nil. Pure —
+  a tool call is {:name .. :args {...}}."
+  [{:keys [name args]}]
+  (cond
+    (contains? path-tools name) (some-> (:path args) shorten-path)
+    (seq (:argv args)) (str/join " " (map str (:argv args)))
+    :else nil))
+
+(defn call-full-path
+  "The FULL (unshortened) path for a file-oriented tool call, for the expanded
+  view, else nil."
+  [{:keys [name args]}]
+  (when (contains? path-tools name) (:path args)))

@@ -8,6 +8,7 @@
 (ns faraday.harness.render
   (:require [clojure.data.json :as json]
             [clojure.string :as str]
+            [faraday.tui :as tui]
             [faraday.harness.commands :as cmd]
             [faraday.harness.llm :as llm]
             [faraday.harness.session :as session]
@@ -167,8 +168,11 @@
     :tool-call
     (map (fn [line] {:t :line :role :tool-call :kind :text :text line})
          (word-wrap (let [argv (seq (:argv (:args e)))
+                          path (tui/call-full-path e)
                           txt (str (or (:name e) "")
-                                   (when argv (str " " (str/join " " (map str argv)))))]
+                                   (cond path (str " " path)
+                                         argv (str " " (str/join " " (map str argv)))
+                                         :else ""))]
                       (if (str/blank? txt) "tool-call" txt))
                     wrap))
 
@@ -493,8 +497,7 @@
   output is folded."
   [call result]
   (let [tool-name (str (:name call))
-        argv (seq (:argv (:args call)))
-        cmd (when argv (str/join " " (map str argv)))
+        cmd (tui/call-command call)
         cmd (when (and cmd (seq cmd))
               (if (> (count cmd) 40) (str (subs cmd 0 40) "…") cmd))
         lines (count (str/split-lines (str (or (:text result) ""))))]
