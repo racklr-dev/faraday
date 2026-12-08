@@ -224,8 +224,16 @@ mycelium's dispatch predicate on a graph edge is #3 (the verdict lattice) with
 gate on the sandbox cell — a workflow edge that wants to gate a sandbox run
 delegates to Cedar, it does not replace it.
 - writ: predicate *composition* (`:and`/`:or`/`:not` over `predicate-verdict`
-  results) is pure — the `ops` DSL itself.
-- gherkin: a real verdict on a real edge crossing, against fakes.
+  results) is pure — **LANDED**: `faraday.mycelium` now carries the verdict
+  lattice (`coerce-verdict`/`verdict-holds?`/`verdict-not`/`combine-verdicts`)
+  + a verdict-aware `eval-verdict`/`route-verdict`, writ-proven in
+  `mycelium_spec.clj` (20 laws). A `:fasl` predicate returning
+  `{:verdict :block}` no longer fires its edge; `route-verdict` distinguishes a
+  hard deny (`:block` → UC9's reassignment brief) from a silent no-match (`:fail`).
+- gherkin: a real verdict on a real edge crossing, against fakes — **LANDED**
+  (deftest `mycelium_verdict_test.clj` proves `coerce-verdict` agrees with
+  `faraday.agent.mw/predicate-verdict` on the lattice, differing only at the
+  un-evaluable case: guardrail `:skip` vs dispatch `:fail`).
 
 ### UC7 — Cross-workflow compile (system.clj)
 Across many workflows/turns, mycelium's `compile-system` detects shared cells,
@@ -407,6 +415,6 @@ project:
    a malformed manifest errors in the run_shell shape).
 
 Band A surfaces through `record-run!`/`record-fault!` with no new UI; UC10/UC11
-land in Band C. Next: **Band B — UC6 (policy-as-predicate) → UC4 (ladder on
-cells) → UC3 (fork-join)**, in parallel with **Track 2 M1** (glimmer
-widget→HTML mapping in `glimmer-datastar`, pure and writ-checkable).
+land in Band C. Next: **Band B — UC6 landed → UC4 (ladder on cells) → UC3
+(fork-join)**, in parallel with **Track 2 M1** (glimmer widget→HTML mapping in
+`glimmer-datastar`, pure and writ-checkable).
