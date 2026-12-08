@@ -13,8 +13,10 @@ only two shims added — `jolt-lang/time` (provides `java.time` via `:jolt/provi
 RFC 0014) and the vendored `clojure.spec.gen.alpha` + `org.clojure/test.check`.
 The ONE JVM-only dependency (resilience4j) lives solely in `mycelium/resilience.clj`,
 off the `run-workflow` critical path, so per-cell resilience is realized against
-faraday's own `model-agent` ladder instead. Proven in faraday's own project is a
-Band-A acceptance gate, not yet done — see `spec/mycelium.feature`.
+faraday's own `model-agent` ladder instead. Proven in faraday's own project:
+the Band-A acceptance gate (`spec/mycelium.feature`, landed 4e04401) and the
+dispatch bridge `faraday.mycelium/route` (D4/D6/D7, landed 6574af4, writ-proven
+in `mycelium_spec.clj`).
 
 ## The one-line thesis
 
@@ -388,14 +390,16 @@ loop faraday runs today, but with the blast radius of an edit shrunk from
 
 ## Next step
 
-Band A's first deliverable is now the **mycelium-on-jolt acceptance gate**,
-not the route bridge: add `mycelium` + `jolt-lang/time` + `org.clojure/spec.alpha`
-(or its vendored shim) to faraday's own `deps.edn`, and prove
-`mycelium.core/run-workflow` computes inside the faraday project — the three
-scenarios in `spec/mycelium.feature` are the acceptance criteria, written first
-so the proof is a test, not an assertion. After that gate, `faraday.mycelium.route`
-(the dispatch bridge; `data` predicates via `check-form`/`eval-form`, D7) and
-the `:run-workflow` tool behind `interpret`'s `:tool-call`. UC10/UC11 land in
-Band C; each Band A change surfaces through `record-run!`/`record-fault!` with
-no new UI first.
-Awaiting operator go before implementation.
+Band A's first two deliverables are landed and writ-proven in faraday's own
+project: the **acceptance gate** (`spec/mycelium.feature` → `faraday.mycelium-gate`,
+4e04401) proves `mycelium.core/run-workflow` computes inside faraday's `deps.edn`,
+and the **dispatch bridge** `faraday.mycelium/route` (6574af4) folds
+`[pred result-key]` edges through `faraday.policy`'s `check-form`/`eval-form`
+(D7, no second interpreter).
+
+Band A's third and final deliverable is the **`:run-workflow` tool** behind
+`interpret`'s existing `:tool-call` transition: add `mycelium.core` as a harness
+dep, register a `:run-workflow` entry in `tool-specs` (args `{:manifest m
+:input x}`), and make the exec dispatch invoke `run-workflow` on the manifest.
+No change to `interpret` or `model-agent`. Each Band A change surfaces through
+`record-run!`/`record-fault!` with no new UI first; UC10/UC11 land in Band C.
