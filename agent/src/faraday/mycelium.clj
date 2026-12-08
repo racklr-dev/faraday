@@ -265,3 +265,38 @@
         {:action (if open? :break :escalate)
          :breaker {:failures n :open? open?}}))))
 
+;; -- fork-join parallel merge (UC3) -------------------------------------------
+;; N parallel cell results (a join node :strategy :parallel) fold into one
+;; deterministic value. This is the PURE merge fn; the concurrency that
+;; produces the outcomes is faraday.agent.scheduler's (gherkin), not here.
+
+(defn merge-parallel
+  "UC3 — the pure fork-join merge. Fold a vector of parallel member outcomes
+  (each {:name k :result v :status :ok|:error, with :error msg on a failure —
+  the join-node member shape, matching the standalone mycelium's outcome shape
+  and the scheduler's folded :subagent-results) into one deterministic value
+  {:results {k v} :errors [{:name k :error m}]}. Successes key into :results
+  by member :name, so the merge is identical no matter which member finished
+  first; failures collect into :errors sorted by :name. A member without
+  :name keys by its position, a member without :status is a success, a
+  non-map outcome is a bare success keyed by its position. Total and pure —
+  a join node's members have distinct names (validated upstream), so the
+  name-keyed fold is order-independent."
+  [outcomes]
+  (let [name-of   (fn [i o] (if (map? o) (or (:name o) i) i))
+        status-of (fn [o] (if (and (map? o) (= :error (:status o))) :error :ok))
+        value-of  (fn [o] (if (map? o) (:result o) o))
+        error-of  (fn [o] (if (map? o) (:error o) nil))
+        pairs (map-indexed (fn [i o]
+                             [(name-of i o) (status-of o) (value-of o) (error-of o)])
+                           outcomes)]
+    {:results (reduce (fn [m [name status val _]]
+                        (if (= :ok status) (assoc m name val) m))
+                      {} pairs)
+     :errors  (->> (keep (fn [[name status _ err]]
+                           (when (= :error status)
+                             {:name name
+                              :error (or err (str "member " (pr-str name) " failed"))}))
+                         pairs)
+                   (sort-by (comp str :name)))}))
+

@@ -184,8 +184,19 @@ input snapshot via a join node `:strategy :parallel`, results merged
 deterministically. Reuses `faraday.agent.scheduler` (which already threads a
 `manifest` + `spec` per thread); gives it typed fork-join + the
 same-input-snapshot guarantee.
-- writ: the **merge fn** (N results → one, deterministic) is pure.
-- gherkin/deftest: the concurrency itself (scheduler) is impure → gherkin against fakes.
+- writ: the **merge fn** (N results → one, deterministic) is pure —
+  **LANDED**: `faraday.mycelium/merge-parallel` folds a vector of parallel
+  member outcomes (each `{:name k :result v :status :ok|:error}` — the
+  join-node member shape) into `{:results {k v} :errors [{:name k :error m}]}`,
+  keying successes by member `:name` and sorting errors by name, so the merge is
+  identical no matter which member finished first; writ-proven in
+  `mycelium_spec.clj` (37 laws).
+- gherkin/deftest: the concurrency itself (scheduler) is impure → gherkin against
+  fakes — **LANDED**: the scheduler fanout tree is proven separately in
+  `scheduler_fanout_test.clj` (warm VM pool); `mycelium_fork_join_test.clj`
+  (registered in the Makefile test target) proves the same-input-snapshot
+  guarantee (three step-fn lanes each read the same `:x` snapshot) and that
+  `merge-parallel` folds the parent's `:subagent-results` into one name-keyed map.
 
 ### UC4 — Resilience ladder on tool calls
 Per-cell retry / circuit-breaker / timeout, reusing `model-agent`'s

@@ -26,6 +26,7 @@
 (ann classify-error [Any -> Any])
 (ann retryable-error? [Any -> Any])
 (ann step-breaker [Any Any Any Any -> Any])
+(ann merge-parallel [Any -> Any])
 
 (refine ResultKey [k Any] (or (keyword? k) (nil? k)))
 
@@ -209,3 +210,49 @@
 (law step-open-stays-open
   (= {:action :circuit-open :breaker {:failures 3 :open? true}}
      (myc/step-breaker {:failures 3 :open? true} :timeout 5 3)))
+
+;; -- UC3: the fork-join parallel merge ----------------------------------------
+
+;; merge-parallel keys successes by member :name into :results
+(law merge-keys-by-name
+  (= {:results {:grep {:n 2} :outline {:n 3}}
+      :errors []}
+     (myc/merge-parallel [{:name :grep :result {:n 2}}
+                          {:name :outline :result {:n 3}}])))
+
+;; the merge is order-independent: the same multiset of outcomes merges
+;; identically no matter which member finished first
+(law merge-is-order-independent
+  (let [a [{:name :grep :result {:n 2}}
+           {:name :outline :result {:n 3}}
+           {:name :read :result {:n 4}}]
+        b (reverse a)]
+    (= (myc/merge-parallel a)
+       (myc/merge-parallel b))))
+
+;; a failure (status :error) partitions into :errors, sorted by name, never :results
+(law merge-partitions-errors
+  (= {:results {:grep {:n 2}}
+      :errors [{:name :outline :error "boom"}]}
+     (myc/merge-parallel [{:name :grep :result {:n 2}}
+                          {:name :outline :status :error :error "boom"}])))
+
+;; errors sort by name, so their order is deterministic too
+(law merge-errors-sort-by-name
+  (= [:a :b :c]
+     (mapv :name
+           (:errors
+            (myc/merge-parallel [{:name :c :status :error :error "c"}
+                                 {:name :a :status :error :error "a"}
+                                 {:name :b :status :error :error "b"}])))))
+
+;; a member without :status is a success; empty input is empty
+(law merge-empty-and-default-status
+  (and (= {:results {} :errors []} (myc/merge-parallel []))
+       (= {:results {:x 1} :errors []}
+          (myc/merge-parallel [{:name :x :result 1}]))))
+
+;; a bare value keys by its position (total: merge-parallel never throws)
+(law merge-bare-value-keys-by-position
+  (= {:results {0 :a 1 :b} :errors []}
+     (myc/merge-parallel [:a :b])))
