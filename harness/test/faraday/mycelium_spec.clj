@@ -10,7 +10,8 @@
 ;; route-verdict make the dispatch decision a verdict (block = hard deny,
 ;; distinct from fail = silent no-match).
 (ns faraday.mycelium-spec
-  (:require [faraday.mycelium :as myc]
+  (:require [clojure.string :as str]
+            [faraday.mycelium :as myc]
             [writ.spec :refer [spec ann refine law graph]]))
 
 (spec faraday.mycelium {:require :tested})
@@ -27,6 +28,9 @@
 (ann retryable-error? [Any -> Any])
 (ann step-breaker [Any Any Any Any -> Any])
 (ann merge-parallel [Any -> Any])
+(ann schema-conflicts [Any -> Any])
+(ann compile-system [Any -> Any])
+(ann system->dot [Any -> Any])
 
 (refine ResultKey [k Any] (or (keyword? k) (nil? k)))
 
@@ -256,3 +260,67 @@
 (law merge-bare-value-keys-by-position
   (= {:results {0 :a 1 :b} :errors []}
      (myc/merge-parallel [:a :b])))
+
+;; -- UC7: cross-workflow compile (schema-conflict detection) -----------------
+
+;; a cell used by 2 routes with 2 distinct schemas is a conflict
+(law schema-conflict-detected
+  (= [{:cell-id :grep :routes [:a :b] :schemas [{:in :str} {:in :int}]}]
+     (myc/schema-conflicts
+      {:a {:cells {:g {:id :grep :schema {:in :str}}}}
+       :b {:cells {:g {:id :grep :schema {:in :int}}}}})))
+
+;; the same schema across routes is NOT a conflict (no false positive)
+(law schema-conflict-same-schema-not-conflict
+  (= []
+     (myc/schema-conflicts
+      {:a {:cells {:g {:id :grep :schema {:in :str}}}}
+       :b {:cells {:g {:id :grep :schema {:in :str}}}}})))
+
+;; a cell used by only one route is never a conflict
+(law schema-conflict-single-route-not-conflict
+  (= []
+     (myc/schema-conflicts
+      {:a {:cells {:g {:id :grep :schema {:in :str}}}}})))
+
+;; conflicts sort by cell-id (deterministic output)
+(law schema-conflict-sorts-by-cell-id
+  (= [:a :z]
+     (mapv :cell-id
+           (myc/schema-conflicts
+            {:r1 {:cells {:z {:id :z :schema 1} :a {:id :a :schema 1}}}
+             :r2 {:cells {:z {:id :z :schema 2} :a {:id :a :schema 2}}}}))))
+
+;; a nil schema vs a typed schema is a conflict (bare-in-one-route counts)
+(law schema-conflict-bare-vs-typed-is-conflict
+  (= [{:cell-id :grep :routes [:a :b] :schemas [nil {:in :str}]}]
+     (myc/schema-conflicts
+      {:a {:cells {:g {:id :grep}}}
+       :b {:cells {:g {:id :grep :schema {:in :str}}}}})))
+
+;; empty/absent input is empty (total: schema-conflicts never throws)
+(law schema-conflict-empty-is-empty
+  (and (= [] (myc/schema-conflicts {}))
+       (= [] (myc/schema-conflicts {:a {:cells {}}}))))
+
+;; compile-system aggregates shared cells, the resource union, and conflicts
+(law compile-system-aggregates
+  (= {:routes {:a #{:grep :read} :b #{:grep}}
+      :shared-cells #{:grep}
+      :resources-needed #{:sandbox :fs}
+      :schema-conflicts [{:cell-id :grep :routes [:a :b]
+                          :schemas [{:in :str} {:in :int}]}]}
+     (myc/compile-system
+      {:a {:cells {:g {:id :grep :schema {:in :str} :requires [:sandbox]}
+                   :r {:id :read :schema {:in :path}}}}
+       :b {:cells {:g {:id :grep :schema {:in :int} :requires [:fs]}}}})))
+
+;; system->dot emits a digraph naming the shared cell + a route cluster
+(law system->dot-emits-digraph
+  (let [dot (myc/system->dot
+             (myc/compile-system
+              {:a {:cells {:g {:id :grep :schema {:in :str}}}}
+               :b {:cells {:g {:id :grep :schema {:in :int}}}}}))]
+    (and (str/starts-with? dot "digraph system")
+         (str/includes? dot "fillcolor=lightyellow")
+         (str/includes? dot "cluster_"))))

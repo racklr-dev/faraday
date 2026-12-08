@@ -264,8 +264,20 @@ delegates to Cedar, it does not replace it.
 Across many workflows/turns, mycelium's `compile-system` detects shared cells,
 schema conflicts, resources-needed, and emits a DOT graph — a compile-time
 version of faraday's honesty invariant (`./SCHEMA.md`).
-- writ: schema-conflict detection over a typed manifest map is pure.
-- gherkin: compile-system on a real multi-route manifest.
+- writ: schema-conflict detection over a typed manifest map is pure —
+  **LANDED**: `faraday.mycelium/schema-conflicts` + the pure `compile-system`
+  (structured `{:routes :shared-cells :resources-needed :schema-conflicts}`,
+  total and JVM-free, mirroring the upstream `mycelium.system/compile-system`)
+  + `system->dot` (digraph string). A cell used by 2+ routes with 2+ distinct
+  schemas is a conflict; shared cells + the resource union are aggregated;
+  keywords render as bare names (`:search` → `search`) in the DOT. Writ-proven
+  in `mycelium_spec.clj` (8 new laws).
+- gherkin: compile-system on a real multi-route manifest — **LANDED**: deftest
+  `mycelium_compile_test.clj` (registered in the Makefile test target) drives a
+  three-route system (a shared grep cell typed :str in :search but :int in
+  :index → the one conflict; a shared read cell with one schema → no conflict),
+  asserts shared-cells/resource-union, and checks the DOT names the shared cell
+  + a cluster.
 
 ### UC8 — Persist/resume ↔ yield/passivate
 mycelium's store (halted workflow + resume) maps to `faraday.agent.yield`
@@ -440,6 +452,12 @@ project:
    a malformed manifest errors in the run_shell shape).
 
 Band A surfaces through `record-run!`/`record-fault!` with no new UI; UC10/UC11
-land in Band C. Next: **Band B — UC6 landed → UC4 (ladder on cells) → UC3
-(fork-join)**, in parallel with **Track 2 M1** (glimmer widget→HTML mapping in
-`glimmer-datastar`, pure and writ-checkable).
+land in Band C. **Band B is complete** — UC6 (verdict lattice, 7b2b542), UC4
+(ladder on cells, 8303ff7), UC3 (`merge-parallel` fork-join, writ-proven +
+scheduler-seam `mycelium_fork_join_test.clj`). **Band C has begun** — UC7
+(cross-workflow compile) is landed: `schema-conflicts` + pure `compile-system` +
+`system->dot` writ-proven (8 laws) + `mycelium_compile_test.clj`. Remaining, in
+order: **UC1 (tools→cells sweep) → UC8 (persist/resume) → UC9 (reassignment
+briefs) → UC10 (console observable)**, plus **UC5 (sandbox cell)** — the
+keystone deferred out of Band A — and **Track 2 M1** (glimmer widget→HTML
+mapping in `glimmer-datastar`, pure and writ-checkable) in parallel.

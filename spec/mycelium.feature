@@ -40,3 +40,21 @@ Feature: mycelium runs on jolt (in faraday's own project, not a /tmp probe)
     When I route over a number predicate then a positive predicate
     Then the first matching result-key is returned
     And a non-matching predicate set routes to nil
+
+    @covered-by faraday.mycelium/merge-parallel
+    @covered-by-writ faraday.mycelium-spec
+  Scenario: the fork-join merge folds parallel outcomes into one deterministic map
+    Given three parallel member outcomes grep, outline, and read
+    When I merge them
+    Then the merge keys each success by its member name
+    And the same outcomes merge identically in reverse order
+    And a failing member lands in errors, never in results
+
+    @covered-by faraday.mycelium/compile-system
+    @covered-by-writ faraday.mycelium-spec
+  Scenario: cross-workflow compile flags a shared cell's schema conflict
+    Given a grep cell typed str in search and int in index
+    When I compile the system
+    Then the grep cell is flagged as a schema conflict
+    And a shared cell with one schema is not a conflict
+    And the DOT graph names the shared cells as a cluster

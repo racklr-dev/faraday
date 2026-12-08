@@ -23,7 +23,8 @@
 ;; The hard-error path for a malformed manifest lives at load time
 ;; (check-policy), not in the runtime fold.
 (ns faraday.mycelium
-  (:require [faraday.policy :as policy]))
+  (:require [clojure.string :as str]
+            [faraday.policy :as policy]))
 
 (def mimes
   "The dispatch-predicate mimetype set, exactly {data, fasl, jimg} (D6).
@@ -299,4 +300,101 @@
                               :error (or err (str "member " (pr-str name) " failed"))}))
                          pairs)
                    (sort-by (comp str :name)))}))
+
+;; UC7 — cross-workflow compile: pure schema-conflict detection over a
+;; route->manifest map (the compile-time honesty check, mirroring the upstream
+;; mycelium.system/compile-system but total and JVM-free so writ can check it).
+;; A manifest's :cells is {cell-name cell-def}; cell-def is
+;; {:id cell-id :schema schema-form :requires [...]}. A cell used by 2+ routes
+;; with 2+ DISTINCT schemas is a conflict.
+
+(defn schema-conflicts
+  "UC7 — pure schema-conflict detection over a route->manifest map. Each
+  manifest's :cells is {cell-name cell-def} where cell-def is {:id cell-id
+  :schema schema-form}. Returns a vector of conflict maps {:cell-id k :routes
+  [..] :schemas [..]}, one per cell used by 2+ routes with 2+ distinct schemas,
+  sorted by cell-id (routes and schemas in sorted-route order, deterministic).
+  Total: a cell-def without :id is skipped, a nil/absent :schema is a distinct
+  schema value (a cell typed in one route and bare in another is a conflict),
+  and empty/absent fields are empty."
+  [route-manifest-map]
+  (let [entries (->> (for [[route manifest] route-manifest-map
+                           [_ cell-def] (:cells manifest)
+                           :let [cid (:id cell-def)]
+                           :when (some? cid)]
+                       {:cell-id cid :route route :schema (:schema cell-def)})
+                     (sort-by (juxt (comp str :cell-id) (comp str :route))))
+        by-id (group-by :cell-id entries)]
+    (vec
+     (for [[cid es] by-id
+           :let [distinct-schemas (vec (distinct (map :schema es)))]
+           :when (and (> (count es) 1)
+                      (> (count distinct-schemas) 1))]
+       {:cell-id cid
+        :routes  (mapv :route es)
+        :schemas distinct-schemas}))))
+
+(defn compile-system
+  "UC7 — pure cross-workflow compile over a route->manifest map (the same shape
+  schema-conflicts reads). Returns {:routes {route #{cell-id}} :shared-cells
+  #{..} :resources-needed #{..} :schema-conflicts [..]}: shared cells are used
+  by 2+ routes, resources-needed is the union of every cell's :requires, and
+  schema-conflicts is (schema-conflicts route-manifest-map). Total: a cell-def
+  without :id is skipped, a nil/absent :requires is empty."
+  [route-manifest-map]
+  (let [routes (into {}
+                     (for [[route manifest] route-manifest-map]
+                       [route (set (keep :id (vals (:cells manifest))))]))
+        cell-routes (reduce (fn [acc [route cids]]
+                              (reduce (fn [a cid] (update a cid (fnil conj #{}) route))
+                                      acc cids))
+                            {}
+                            routes)
+        shared-cells (set (keep (fn [[cid rs]]
+                                  (when (> (count rs) 1) cid))
+                                cell-routes))
+        resources-needed (reduce (fn [acc [_ manifest]]
+                                   (reduce (fn [a [_ cell-def]]
+                                             (into a (or (:requires cell-def) [])))
+                                           acc
+                                           (:cells manifest)))
+                                 #{}
+                                 route-manifest-map)]
+    {:routes           routes
+     :shared-cells     shared-cells
+     :resources-needed resources-needed
+     :schema-conflicts (schema-conflicts route-manifest-map)}))
+
+(defn system->dot
+  "UC7 — pure DOT emission: the cross-workflow graph as a digraph string.
+  Shared cells (used by 2+ routes) are filled nodes; each route is a cluster of
+  its non-shared cells. Total and side-effect-free (clojure.string, no
+  StringBuilder). The quote/newline chars are (char 34)/(char 10) so the
+  emitter stays free of backslash escapes."
+  [system]
+  (let [nl (str (char 10))
+        q  (fn [x] (str (char 34) x (char 34)))
+        id (fn [x] (if (or (keyword? x) (symbol? x)) (name x) (str x)))
+        shared (:shared-cells system)]
+    (str "digraph system {" nl
+         "  rankdir=LR;" nl
+         "  compound=true;" nl
+         "  node [shape=box];" nl nl
+         (apply str
+                (for [cid (sort-by str shared)]
+                  (str "  " (q (id cid)) " [style=filled fillcolor=lightyellow];" nl)))
+         nl
+         (apply str
+                (for [[route cells] (sort-by (comp str key) (:routes system))
+                      :let [cluster (str/replace (id route) #"[^a-zA-Z0-9]" "_")
+                            local (sort-by str (remove shared cells))]]
+                  (str "  subgraph cluster_" cluster " {" nl
+                       "    label=" (q (id route)) ";" nl
+                       "    style=rounded;" nl
+                       (apply str
+                              (for [cid local]
+                                (str "    " (q (str (id route) "/" (id cid)))
+                                     " [label=" (q (id cid)) "];" nl)))
+                       "  }" nl)))
+         "}" nl)))
 
