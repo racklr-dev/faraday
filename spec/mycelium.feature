@@ -77,3 +77,12 @@ Feature: mycelium runs on jolt (in faraday's own project, not a /tmp probe)
     And the open breaker surfaces as an open circuit
     And the last predicate decision is carried through
     And a nil manifest and state project to a bare row
+
+    @covered-by faraday.mycelium/reassignment-brief
+    @covered-by-writ faraday.mycelium-spec
+  Scenario: a failed cell becomes a reassignment brief instead of a bare error
+    Given a base brief for a cell and a classified error section
+    When I assemble the reassignment brief
+    Then the base keys are preserved and the error nests under :error
+    And a step-invalid cell classifies into the repair payload
+    And an open circuit yields one canonical brief shape

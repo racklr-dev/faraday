@@ -452,3 +452,25 @@
      :last-decision (:last-decision state)
      :turns (:turns state)}))
 
+;; -- UC9: reassignment briefs (base-brief + error-section merge) --------------
+;; A failed cell (schema/breaker error) becomes a reassignment brief -- the
+;; payload of the harness repair step / HITL egress gate -- instead of a bare
+;; retryable error the model would thrash on. The PURE core is the assembly: a
+;; base brief ({:cell .. :input .. :output ..}) merged with a classified error
+;; section (a classify-error result {:type .. :reason ..}). The impure half
+;; (feeding the brief to wrap-repair / the HITL gate) is faraday's existing
+;; repair/egress seams, not here.
+
+(defn reassignment-brief
+  "UC9 -- assemble a reassignment brief: merge a base brief ({:cell .. :input ..
+   :output ..}) with an error section (a classify-error result {:type kw
+   :reason s-or-nil}). The error nests under :error so 'which cell failed'
+   stays distinct from 'why it failed'; base keys are preserved; a nil/non-map
+   error section degrades to {:type :unknown :reason nil} so the brief is
+   always a complete map. Pure, total, JVM-free."
+  [base error-section]
+  (let [base (if (map? base) base {})
+        err  (if (map? error-section) error-section {})]
+    (merge base {:error {:type (or (:type err) :unknown)
+                         :reason (:reason err)}})))
+

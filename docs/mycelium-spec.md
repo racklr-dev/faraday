@@ -299,8 +299,19 @@ waiting agent is a checkpointed workflow, not a live future.
 mycelium's `reassignment-brief` (error + input + output) feeds the harness
 repair step when a cell fails schema — the payload of the HITL egress gate
 (`mw/wrap-repair`, `faraday-hitl-egress-gate`).
-- writ: brief *assembly* (base-brief + error-section merge) is pure.
-- gherkin: a failed cell → brief → HITL gate, against fakes.
+- writ: brief *assembly* (base-brief + error-section merge) is pure —
+  **LANDED**: `faraday.mycelium/reassignment-brief` merges a base brief
+  (`{:cell .. :input .. :output ..}`) with a classified error section
+  (a `classify-error` result `{:type .. :reason ..}`) into one canonical
+  `{:cell .. :input .. :error {:type .. :reason ..}}` shape; the error nests
+  under `:error` so which cell failed stays distinct from why, and a nil/non-map
+  error section degrades to `{:type :unknown :reason nil}`. Writ-proven in
+  `mycelium_spec.clj` (4 new laws).
+- gherkin: a failed cell → brief → HITL gate, against fakes — **LANDED**:
+  `with-resilience` now delegates its brief to `reassignment-brief` (one
+  canonical shape, no ad-hoc variants); `mycelium_brief_test.clj` (registered
+  in the Makefile test target) proves a step-invalid cell classifies into the
+  repair payload and an open circuit yields the same canonical brief.
 
 ### UC10 — Workflow as a first-class console observable
 Land mycelium into the *read-model* the console already is, not into a new UI.
@@ -480,7 +491,10 @@ scheduler-seam `mycelium_fork_join_test.clj`). **Band C is underway** — UC7
 writ-proven (6 laws) + `mycelium_persist_test.clj` driving the real yield seam;
 UC10 (console observable) is landed: `workflow-state->board` writ-proven (4 laws)
 + `mycelium_board_test.clj` + the Workflows tab in both renderers.
-Remaining, in order: **UC1 (tools→cells sweep) → UC9 (reassignment briefs)**,
+UC9 (reassignment briefs) is landed: `reassignment-brief` writ-proven (4 laws) +
+`mycelium_brief_test.clj` + `with-resilience` now emits the one canonical brief.
+Remaining, in order: **UC1 (tools→cells sweep)**,
+
 plus **UC5 (sandbox cell)** — the keystone deferred out of Band A — and
 **Track 2 M1** (glimmer widget→HTML mapping in `glimmer-datastar`, pure and
 writ-checkable) in parallel.

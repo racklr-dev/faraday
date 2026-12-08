@@ -34,6 +34,7 @@
 (ann serialize-workflow-state [Any -> Any])
 (ann hydrate-workflow-state [Any Any -> Any])
 (ann workflow-state->board [Any Any -> Any])
+(ann reassignment-brief [Any Any -> Any])
 
 (refine ResultKey [k Any] (or (keyword? k) (nil? k)))
 
@@ -410,3 +411,33 @@
        (= {:workflow-id "?" :name "workflow" :status nil :cell nil
            :open-circuits [] :last-decision nil :turns nil}
           (myc/workflow-state->board 42 "not-a-map"))))
+
+;; -- UC9: reassignment briefs (base-brief + error-section merge) --------------
+
+;; base keys are preserved, the classified error nests under :error
+(law brief-merges-base-and-error
+  (= {:cell :grep :input {:x 1} :error {:type :timeout :reason "timed out"}}
+     (myc/reassignment-brief {:cell :grep :input {:x 1}}
+                             {:type :timeout :reason "timed out"})))
+
+;; an :output carried in the base brief survives the merge unchanged
+(law brief-carries-output
+  (= {:cell :grep :input {:x 1} :output {:r 2}
+      :error {:type :fatal :reason "boom"}}
+     (myc/reassignment-brief {:cell :grep :input {:x 1} :output {:r 2}}
+                             {:type :fatal :reason "boom"})))
+
+;; a classify-error result is exactly the error section (the real repair seam)
+(law brief-accepts-classified-error
+  (= {:cell :grep :input {} :error {:type :circuit-open :reason "breaker open"}}
+     (myc/reassignment-brief {:cell :grep :input {}}
+                             (myc/classify-error {:done {:error :circuit-open}}))))
+
+;; total: nil base / non-map error section degrade to a bare but complete brief
+(law brief-is-total
+  (and (= {:error {:type :unknown :reason nil}}
+          (myc/reassignment-brief nil nil))
+       (= {:error {:type :unknown :reason nil}}
+          (myc/reassignment-brief 42 "not-a-map"))
+       (= {:cell :c :error {:type :unknown :reason nil}}
+          (myc/reassignment-brief {:cell :c} nil))))

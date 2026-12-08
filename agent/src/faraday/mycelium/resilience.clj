@@ -30,26 +30,27 @@
         cell (or (:cell opts) :cell)
         breaker (atom {:failures 0 :open? false})]
     (fn [resources data]
-      (if (:open? @breaker)
-        {:error :circuit-open :brief {:cell cell :reason "breaker open" :input data}}
-        (loop [attempt 1]
-          (let [outcome (try {:ok (handler resources data)}
-                             (catch Throwable e {:err e}))]
-            (if (:ok outcome)
-              (do (swap! breaker assoc :failures 0)
-                  (:ok outcome))
-              (let [c (myc/classify-error (:err outcome))
-                    step (myc/step-breaker @breaker (:type c)
-                                           (- max-attempts attempt)
-                                           breaker-threshold)
-                    action (:action step)
-                    breaker-next (:breaker step)]
-                (reset! breaker breaker-next)
-                (case action
-                  :retry        (recur (inc attempt))
-                  :escalate     {:error (:type c)
-                                 :brief (assoc c :cell cell :input data)}
-                  :break        {:error :circuit-open
-                                 :brief (assoc c :cell cell :input data)}
-                  :circuit-open {:error :circuit-open
-                                 :brief {:cell cell :reason "breaker open" :input data}})))))))))
+      (let [open-brief (myc/reassignment-brief {:cell cell :input data}
+                                               {:type :circuit-open
+                                                :reason "breaker open"})]
+        (if (:open? @breaker)
+          {:error :circuit-open :brief open-brief}
+          (loop [attempt 1]
+            (let [outcome (try {:ok (handler resources data)}
+                               (catch Throwable e {:err e}))]
+              (if (:ok outcome)
+                (do (swap! breaker assoc :failures 0)
+                    (:ok outcome))
+                (let [c (myc/classify-error (:err outcome))
+                      step (myc/step-breaker @breaker (:type c)
+                                             (- max-attempts attempt)
+                                             breaker-threshold)
+                      action (:action step)
+                      breaker-next (:breaker step)
+                      brief (myc/reassignment-brief {:cell cell :input data} c)]
+                  (reset! breaker breaker-next)
+                  (case action
+                    :retry        (recur (inc attempt))
+                    :escalate     {:error (:type c) :brief brief}
+                    :break        {:error :circuit-open :brief brief}
+                    :circuit-open {:error :circuit-open :brief open-brief}))))))))))
