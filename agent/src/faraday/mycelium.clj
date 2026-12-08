@@ -528,3 +528,82 @@
                        (select-keys args [:image :cpu :mem-mb :env :mounts
                                           :repo :timeout-ms :egress :stdin]))})))
 
+;; -- UC1: validate-cell-input (the general compile-time input validation) -----
+;; cell-input->sandbox-request validates ONE contract (the sandbox-request).
+;; validate-cell-input is the GENERAL half of UC1: it checks a tool cell's raw
+;; :args against its :parameters JSON schema (the {type object, properties
+;; {field {type t}}, required [..]} shape every tool-specs entry already
+;; carries), so the exec dispatch rejects a malformed call with a structured
+;; error instead of a nil-deref on (:title args)/(:id args).
+
+(defn- type-matches?
+  "Whether a value matches a declared JSON-schema type name (string, boolean,
+  integer, number, array, object, null). number accepts any number, integer
+  only integers; an unknown type matches nothing. Pure, total, JVM-free."
+  [t v]
+  (case (keyword t)
+    :string  (string? v)
+    :boolean (boolean? v)
+    :integer (integer? v)
+    :number  (number? v)
+    :array   (vector? v)
+    :object  (map? v)
+    :null    (nil? v)
+    false))
+
+(defn- check-value
+  "Validate one value against a schema spec ({:type t, :items {:type t2}}).
+  Returns nil when it matches, else {:type kw :got v :expected t :index i}.
+  An array whose :items type rejects an element -> :bad-item with the index."
+  [spec v]
+  (let [t (:type spec)]
+    (cond
+      (not (type-matches? t v))
+      {:type :type-mismatch :got v :expected t}
+
+      (and (= :array (keyword t)) (vector? v) (some? (:items spec)))
+      (let [it (get-in spec [:items :type])
+            bad (first (keep-indexed (fn [i e]
+                                       (when (not (type-matches? it e))
+                                         {:index i :got e :expected it}))
+                                     v))]
+        (when bad {:type :bad-item :got (:got bad) :expected (:expected bad) :index (:index bad)}))
+
+      :else nil)))
+
+(defn validate-cell-input
+  "UC1 -- validate a tool cell's raw :args against its :parameters JSON schema
+  (the {type object, properties {field {type t}}, required [..]} shape
+  tool-specs already carry). Returns {:ok true} or
+  {:ok false :error {:type .. :field .. :got .. :expected .. :index ..}} on the
+  FIRST failure: :non-map-args (an object schema with non-map args),
+  :missing-required (:field), :type-mismatch (:field :got :expected), :bad-item
+  (:field :index :got :expected -- an array element failing its :items type).
+  Pure, total, JVM-free: a nil/malformed parameters (or a non-object schema)
+  accepts anything ({:ok true}); only the first failure is reported, required
+  checked before properties, properties iterated in sorted-key order."
+  [parameters args]
+  (if-not (and (map? parameters) (= :object (keyword (:type parameters))))
+    {:ok true}
+    (if-not (map? args)
+      {:ok false :error {:type :non-map-args :got args}}
+      (let [props (or (:properties parameters) {})
+            reqs (or (:required parameters) [])
+            fname (fn [f] (if (keyword? f) (name f) (str f)))
+            present? (fn [f] (or (contains? args f)
+                                 (contains? args (if (keyword? f) (name f) (keyword (str f))))))
+            value (fn [f] (if (contains? args f) (get args f)
+                              (get args (if (keyword? f) (name f) (keyword (str f))))))
+            missing (first (for [f reqs :when (not (present? f))] f))]
+        (cond
+          missing
+          {:ok false :error {:type :missing-required :field (fname missing)}}
+
+          :else
+          (or (some (fn [[f spec]]
+                      (when (present? f)
+                        (when-let [e (check-value spec (value f))]
+                          {:ok false :error (assoc e :field (fname f))})))
+                    (sort-by (comp str key) props))
+              {:ok true}))))))
+

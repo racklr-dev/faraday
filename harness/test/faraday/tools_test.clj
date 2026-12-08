@@ -48,6 +48,20 @@
 
 (check "unknown tool errors" :error (:status (call "nope")))
 
+;; -- UC1: dispatch validates args against the per-tool JSON schema ------------
+(let [r (call "task_add" {})]
+  (check "task_add without title is refused" :error (:status r))
+  (check-true "task_add refusal names the missing field"
+              (str/includes? (:error r) "missing-required")))
+
+(let [r (call "task_show" {:id 42})]
+  (check "task_show with a non-string id is refused" :error (:status r))
+  (check-true "task_show refusal names the type mismatch"
+              (str/includes? (:error r) "type-mismatch")))
+
+(let [r (call "hooks_for" {})]
+  (check "hooks_for without rel-path still resolves the root scope" :ok (:status r)))
+
 (let [tp (tools/tool-prompt)]
   (check-true "prompt lists run_shell" (str/includes? tp "run_shell"))
   (check-true "prompt lists board" (str/includes? tp "board"))

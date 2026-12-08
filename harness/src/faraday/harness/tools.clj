@@ -9,6 +9,7 @@
             [faraday.harness.scan :as scan]
             [faraday.harness.skill :as skill]
             [faraday.ensemble :as ensemble]
+            [faraday.mycelium :as fm]
             [mycelium.core :as myc]
             [clojure.string :as str]))
 
@@ -73,13 +74,19 @@
   #{"board" "task_list" "task_show" "scope_list" "hook_list" "hooks_for" "sandbox_status" "read_file"
     "grep" "outline" "list_tools" "cells" "cell_show" "loop_get" "snapshot" "restore" "improvements" "improvement_show" "session_recall"})
 
+(declare tool-specs)
+
 (defn dispatch
   "Run a chat tool. `hd` is the harness DB, `root` the project root, `pool-handle`
   the faraday pool handle (nil = pool tools unavailable), `name` the tool, and
   `args` the :args map. Returns the run_shell result plus :progress? (true when
   the tool advanced the goal, false for read-only tools or errors)."
   [hd root pool-handle name args]
-  (let [base (try
+  (let [params (some (fn [s] (when (= name (:name s)) (:parameters s))) tool-specs)
+      check (when params (fm/validate-cell-input params args))
+      base (if (and check (not (:ok check)))
+             (err (str "invalid args for " (pr-str name) ": " (pr-str (:error check))))
+             (try
     (case name
       "board"
       (let [p (current-project hd root)
@@ -146,7 +153,7 @@
 
       (err (str "unknown tool " (pr-str name))))
     (catch Exception e
-      (err (str (or (ex-message e) "tool failed")))))]
+      (err (str (or (ex-message e) "tool failed"))))))]
     (assoc base :progress? (and (= :ok (:status base))
                                 (not (contains? read-only-tools name))))))
 
@@ -473,7 +480,7 @@
    {:name "hooks_for"
     :desc "resolve the hooks a scope path injects"
     :args "{:rel-path \"src/db\"}"
-    :parameters (req {:rel-path {:type "string"}} ["rel-path"])}
+    :parameters (obj {:rel-path {:type "string"}})}
    {:name "snapshot"
     :desc "save this session's transcript + facts as a portable jolt image (.jimg)"
     :args "{}"

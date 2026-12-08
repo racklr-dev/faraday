@@ -36,6 +36,7 @@
 (ann workflow-state->board [Any Any -> Any])
 (ann reassignment-brief [Any Any -> Any])
 (ann cell-input->sandbox-request [Any -> Any])
+(ann validate-cell-input [Any Any -> Any])
 
 (refine ResultKey [k Any] (or (keyword? k) (nil? k)))
 
@@ -490,3 +491,56 @@
           (myc/cell-input->sandbox-request nil))
        (= {:ok false :error {:type :non-map-args}}
           (myc/cell-input->sandbox-request "argv"))))
+
+;; -- UC1: validate-cell-input (the general compile-time input validation) ----
+
+;; a valid call against a matching schema passes
+(law cell-input-valid-passes
+  (:ok (myc/validate-cell-input
+        {:type "object" :properties {:title {:type "string"}} :required ["title"]}
+        {:title "fix the leak"})))
+
+;; a nil or non-object schema accepts anything (no schema -> no rejection)
+(law cell-input-no-schema-accepts
+  (and (:ok (myc/validate-cell-input nil {:anything 1}))
+       (:ok (myc/validate-cell-input {:type "array"} {:anything 1}))))
+
+;; a non-map args against an object schema -> :non-map-args
+(law cell-input-non-map-args
+  (= {:ok false :error {:type :non-map-args :got "title"}}
+     (myc/validate-cell-input {:type "object" :properties {}} "title")))
+
+;; a missing required field -> :missing-required
+(law cell-input-missing-required
+  (= {:ok false :error {:type :missing-required :field "title"}}
+     (myc/validate-cell-input
+      {:type "object" :properties {:title {:type "string"}} :required ["title"]}
+      {})))
+
+;; a present field with the wrong type -> :type-mismatch
+(law cell-input-type-mismatch
+  (= {:ok false :error {:type :type-mismatch :field "start" :got "10" :expected "integer"}}
+     (myc/validate-cell-input
+      {:type "object" :properties {:start {:type "integer"}} :required ["start"]}
+      {:start "10"})))
+
+;; an array whose :items type rejects an element -> :bad-item with the index
+(law cell-input-bad-array-item
+  (= {:ok false :error {:type :bad-item :field "argv" :index 1 :got 7 :expected "string"}}
+     (myc/validate-cell-input
+      {:type "object" :properties {:argv {:type "array" :items {:type "string"}}}
+       :required ["argv"]}
+      {:argv ["ls" 7]})))
+
+;; required is checked before properties (a missing field beats a type mismatch)
+(law cell-input-missing-beats-mismatch
+  (= {:ok false :error {:type :missing-required :field "id"}}
+     (myc/validate-cell-input
+      {:type "object" :properties {:id {:type "string"}} :required ["id"]}
+      {})))
+
+;; extra fields beyond the schema are tolerated (no additionalProperties:false)
+(law cell-input-extra-fields-tolerated
+  (:ok (myc/validate-cell-input
+        {:type "object" :properties {:title {:type "string"}} :required ["title"]}
+        {:title "x" :unexpected 42})))

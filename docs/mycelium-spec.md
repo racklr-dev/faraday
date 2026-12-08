@@ -173,6 +173,18 @@ becomes the handler. Compile-time input validation replaces ad-hoc arg checks.
   `:missing-argv`, `:non-vector-argv`, `:empty-argv`, `:non-string-argv`,
   `:bad-image`. Pure, total, JVM-free — writ-proven in `mycelium_spec.clj`
   (8 new laws, 59 → 67).
+- writ: the **general** validator is pure — **LANDED**: `faraday.mycelium/
+  validate-cell-input` checks a tool cell's raw `:args` against its `:parameters`
+  JSON schema (the `{type object, properties {field {type t}}, required [..]}`
+  shape every `tool-specs` entry already carries), returning `{:ok true}` or a
+  structured `{:ok false :error {:type ..}}` on the first failure: `:non-map-args`,
+  `:missing-required`, `:type-mismatch`, `:bad-item` (an array element failing
+  its `:items` type); field names normalize across keyword/string key forms and
+  `:field` is emitted as a string. Pure, total, JVM-free — writ-proven in
+  `mycelium_spec.clj` (8 new laws); wired into the exec `dispatch` so the DB
+  tools (board/task_*/scope/hook) reject a malformed call with a structured
+  error instead of a nil-deref on `(:title args)`/`(:id args)` (deftested in
+  `tools_test.clj`).
 - gherkin/deftest: the real seam — **LANDED**: `faraday.harness.exec/host-exec`
   now delegates its inline `(vector? argv)` check to the shaper (its error
   message carries the structured `:type`); the existing `sandbox_functional_test`
@@ -511,10 +523,12 @@ UC10 (console observable) is landed: `workflow-state->board` writ-proven (4 laws
 UC9 (reassignment briefs) is landed: `reassignment-brief` writ-proven (4 laws) +
 `mycelium_brief_test.clj` + `with-resilience` now emits the one canonical brief.
 UC1's writ core is landed: `cell-input->sandbox-request` (arg→request shaping,
-writ-proven, 8 laws) + `host-exec` delegation + `mycelium_sandbox_test.clj`;
-the remaining `tools→cells` sweep (per-tool contracts for grep/outline/read_file/
-`sandbox-exec-factory`) is the ongoing incremental half.
-Remaining, in order: **UC1 sweep** (finish the per-tool wiring), **UC5 (sandbox cell)**,
+writ-proven, 8 laws) + `validate-cell-input` (the general JSON-schema validator,
+writ-proven, 8 laws) + `host-exec` delegation + the dispatch wiring (DB tools
+reject malformed args) + `mycelium_sandbox_test.clj` + `tools_test.clj`; the
+remaining `tools→cells` sweep (wiring grep/outline/read_file/`sandbox-exec-factory`
+through the same validator) is the ongoing incremental half.
+Remaining, in order: **UC1 sweep** (wire grep/outline/read_file/sandbox-exec-factory), **UC5 (sandbox cell)**, 
 
 plus **UC5 (sandbox cell)** — the keystone deferred out of Band A — and
 **Track 2 M1** (glimmer widget→HTML mapping in `glimmer-datastar`, pure and

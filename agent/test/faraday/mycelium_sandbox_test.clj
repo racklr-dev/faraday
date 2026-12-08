@@ -59,4 +59,44 @@
        {:ok false :error {:type :non-map-args}}
        (myc/cell-input->sandbox-request "argv"))
 
+;; -- the general compile-time input validation (validate-cell-input) ----------
+(check "a valid call against a matching schema passes"
+       {:ok true}
+       (myc/validate-cell-input
+        {:type "object" :properties {:title {:type "string"}} :required ["title"]}
+        {:title "fix the leak"}))
+
+(check "a nil schema accepts anything"
+       {:ok true}
+       (myc/validate-cell-input nil {:anything 1}))
+
+(check "a non-map args against an object schema is refused"
+       {:ok false :error {:type :non-map-args :got "title"}}
+       (myc/validate-cell-input {:type "object" :properties {}} "title"))
+
+(check "a missing required field is refused"
+       {:ok false :error {:type :missing-required :field "title"}}
+       (myc/validate-cell-input
+        {:type "object" :properties {:title {:type "string"}} :required ["title"]}
+        {}))
+
+(check "a present field with the wrong type is refused"
+       {:ok false :error {:type :type-mismatch :field "start" :got "10" :expected "integer"}}
+       (myc/validate-cell-input
+        {:type "object" :properties {:start {:type "integer"}} :required ["start"]}
+        {:start "10"}))
+
+(check "an array element failing its items type is refused"
+       {:ok false :error {:type :bad-item :field "argv" :index 1 :got 7 :expected "string"}}
+       (myc/validate-cell-input
+        {:type "object" :properties {:argv {:type "array" :items {:type "string"}}}
+         :required ["argv"]}
+        {:argv ["ls" 7]}))
+
+(check "extra fields beyond the schema are tolerated"
+       {:ok true}
+       (myc/validate-cell-input
+        {:type "object" :properties {:title {:type "string"}} :required ["title"]}
+        {:title "x" :unexpected 42}))
+
 (println "ALL MYCELIUM SANDBOX TESTS PASSED")
