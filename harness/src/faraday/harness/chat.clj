@@ -221,11 +221,16 @@
                  (= "loop_get" name) (loop/get-tool proj-root args)
                  (= "loop_set" name) (loop/set-tool proj-root args)
 
-                 (= "read_file" name) (tools/read-file proj-root args)
-                 (= "edit_file" name) (tools/edit-file proj-root args)
-                 (= "write_file" name) (tools/write-file proj-root args)
-                 (= "grep" name) (tools/grep proj-root args)
-                 (= "outline" name) (tools/outline proj-root args)
+                 (= "read_file" name) (or (tools/validate-tool-args name args)
+                                           (tools/read-file proj-root args))
+                 (= "edit_file" name) (or (tools/validate-tool-args name args)
+                                           (tools/edit-file proj-root args))
+                 (= "write_file" name) (or (tools/validate-tool-args name args)
+                                            (tools/write-file proj-root args))
+                 (= "grep" name) (or (tools/validate-tool-args name args)
+                                      (tools/grep proj-root args))
+                 (= "outline" name) (or (tools/validate-tool-args name args)
+                                         (tools/outline proj-root args))
                  (= "webfetch" name)
                  (let [w (wf/build-argv (:url args))]
                    (if-let [r (:refusal w)]

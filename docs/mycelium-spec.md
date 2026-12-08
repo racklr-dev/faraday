@@ -535,19 +535,22 @@ UC10 (console observable) is landed: `workflow-state->board` writ-proven (4 laws
 + `mycelium_board_test.clj` + the Workflows tab in both renderers.
 UC9 (reassignment briefs) is landed: `reassignment-brief` writ-proven (4 laws) +
 `mycelium_brief_test.clj` + `with-resilience` now emits the one canonical brief.
-UC1's writ core is landed: `cell-input->sandbox-request` (arg→request shaping,
-writ-proven, 8 laws) + `validate-cell-input` (the general JSON-schema validator,
-writ-proven, 8 laws) + `host-exec` delegation + the dispatch wiring (DB tools
-reject malformed args) + `mycelium_sandbox_test.clj` + `tools_test.clj`; the
-remaining `tools→cells` sweep (wiring grep/outline/read_file/`sandbox-exec-factory`
-through the same validator) is the ongoing incremental half.
+UC1 is landed: `cell-input->sandbox-request` (arg→request shaping, writ-proven,
+8 laws) + `validate-cell-input` (the general JSON-schema validator, writ-proven,
+8 laws) + `host-exec` delegation + the dispatch wiring (DB tools reject malformed
+args) + the `tools→cells` sweep: `faraday.harness.tools/validate-tool-args` (the
+per-tool schema lookup → `validate-cell-input` gate) refactored out of
+`dispatch`, and the chat exec router gates read_file/edit_file/write_file/grep/
+outline through it (a malformed file-tool call now errors structured instead of
+nil-derefing); `sandbox-exec-factory` mirrors the argv invariant inline (leaf
+module, cannot require the agent's mycelium ns). Proven in
+`mycelium_sandbox_test.clj` + `tools_test.clj`.
 UC5's writ core is landed: `cell-input->boot-opts` + `mount->boot` (the pure,
 total request→boot-opts shaping, writ-proven, 6 laws) + `mycelium_sandbox_test.clj`
 (7 new checks). Track 2's widget→HTML mapping is landed in `glimmer-datastar`
 (`widget.clj` + `html.clj`, the one-vocabulary meld).
 
-Remaining, in order: **UC1 sweep** (wire grep/outline/read_file/sandbox-exec-factory
-through the validator), **UC5 gherkin** (workflow → cell → pool acquire → exec →
+Remaining, in order: **UC5 gherkin** (workflow → cell → pool acquire → exec →
 report against the fake pool), and **Track 2 M2/M3** polish (the `views.glimmer.clj`
 single-tree meld is landed; remaining is the lockstep canary + any leftover
 `views.clj` shrink).

@@ -431,7 +431,12 @@
                                                         (or (:workspace opts) (System/getProperty "user.dir"))))
                             (:argv args))]
                  (cond
-                   (not (and (vector? argv) (seq argv)))
+                   ;; UC1: mirror faraday.mycelium/cell-input->sandbox-request's
+                   ;; argv invariant (non-empty vector of strings) inline —
+                   ;; ensemble is a leaf module and cannot require the agent's
+                   ;; mycelium namespace, so the one shared validator lives there
+                   ;; and this is its faithful local shadow.
+                   (not (and (vector? argv) (seq argv) (every? string? argv)))
                    {:status :error :error "tool args must be {:argv [..]} or {:code \"...\"}"}
 
                    (or (oversized-argv-guard argv) (dump-guard argv))

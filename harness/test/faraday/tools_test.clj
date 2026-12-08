@@ -62,6 +62,23 @@
 (let [r (call "hooks_for" {})]
   (check "hooks_for without rel-path still resolves the root scope" :ok (:status r)))
 
+;; -- UC1 sweep: validate-tool-args (the file tools' shared gate) -------------
+(check "validate-tool-args passes valid read_file"
+       nil (tools/validate-tool-args "read_file" {:path "notes.txt"}))
+
+(let [r (tools/validate-tool-args "read_file" {})]
+  (check "validate-tool-args refuses read_file without :path" :error (:status r))
+  (check-true "validate-tool-args names the missing field"
+              (str/includes? (:error r) "missing-required")))
+
+(let [r (tools/validate-tool-args "grep" {:pattern 42})]
+  (check "validate-tool-args refuses grep with a non-string :pattern" :error (:status r))
+  (check-true "validate-tool-args names the type mismatch"
+              (str/includes? (:error r) "type-mismatch")))
+
+(check "validate-tool-args passes an unknown tool (no schema)"
+       nil (tools/validate-tool-args "no_such_tool" {}))
+
 (let [tp (tools/tool-prompt)]
   (check-true "prompt lists run_shell" (str/includes? tp "run_shell"))
   (check-true "prompt lists board" (str/includes? tp "board"))

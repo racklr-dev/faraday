@@ -76,17 +76,27 @@
 
 (declare tool-specs)
 
+(defn validate-tool-args
+  "UC1 -- validate a raw tool :args map against the tool's :parameters JSON
+  schema via faraday.mycelium/validate-cell-input. Returns nil when valid (or
+  the tool has no schema), else the err run_shell shape describing the FIRST
+  failure. The chat exec router calls this before dispatching a file tool, so
+  a malformed read_file/edit_file/write_file/grep/outline call gets a
+  structured error instead of a nil-deref on (:path args)."
+  [name args]
+  (when-let [params (some (fn [s] (when (= name (:name s)) (:parameters s))) tool-specs)]
+    (let [check (fm/validate-cell-input params args)]
+      (when-not (:ok check)
+        (err (str "invalid args for " (pr-str name) ": " (pr-str (:error check))))))))
+
 (defn dispatch
   "Run a chat tool. `hd` is the harness DB, `root` the project root, `pool-handle`
   the faraday pool handle (nil = pool tools unavailable), `name` the tool, and
   `args` the :args map. Returns the run_shell result plus :progress? (true when
   the tool advanced the goal, false for read-only tools or errors)."
   [hd root pool-handle name args]
-  (let [params (some (fn [s] (when (= name (:name s)) (:parameters s))) tool-specs)
-      check (when params (fm/validate-cell-input params args))
-      base (if (and check (not (:ok check)))
-             (err (str "invalid args for " (pr-str name) ": " (pr-str (:error check))))
-             (try
+  (let [base (or (validate-tool-args name args)
+                 (try
     (case name
       "board"
       (let [p (current-project hd root)
