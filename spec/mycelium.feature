@@ -1,0 +1,34 @@
+@covered-by faraday.mycelium
+Feature: mycelium runs on jolt (in faraday's own project, not a /tmp probe)
+  mycelium is a pure-Clojure workflow graph (cells + dispatch predicates +
+  schema), and faraday runs on jolt (Chez Scheme). The open questions are not
+  architectural — they are acceptance facts that must be proven IN faraday's
+  own deps.edn and source roots, so the proof cannot drift from the integration:
+  (1) mycelium + its shims resolve and run-workflow computes inside faraday;
+  (2) the JDK-class shims (java.time, clojure.spec) are supplied by
+  jolt-lang/time + spec-alpha, not by a JVM; (3) the one JVM-only dependency
+  (resilience4j, used only by mycelium.resilience) stays OFF the run-workflow
+  critical path, so faraday realizes per-cell resilience on its own ladder
+  (model-agent's breaker) instead.
+
+    @covered-by faraday.mycelium/run-workflow
+  Scenario: a two-cell pipeline computes on jolt
+    Given a mycelium namespace on the faraday classpath
+    And a double cell and an add-ten cell registered
+    When I run the start-then-add pipeline with x of 5
+    Then the result is 20
+    And the trace names the double and add-ten cells
+
+    @covered-by faraday.mycelium/deps-resolve
+  Scenario: mycelium and its shims resolve together on jolt
+    Given faraday's deps include mycelium, jolt-lang/time, and spec-alpha
+    When I require mycelium.core
+    Then the require succeeds without a missing-java-time error
+    And the require succeeds without a missing-clojure-spec-gen error
+
+    @covered-by faraday.mycelium/resilience-is-off-critical-path
+  Scenario: run-workflow does not need the JVM-only resilience4j
+    Given a plain cell with no resilience policy
+    When I run-workflow over that cell
+    Then it completes without loading mycelium.resilience
+    And the per-cell breaker is faraday model-agent's ladder, not resilience4j
