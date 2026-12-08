@@ -104,10 +104,11 @@
     :else
     (str "disallowed form " (pr-str form))))
 
-(defn- eval-form
+(defn eval-form
   "Interpret a CHECKED policy form against env (a map of typed-state keys to
   values). Assumes check-form passed; an unknown op throws (a bug, not a policy
-  error)."
+  error). Public (was defn-) as the D7 seam: mycelium's :data dispatch
+  predicates run through this ONE interpreter, not a second one."
   [form env]
   (cond
     (vector? form)
