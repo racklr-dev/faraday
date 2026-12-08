@@ -31,6 +31,8 @@
 (ann schema-conflicts [Any -> Any])
 (ann compile-system [Any -> Any])
 (ann system->dot [Any -> Any])
+(ann serialize-workflow-state [Any -> Any])
+(ann hydrate-workflow-state [Any Any -> Any])
 
 (refine ResultKey [k Any] (or (keyword? k) (nil? k)))
 
@@ -324,3 +326,49 @@
     (and (str/starts-with? dot "digraph system")
          (str/includes? dot "fillcolor=lightyellow")
          (str/includes? dot "cluster_"))))
+
+;; -- UC8: persist/resume (serialize/hydrate a halted workflow state) ---------
+
+;; serialize drops the manifest + fn-valued derived fns (re-attached on resume)
+(law serialize-drops-manifest-and-fns
+  (= {:session-id "s1" :data {:x 1} :status :halted}
+     (myc/serialize-workflow-state
+      {:session-id "s1" :manifest {:cells {}} :data {:x 1} :status :halted
+       :step-fn (fn [_] nil) :goal-fn (fn [_] nil)})))
+
+;; the live data (breaker, transcript, nested maps) survives unchanged
+(law serialize-keeps-live-data
+  (= {:breaker {:grep {:failures 1 :open? false}}
+      :transcript [{:role :tool-result :status "ok"}]}
+     (myc/serialize-workflow-state
+      {:breaker {:grep {:failures 1 :open? false}}
+       :transcript [{:role :tool-result :status "ok"}]
+       :manifest {:cells {}}})))
+
+;; serialize is total: nil, a non-map, a fn-only map, and empty input -> {}
+(law serialize-is-total
+  (and (= {} (myc/serialize-workflow-state nil))
+       (= {} (myc/serialize-workflow-state 42))
+       (= {} (myc/serialize-workflow-state {}))
+       (= {} (myc/serialize-workflow-state {:step-fn (fn [])}))))
+
+;; hydrate re-attaches the manifest to the stored subset
+(law hydrate-reattaches-manifest
+  (= {:data {:x 1} :manifest {:cells {:g {:id :grep}}}}
+     (myc/hydrate-workflow-state {:data {:x 1}} {:cells {:g {:id :grep}}})))
+
+;; hydrate is total: a nil stored map hydrates to just the manifest
+(law hydrate-is-total
+  (= {:manifest {:cells {}}} (myc/hydrate-workflow-state nil {:cells {}})))
+
+;; the round-trip is lossless for the data subset (manifest + fns re-attached)
+(law serialize-hydrate-round-trips
+  (let [state {:session-id "s1" :manifest {:cells {:g {:id :grep}}}
+               :data {:x 1} :current-cell :grep
+               :breaker {:grep {:failures 1 :open? false}}
+               :transcript [{:role :cell-result :cell :grep}] :status :halted}
+        m (:manifest state)]
+    (= (dissoc state :manifest)
+       (dissoc (myc/hydrate-workflow-state
+                (myc/serialize-workflow-state state) m)
+               :manifest))))

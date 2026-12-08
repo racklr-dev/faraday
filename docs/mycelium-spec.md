@@ -283,8 +283,17 @@ version of faraday's honesty invariant (`./SCHEMA.md`).
 mycelium's store (halted workflow + resume) maps to `faraday.agent.yield`
 (`checkpoint!` / `restore-continuation` / `resume!`) + `jolt.image/dump!`. A
 waiting agent is a checkpointed workflow, not a live future.
-- writ: serialize/hydrate a workflow state map is pure.
-- gherkin: yield → store → resume drives the real yield seam.
+- writ: serialize/hydrate a workflow state map is pure — **LANDED**:
+  `faraday.mycelium/serialize-workflow-state` (drop the `:manifest` + fn-valued
+  derived fns, keep the live data) + `hydrate-workflow-state` (re-attach the
+  manifest), both total and JVM-free, writ-proven in `mycelium_spec.clj` (6 new
+  laws).
+- gherkin: yield → store → resume drives the real yield seam — **LANDED**:
+  `mycelium_persist_test.clj` (registered in the Makefile test target)
+  checkpoints a parked loop's resumable subset through
+  `faraday.agent.yield/checkpoint!` → `faraday.memory` (durable SQLite) →
+  `restore-continuation`, and proves `resumable` is exactly serialize's output
+  over the resumable keys.
 
 ### UC9 — Reassignment briefs ↔ repair/reassign + HITL egress
 mycelium's `reassignment-brief` (error + input + output) feeds the harness
@@ -454,10 +463,12 @@ project:
 Band A surfaces through `record-run!`/`record-fault!` with no new UI; UC10/UC11
 land in Band C. **Band B is complete** — UC6 (verdict lattice, 7b2b542), UC4
 (ladder on cells, 8303ff7), UC3 (`merge-parallel` fork-join, writ-proven +
-scheduler-seam `mycelium_fork_join_test.clj`). **Band C has begun** — UC7
+scheduler-seam `mycelium_fork_join_test.clj`). **Band C is underway** — UC7
 (cross-workflow compile) is landed: `schema-conflicts` + pure `compile-system` +
-`system->dot` writ-proven (8 laws) + `mycelium_compile_test.clj`. Remaining, in
-order: **UC1 (tools→cells sweep) → UC8 (persist/resume) → UC9 (reassignment
-briefs) → UC10 (console observable)**, plus **UC5 (sandbox cell)** — the
-keystone deferred out of Band A — and **Track 2 M1** (glimmer widget→HTML
-mapping in `glimmer-datastar`, pure and writ-checkable) in parallel.
+`system->dot` writ-proven (8 laws) + `mycelium_compile_test.clj`; UC8
+(persist/resume) is landed: `serialize-workflow-state`/`hydrate-workflow-state`
+writ-proven (6 laws) + `mycelium_persist_test.clj` driving the real yield seam.
+Remaining, in order: **UC1 (tools→cells sweep) → UC9 (reassignment briefs) →
+UC10 (console observable)**, plus **UC5 (sandbox cell)** — the keystone deferred
+out of Band A — and **Track 2 M1** (glimmer widget→HTML mapping in
+`glimmer-datastar`, pure and writ-checkable) in parallel.

@@ -58,3 +58,12 @@ Feature: mycelium runs on jolt (in faraday's own project, not a /tmp probe)
     Then the grep cell is flagged as a schema conflict
     And a shared cell with one schema is not a conflict
     And the DOT graph names the shared cells as a cluster
+
+    @covered-by faraday.mycelium/serialize-workflow-state
+    @covered-by-writ faraday.mycelium-spec
+  Scenario: a halted workflow state survives yield -> store -> resume
+    Given a halted workflow state with a manifest and derived fns
+    When I serialize the workflow state
+    Then the manifest and derived fns are dropped
+    And hydrating with the manifest re-attaches it
+    And the resumable subset round-trips through the durable store

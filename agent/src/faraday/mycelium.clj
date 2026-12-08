@@ -398,3 +398,28 @@
                        "  }" nl)))
          "}" nl)))
 
+;; -- UC8: persist/resume (serialize/hydrate a halted workflow state) ----------
+;; mycelium's store (halted workflow + resume) maps to faraday.agent.yield's
+;; checkpoint!/restore-continuation/resume! + jolt.image/dump!: a waiting agent
+;; is a checkpointed workflow, not a live future. The PURE core is the
+;; serialize/hydrate of the workflow state map -- which fields survive a yield
+;; (everything except the manifest and its derived fns, re-attached on resume).
+
+(defn serialize-workflow-state
+  "UC8 -- the pure serialize half. A halted workflow state map to its storable
+   subset: the :manifest and any fn-valued derived fns (:step-fn, :goal-fn) are
+   dropped -- the scheduler re-attaches them on resume, as faraday.agent.yield/
+   resumable does -- and the rest (the live data: :session-id :data :breaker
+   :transcript :status ...) survives unchanged. Total: nil/non-map -> {}."
+  [state]
+  (if (map? state)
+    (into {} (remove (fn [[k v]] (or (= :manifest k) (fn? v))) state))
+    {}))
+
+(defn hydrate-workflow-state
+  "UC8 -- the pure hydrate half. The storable subset + a manifest back to the
+   live workflow state map (the manifest re-attached). Total: a nil stored map
+   hydrates to just {:manifest manifest}."
+  [stored manifest]
+  (assoc (or stored {}) :manifest manifest))
+
