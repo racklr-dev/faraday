@@ -167,3 +167,101 @@
               acc))
           {:result-key nil :verdict :fail :reason nil}
           edges))
+
+;; -- per-cell resilience ladder (UC4) -----------------------------------------
+;; Reuse faraday.agent.model's escalation ladder (repair -> escalate ->
+;; circuit-break via a {:failures n :open? b} breaker atom) but over CELL
+;; handler errors, not model actions. The PURE core is classify-error (an
+;; error value -> a resilience type) + retryable-error? + step-breaker (one
+;; pure transition of the breaker given a classified error). The impure
+;; wrapper that composes them over a breaker atom (with-resilience) lives in
+;; faraday.mycelium.resilience, off this writ-checked namespace.
+
+(def resilience-types
+  "The per-cell resilience error vocabulary (UC4). :timeout (a slow/flaky cell)
+  and :step-invalid (a malformed cell result) are retryable -> the repair rung;
+  :circuit-open is terminal (the breaker is already open -> UC9's reassignment
+  brief, never a spin); :fatal is a thrown exception -> escalate then break;
+  :unknown is anything unclassifiable."
+  #{:timeout :step-invalid :circuit-open :fatal :unknown})
+
+(defn classify-error
+  "Classify a cell attempt's error into {:type kw :reason s-or-nil} over
+  `resilience-types`. Total: nil/false and unknown shapes -> :unknown. Pure and
+  JVM-free (a Throwable is classified by its message text, not its Java class),
+  so it runs on jolt and writ can prove it. The shapes are faraday's own error
+  vocabulary: model-agent's {:done {:error :circuit-open|:step-invalid}}, the
+  scheduler/agent {:timeout true} / {:timeout? true}, a bare :timeout keyword,
+  and a thrown Throwable (message matches /timeout/ -> :timeout, else :fatal)."
+  [x]
+  (let [kw->type (fn [k]
+                   (let [n (name k)]
+                     (cond
+                       (re-find #"(?i)timeout" n) :timeout
+                       (= "circuit-open" n)       :circuit-open
+                       (= "step-invalid" n)       :step-invalid
+                       (= "fatal" n)              :fatal
+                       (= "unknown" n)            :unknown
+                       :else                      :unknown)))
+        ;; a Throwable's message (a string) for a Throwable, nil otherwise.
+        ;; ex-message is total on jolt (nil for a non-Throwable) but throws on
+        ;; the JVM, so the catch (not instance?, which Bend rejects) makes it
+        ;; total on both. A message-less Throwable is indistinguishable from a
+        ;; non-Throwable and classifies :unknown — acceptable.
+        msg (try (ex-message x) (catch Throwable _ nil))]
+    (cond
+      (keyword? x) {:type (kw->type x) :reason (name x)}
+
+      (map? x)
+      (let [done-error (get-in x [:done :error])
+            err        (:error x)
+            timeout?   (or (:timeout x) (:timeout? x))
+            t          (cond
+                         done-error (kw->type done-error)
+                         timeout?   :timeout
+                         err        (kw->type err)
+                         :else      :unknown)]
+        {:type t
+         :reason (case t
+                   :timeout      "timed out"
+                   :circuit-open "breaker open"
+                   :step-invalid "invalid action"
+                   (some-> done-error name))})
+
+      ;; a Throwable with a message: its text decides :timeout vs :fatal
+      (string? msg)
+      {:type (if (re-find #"(?i)timed?\s*out|timeout" msg) :timeout :fatal)
+       :reason msg}
+
+      :else {:type :unknown :reason (when (some? x) (str x))})))
+
+(defn retryable-error?
+  "Whether a classified error type drives the repair rung (a retry). :timeout
+  and :step-invalid retry; :fatal, :circuit-open and :unknown do not (they
+  escalate or break)."
+  [t]
+  (contains? #{:timeout :step-invalid} t))
+
+(defn step-breaker
+  "One pure transition of the per-cell breaker (the {:failures n :open? b}
+  shape model-agent's breaker atom holds), reusing its ladder semantics: an
+  open circuit stays open -> :circuit-open; a retryable error with attempts
+  left -> :retry (breaker unchanged, a transient error does not count toward
+  the threshold); any other failure increments :failures and, at the threshold,
+  opens the circuit -> :break (else :escalate, a recorded failure under the
+  threshold). Returns {:action kw :breaker {:failures n :open? b}}."
+  [{:keys [failures open?]} err-type remaining-attempts breaker-threshold]
+  (let [failures (or failures 0)
+        open? (boolean open?)]
+    (cond
+      open? {:action :circuit-open :breaker {:failures failures :open? true}}
+
+      (and (retryable-error? err-type) (pos? remaining-attempts))
+      {:action :retry :breaker {:failures failures :open? false}}
+
+      :else
+      (let [n (inc failures)
+            open? (>= n breaker-threshold)]
+        {:action (if open? :break :escalate)
+         :breaker {:failures n :open? open?}}))))
+

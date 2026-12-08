@@ -193,8 +193,22 @@ escalation ladder (`default-escalation-ladder`, repair→escalate→
 circuit-break via the `breaker` atom). A flaky cell (e.g. sandbox VM crash)
 is retried, then circuit-broken; the open circuit yields a reassignment brief
 instead of spinning the loop.
-- writ: the **error classifier** (error → {:type :timeout|:circuit-open|...}) is pure.
-- gherkin: the retry/breaker state machine → deftest + feature.
+- writ: the **error classifier** (error → {:type :timeout|:circuit-open|...}) is pure —
+  **LANDED**: `faraday.mycelium/classify-error` (+ `retryable-error?` + the pure
+  `step-breaker` transition) classify faraday's own error shapes (model-agent's
+  `{:done {:error :circuit-open|:step-invalid}}`, the scheduler/agent timeout
+  maps/keywords, a thrown Throwable by message text) into `resilience-types`
+  `#{:timeout :step-invalid :circuit-open :fatal :unknown}`; writ-proven in
+  `mycelium_spec.clj` (31 laws).
+- gherkin: the retry/breaker state machine → deftest + feature — **LANDED**: the
+  impure wrapper `faraday.mycelium.resilience/with-resilience` reuses model-agent's
+  repair→escalate→circuit-break shape over a `{:failures n :open? b}` breaker atom
+  (default `:max-attempts` = the repair rung's `:attempts` in
+  `default-escalation-ladder`); a retryable error retries, a fatal error breaks the
+  circuit at `:breaker-threshold`, and an open circuit returns a reassignment brief
+  `{:error :circuit-open :brief ..}` (UC9) instead of spinning. Deftest
+  `mycelium_resilience_test.clj` (registered in the Makefile test target) proves
+  retry-to-success, fatal→escalate→break, and the open-circuit brief.
 
 ### UC5 — Sandbox exec as a cell
 The warm-VM pool (ensemble) exposed as a `:sandbox` resource; `host-exec` /

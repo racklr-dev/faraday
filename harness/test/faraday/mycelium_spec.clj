@@ -23,6 +23,9 @@
 (ann verdict-not [Any -> Any])
 (ann combine-verdicts [Any Any -> Any])
 (ann route-verdict [Any Any -> Any])
+(ann classify-error [Any -> Any])
+(ann retryable-error? [Any -> Any])
+(ann step-breaker [Any Any Any Any -> Any])
 
 (refine ResultKey [k Any] (or (keyword? k) (nil? k)))
 
@@ -145,3 +148,64 @@
   (= {:result-key :big :verdict :pass :reason nil}
      (myc/route-verdict {:x 20}
                         [[{:mime :data :form [:> [:get :x] 10] :hash "h"} :big]])))
+
+;; -- UC4: the per-cell resilience ladder --------------------------------------
+
+;; classify-error maps model-agent's breaker-open result to :circuit-open
+(law classify-circuit-open
+  (= {:type :circuit-open :reason "breaker open"}
+     (myc/classify-error {:done {:error :circuit-open}})))
+
+;; classify-error maps model-agent's invalid-action result to :step-invalid
+(law classify-step-invalid
+  (= {:type :step-invalid :reason "invalid action"}
+     (myc/classify-error {:done {:error :step-invalid :failures 2}})))
+
+;; a bare :timeout keyword is :timeout
+(law classify-timeout-keyword
+  (= {:type :timeout :reason "timeout"}
+     (myc/classify-error :timeout)))
+
+;; the scheduler/agent timeout map shapes are :timeout
+(law classify-timeout-maps
+  (and (= :timeout (:type (myc/classify-error {:timeout true})))
+       (= :timeout (:type (myc/classify-error {:timeout? true})))))
+
+;; a non-error is :unknown (total: classify-error never throws)
+(law classify-non-error-is-unknown
+  (and (= :unknown (:type (myc/classify-error nil)))
+       (= :unknown (:type (myc/classify-error 42)))
+       (= :unknown (:type (myc/classify-error "just a string")))))
+
+;; a Throwable is :timeout or :fatal by its message text (JVM-free, jolt-safe)
+(law classify-throwable-by-message
+  (and (= :timeout (:type (myc/classify-error (ex-info "flaky cell timed out" {}))))
+       (= :fatal   (:type (myc/classify-error (ex-info "boom" {}))))))
+
+;; retryable-error? is the repair-rung axis: timeout/step-invalid retry, others do not
+(law retryable-is-the-repair-axis
+  (and (myc/retryable-error? :timeout)
+       (myc/retryable-error? :step-invalid)
+       (not (myc/retryable-error? :fatal))
+       (not (myc/retryable-error? :circuit-open))
+       (not (myc/retryable-error? :unknown))))
+
+;; step-breaker: a retryable error with budget left retries (breaker unchanged)
+(law step-retry-keeps-breaker
+  (= {:action :retry :breaker {:failures 0 :open? false}}
+     (myc/step-breaker {:failures 0 :open? false} :timeout 2 3)))
+
+;; step-breaker: a non-retryable failure counts toward the threshold (:escalate)
+(law step-fatal-counts-toward-threshold
+  (= {:action :escalate :breaker {:failures 1 :open? false}}
+     (myc/step-breaker {:failures 0 :open? false} :fatal 0 3)))
+
+;; step-breaker: at the threshold the circuit opens -> :break
+(law step-opens-circuit-at-threshold
+  (= {:action :break :breaker {:failures 3 :open? true}}
+     (myc/step-breaker {:failures 2 :open? false} :fatal 0 3)))
+
+;; step-breaker: an already-open circuit stays open -> :circuit-open
+(law step-open-stays-open
+  (= {:action :circuit-open :breaker {:failures 3 :open? true}}
+     (myc/step-breaker {:failures 3 :open? true} :timeout 5 3)))
