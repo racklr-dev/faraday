@@ -2,8 +2,8 @@
 ;; proven IN faraday's own deps.edn (mycelium as a git dep, jolt-lang/time for
 ;; java.time, vendored clojure.spec.gen.alpha + test.check for malli generation),
 ;; so the proof cannot drift from the integration.
-(ns faraday.mycelium-test
-  (:require [faraday.mycelium :as fm]))
+(ns faraday.mycelium-gate-test
+  (:require [faraday.mycelium-gate :as fm]))
 
 (defn check [label expected got]
   (if (= expected got)

@@ -1,8 +1,10 @@
-;; faraday.mycelium — the mycelium workflow graph in faraday's own project.
-;; This is Band A's acceptance gate: prove mycelium (a pure-Clojure tool-call
-;; graph) resolves AND computes on jolt inside faraday's deps.edn, not a /tmp
-;; probe, so the proof cannot drift from the integration. See spec/mycelium.feature.
-(ns faraday.mycelium
+;; faraday.mycelium-gate — the mycelium workflow graph in faraday's own
+;; project. This is Band A's acceptance gate: prove mycelium (a pure-Clojure
+;; tool-call graph) resolves AND computes on jolt inside faraday's deps.edn,
+;; not a /tmp probe, so the proof cannot drift from the integration. See
+;; spec/mycelium.feature. Distinct from agent's faraday.mycelium (the real
+;; dispatch-bridge integration).
+(ns faraday.mycelium-gate
   (:require [mycelium.core :as myc]
             [mycelium.cell :as cell]))
 
@@ -31,7 +33,7 @@
   the java.time classes jolt-lang/time provides). A missing-java-time or
   missing-spec-gen error would have failed the require far above."
   []
-  (and (some? (find-ns 'faraday.mycelium))
+  (and (some? (find-ns 'faraday.mycelium-gate))
        (some? (find-ns 'mycelium.core))
        (some? (find-ns 'clojure.spec.gen.alpha))
        (some? (find-ns 'malli.core))))
