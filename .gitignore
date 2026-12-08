@@ -19,3 +19,6 @@ PLAN.md
 
 # writ verification cache
 .writ-cache/
+
+# scratch / vendored experiments (nested git repos)
+.scratch/
