@@ -82,4 +82,7 @@
          :git/sha "5c0c045ddf8e10b341ffe42efefa894db1545ebe"}
 
         racklr-dev/faraday-console
-        {:local/root "../console"}}}
+        {:local/root "../console"}
+
+        racklr-dev/faraday-mycelium
+        {:local/root "../mycelium"}}}

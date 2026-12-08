@@ -9,6 +9,7 @@
             [faraday.harness.scan :as scan]
             [faraday.harness.skill :as skill]
             [faraday.ensemble :as ensemble]
+            [mycelium.core :as myc]
             [clojure.string :as str]))
 
 (defn find-root
@@ -324,6 +325,24 @@
     (catch Exception e
       (assoc (err (str "outline failed: " (or (ex-message e) "?"))) :progress? false))))
 
+(defn run-workflow
+  "run_workflow: run a mycelium workflow from an EDN manifest over :input data.
+  The manifest is {:cells {ref id} :pipeline [ref ...]} (D5) — each id a
+  registered cell (defmethod mycelium.cell/cell-spec :id ...) in a loaded
+  namespace; the pipeline's first entry must be the cell named :start. Cells are
+  injected resources (D1), so the resource map here is {}. Returns the final
+  data map in the run_shell result shape (+ :result, for the turn loop)."
+  [args]
+  (try
+    (let [manifest (:manifest args)
+          input (or (:input args) {})]
+      (when-not (and (map? manifest) (contains? manifest :cells))
+        (throw (ex-info "run_workflow: :manifest must be {:cells {..} :pipeline [..]}" {})))
+      (let [r (myc/run-workflow manifest {} input)]
+        (assoc (ok (pr-str r)) :progress? true :result r)))
+    (catch Exception e
+      (assoc (err (str "run_workflow failed: " (or (ex-message e) "?"))) :progress? true))))
+
 (def tool-specs
   "The tools: name, one-line description, the prompt args shape, and the JSON
   schema for OpenAI-style native function calling."
@@ -470,7 +489,11 @@
    {:name "load_skill"
     :desc "load a .skills/*.clj file, registering its tools + hooks as new tools"
     :args "{:path \".skills/git-ops.clj\"}"
-    :parameters (req {:path {:type "string"}} ["path"])}])
+    :parameters (req {:path {:type "string"}} ["path"])}
+   {:name "run_workflow"
+    :desc "run a mycelium workflow: an EDN manifest {:cells {ref cell-id} :pipeline [ref..]} over :input data, invoking each cell's handler in pipeline order (first ref must be :start)"
+    :args "{:manifest {:cells {:start :some/cell} :pipeline [:start]} :input {:x 1}}"
+    :parameters (req {:manifest {:type "object"} :input {:type "object"}} ["manifest"])}])
 
 (defn skill-tool-specs
   "The loaded skill tools as tool-spec maps (name/desc/args/parameters)."

@@ -390,16 +390,23 @@ loop faraday runs today, but with the blast radius of an edit shrunk from
 
 ## Next step
 
-Band A's first two deliverables are landed and writ-proven in faraday's own
-project: the **acceptance gate** (`spec/mycelium.feature` → `faraday.mycelium-gate`,
-4e04401) proves `mycelium.core/run-workflow` computes inside faraday's `deps.edn`,
-and the **dispatch bridge** `faraday.mycelium/route` (6574af4) folds
-`[pred result-key]` edges through `faraday.policy`'s `check-form`/`eval-form`
-(D7, no second interpreter).
+**Band A is complete.** All three deliverables are landed in faraday's own
+project:
 
-Band A's third and final deliverable is the **`:run-workflow` tool** behind
-`interpret`'s existing `:tool-call` transition: add `mycelium.core` as a harness
-dep, register a `:run-workflow` entry in `tool-specs` (args `{:manifest m
-:input x}`), and make the exec dispatch invoke `run-workflow` on the manifest.
-No change to `interpret` or `model-agent`. Each Band A change surfaces through
-`record-run!`/`record-fault!` with no new UI first; UC10/UC11 land in Band C.
+1. **acceptance gate** — `spec/mycelium.feature` → `faraday.mycelium-gate`
+   (4e04401): `mycelium.core/run-workflow` computes inside faraday's `deps.edn`;
+2. **dispatch bridge** — `faraday.mycelium/route` (6574af4): `[pred result-key]`
+   edges fold through `faraday.policy`'s `check-form`/`eval-form` (D7, no second
+   interpreter), writ-proven in `mycelium_spec.clj`;
+3. **`:run-workflow` tool** — behind `interpret`'s existing `:tool-call`
+   transition (D3, no change to `interpret`/`model-agent`): `mycelium` added as a
+   harness dep (`racklr-dev/faraday-mycelium` `:local/root "../mycelium"`),
+   `run_workflow` registered in `tool-specs` (args `{:manifest m :input x}`), and
+   the chat exec dispatch invokes `tools/run-workflow` → `myc/run-workflow` on the
+   manifest. Deftested in `run_workflow_test.clj` (a two-cell pipeline computes,
+   a malformed manifest errors in the run_shell shape).
+
+Band A surfaces through `record-run!`/`record-fault!` with no new UI; UC10/UC11
+land in Band C. Next: **Band B — UC6 (policy-as-predicate) → UC4 (ladder on
+cells) → UC3 (fork-join)**, in parallel with **Track 2 M1** (glimmer
+widget→HTML mapping in `glimmer-datastar`, pure and writ-checkable).

@@ -270,6 +270,7 @@
                  (= "restore" name) (restore-tool @stores thread-id args)
                  (= "load_skill" name) (tools/load-skill-tool proj-root args)
                  (= "skills" name) (tools/skills-tool)
+                 (= "run_workflow" name) (tools/run-workflow args)
 
                  ;; a loaded skill tool, else the static dispatch
                  :else (or (tools/skill-exec name args)
