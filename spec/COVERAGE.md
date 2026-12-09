@@ -27,6 +27,7 @@ which feature, and which test files still lack a feature (the gap backlog).
 | image.feature | harness/test/faraday/image_test.clj |
 | console.feature | harness/test/faraday/tui_*_test.clj (pending — no headless TUI assert yet) |
 | llm_providers.feature | harness/test/faraday/llm_anthropic_test.clj, harness/test/faraday/llm_test.clj, harness/test/faraday/llm_stream_real_test.clj |
+| local_providers.feature | harness/test/faraday/models_test.clj |
 
 ## Gap backlog (test files with no feature yet)
 

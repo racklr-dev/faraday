@@ -24,7 +24,8 @@
 (ns faraday.harness.config
   (:require [clojure.data.json :as json]
             [clojure.java.shell :as shell]
-            [clojure.string :as str]))
+            [clojure.string :as str]
+            [faraday.harness.models :as models]))
 
 (defn env [k] (not-empty (System/getenv k)))
 
@@ -95,7 +96,18 @@
                :base-url "https://api.anthropic.com/v1"
                :model "claude-sonnet-5"
                :api-key-env "ANTHROPIC_API_KEY"
-               :context-tokens 200000}}
+               :context-tokens 200000}
+    :qwen {:provider-type "openai-completions"
+           :base-url "https://dashscope-intl.aliyuncs.com/compatible-mode/v1"
+           :model "qwen-plus"
+           :api-key-env "DASHSCOPE_API_KEY"
+           :context-tokens 1000000}
+    :local {:provider-type "openai-completions"
+            :base-url "http://localhost:8000/v1"
+            ;; no model: chat discovers the first id the running server
+            ;; (vllm/llama.cpp/strata on ROCm) serves from /models; no key
+            ;; env — local servers run keyless
+            :context-tokens 32768}}
    :roles
    {:default {:provider :deepseek}
     :repair {:provider :deepseek}
@@ -195,27 +207,33 @@
   "Resolve one provider alias into a callable config:
   {:provider alias :base-url :api-key :model :reasoning :temperature
    :provider-type}. opts :base-url/:api-key/:model win; the provider entry in
-  the merged config fills the rest; deepseek defaults last."
+  the merged config fills the rest; deepseek defaults last — except for a local
+  endpoint (loopback base-url or the :local alias), whose model stays nil so
+  chat discovers what the running server serves (llm/ensure-model) instead of
+  silently defaulting to a cloud model."
   [config alias opts]
   (let [alias (if (keyword? alias) alias (keyword alias))
         settings (read-json-map (or (:settings-file opts) (settings-file)))
         auth (read-json-map (or (:auth-file opts) (nodecode-auth-file)))
         entry (or (get-in config [:providers alias]) {})
-        base (get-in config [:providers :deepseek])]
+        base (get-in config [:providers :deepseek])
+        base-url (or (:base-url opts)
+                     (env "FARADAY_LLM_BASE_URL")
+                     (:base-url entry) (:base_url entry)
+                     (:base-url base)
+                     "https://api.deepseek.com/v1")
+        local? (models/local-endpoint? {:provider alias :base-url base-url})
+        model (or (:model opts)
+                  (env "FARADAY_LLM_MODEL")
+                  (:model entry)
+                  (when-not local? (:model base))
+                  (when-not local? "deepseek-flash"))]
     {:provider alias
      :provider-type (or (:provider-type entry) (:provider-type base)
                         "openai-completions")
-     :base-url (or (:base-url opts)
-                   (env "FARADAY_LLM_BASE_URL")
-                   (:base-url entry) (:base_url entry)
-                   (:base-url base)
-                   "https://api.deepseek.com/v1")
+     :base-url base-url
      :api-key (provider-key alias entry settings auth opts)
-     :model (or (:model opts)
-                (env "FARADAY_LLM_MODEL")
-                (:model entry)
-                (:model base)
-                "deepseek-flash")
+     :model model
      :reasoning (or (:reasoning entry) (:reasoning base))
      :temperature (or (:temperature entry) (:temperature base))
      :context-tokens (or (:context-tokens opts)

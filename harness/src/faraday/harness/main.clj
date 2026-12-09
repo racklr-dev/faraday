@@ -20,7 +20,9 @@
             [faraday.harness.config :as config]
             [faraday.harness.gateway :as gateway]
             [faraday.harness.llm :as llm]
+            [faraday.harness.models :as models]
             [faraday.harness.image :as image]
+            [clojure.data.json :as json]
             [clojure.edn :as edn]
             [clojure.tools.cli :refer [parse-opts]]
             [clojure.string :as str]
@@ -298,6 +300,74 @@
    ["-r" "--role R" "role name"]
    ["-a" "--agent A" "agent name"]])
 
+;; -- models -------------------------------------------------------------------
+
+(def ^:private models-spec
+  [["-p" "--provider NAME" "a models.dev provider id, a search pattern, or local"]
+   ["-u" "--base-url URL" "live /models discovery from a running local server"]])
+
+(def ^:private catalog-cache
+  "The models.dev catalog cache: https://models.dev/api.json, refetched on
+  every run, kept for offline fallback."
+  (io/file (System/getProperty "user.home") ".faraday" "models.dev.json"))
+
+(defn- fetch-catalog
+  "The models.dev catalog: fetch api.json over curl and refresh the cache; a
+  failed fetch falls back to the cache, so `faraday models` works offline."
+  []
+  (let [fetched (try (llm/curl-get-url "https://models.dev/api.json")
+                     (catch Exception _ nil))]
+    (if fetched
+      (do (try (.mkdirs (.getParentFile catalog-cache)) (catch Exception _ nil))
+          (spit catalog-cache fetched)
+          (json/read-str fetched))
+      (or (try (json/read-str (slurp catalog-cache)) (catch Exception _ nil))
+          (throw (ex-info "could not fetch https://models.dev/api.json and no cache exists" {}))))))
+
+(defn- catalog-line
+  "One catalog row as a line: id, context, per-million-token costs, tools."
+  [r]
+  (str (:id r)
+       (when-let [c (:context r)] (str "  ctx " c))
+       (when-let [i (:input-cost r)] (str "  $" i "/M in"))
+       (when-let [o (:output-cost r)] (str "  $" o "/M out"))
+       (when (:tool-call r) "  tools")))
+
+(defn- cmd-models [args]
+  (let [{:keys [positional flags]} (parse-args models-spec args)
+        provider (or (flag flags :provider) (first positional))
+        base-url (flag flags :base-url)]
+    (cond
+      ;; live discovery: what is the running local server serving?
+      (or base-url (= provider "local"))
+      (let [cfg {:provider :local
+                 :base-url (or base-url
+                               (get-in (config/load-config {}) [:providers :local :base-url])
+                               "http://localhost:8000/v1")}
+            ms (llm/local-models cfg)]
+        (if (seq ms)
+          (doseq [m ms] (println m))
+          (println (str "the server at " (:base-url cfg) " serves no models"))))
+
+      ;; a provider id lists its models; anything else searches the catalog
+      provider
+      (let [catalog (fetch-catalog)
+            rows (if (contains? catalog provider)
+                   (models/catalog-rows (get catalog provider))
+                   (models/catalog-search catalog provider))]
+        (if (seq rows)
+          (doseq [r rows] (println (catalog-line r)))
+          (println (str "no models match " provider))))
+
+      ;; no provider: the provider landscape
+      :else
+      (let [catalog (fetch-catalog)]
+        (doseq [[pid entry] (sort catalog)]
+          (println (str pid " — " (count (get entry "models" {})) " models"
+                        (when-let [n (get entry "name")] (str " (" n ")"))
+                        (when-let [e (get entry "env")]
+                          (str "  key: " (if (sequential? e) (str/join "," e) e))))))))))
+
 (defn- cmd-config [args]
   (let [{:keys [positional flags]} (parse-args config-spec args)
         sub (first positional)
@@ -399,6 +469,7 @@
           "chat" (chat/cmd-chat (rest args))
           "gateway" (gateway/cmd-gateway (rest args))
           "config" (cmd-config (rest args))
+          "models" (cmd-models (rest args))
           "world" (cmd-world (rest args))
           "help" (usage)
           (do (println "unknown command:" (first args))

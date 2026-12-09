@@ -22,3 +22,4 @@ PLAN.md
 
 # scratch / vendored experiments (nested git repos)
 .scratch/
+.nrepl-port

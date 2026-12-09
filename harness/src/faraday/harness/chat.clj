@@ -16,6 +16,8 @@
             [faraday.harness.cells :as cells]
             [faraday.harness.loop :as loop]
             [faraday.harness.image :as image]
+            [faraday.harness.llm :as llm]
+            [faraday.harness.models :as models]
             [faraday.harness.self :as self]
             [faraday.harness.recall :as recall]
             [jolt.host :as host]
@@ -292,8 +294,8 @@
                (:system flags) (assoc :system (:system flags))
                (:wrap flags) (assoc :wrap (Long/parseLong (:wrap flags)))
                (:max-turns flags) (assoc :max-turns (Long/parseLong (:max-turns flags))))
-        cfg (config/resolve-chat (config/load-config opts) opts)]
-    (when-not (:api-key cfg)
+        cfg (llm/ensure-model (config/resolve-chat (config/load-config opts) opts))]
+    (when (and (not (:api-key cfg)) (not (models/local-endpoint? cfg)))
       (throw (ex-info (str "no LLM API key for chat; set FARADAY_LLM_API_KEY or "
                            "DEEPSEEK_API_KEY, or seed ~/.faraday/settings.json")
                       {})))

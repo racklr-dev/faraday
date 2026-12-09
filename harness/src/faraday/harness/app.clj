@@ -405,7 +405,7 @@
   component fn to hand to ui/run."
   [opts]
   (let [full-cfg (config/load-config opts)
-        cfg (r/atom (config/resolve-chat full-cfg opts))
+        cfg (r/atom (llm/ensure-model (config/resolve-chat full-cfg opts)))
         strong (config/resolve-provider full-cfg :deepseek-pro opts)
         cols (r/atom nil)
         breaker (atom {:failures 0 :open? false})
@@ -579,7 +579,10 @@
               (flash! (if project? "saved settings (project)" "saved settings")))
             (catch Exception e
               (flash! (str "save failed: " (.getMessage e)))))
-          (reset! cfg (config/resolve-chat m opts)))
+          (try
+            (reset! cfg (llm/ensure-model (config/resolve-chat m opts)))
+            (catch Exception e
+              (flash! (str "model discovery failed: " (.getMessage e))))))
         apply-settings!
         ;; Persist a new settings map and refresh the dialog's rows in place.
         (fn [m p]

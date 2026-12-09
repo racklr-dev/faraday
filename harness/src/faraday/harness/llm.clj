@@ -9,7 +9,8 @@
             [clojure.string :as str]
             [faraday.harness :as h]
             [faraday.calculus.budget :as ctx]
-            [faraday.harness.llm-anthropic :as la]))
+            [faraday.harness.llm-anthropic :as la]
+            [faraday.harness.models :as lm]))
 
 (def default-system
   "You are faraday's agent loop. Decide the next action.")
@@ -49,13 +50,17 @@
 
 (defn- dialect-wire
   "The endpoint URL and curl -H args for a cfg's dialect: OpenAI bearer to
-  /chat/completions; Anthropic x-api-key + pinned version to /messages."
+  /chat/completions (no Authorization header at all when the cfg carries no
+  key — local vllm/llama.cpp servers run keyless); Anthropic x-api-key +
+  pinned version to /messages."
   [cfg]
   (if (la/anthropic? cfg)
     {:url (la/url cfg) :headers (la/headers cfg)}
     {:url (str (:base-url cfg) "/chat/completions")
-     :headers ["-H" "Content-Type: application/json"
-               "-H" (str "Authorization: Bearer " (:api-key cfg))]}))
+     :headers (if (seq (str (:api-key cfg)))
+                ["-H" "Content-Type: application/json"
+                 "-H" (str "Authorization: Bearer " (:api-key cfg))]
+                ["-H" "Content-Type: application/json"])}))
 
 (declare curl-http content->action)
 
@@ -429,6 +434,46 @@
       (throw (llm-stream-fault "llm chat/completions failed"
                                (or (:exit r) 0) (:out r))))
     (:out r)))
+
+(defn curl-get-url
+  "GET a URL over curl — the /models discovery seam. Returns the body string;
+  throws on a non-zero curl exit or timeout, like curl-http. Bearer headers
+  ride along when the caller passes them (a keyed local relay)."
+  [url & [headers]]
+  (let [argv (vec (concat ["curl" "-fsS" "-m" "10" url] (or headers [])))
+        r (h/run-command argv 10000)]
+    (when (or (:timeout? r) (not= 0 (:exit r)))
+      (throw (ex-info (str "GET " url " failed (curl exit " (or (:exit r) 0) ")") {})))
+    (:out r)))
+
+(defn local-models
+  "The model ids a running OpenAI-compatible server serves at its /models
+  endpoint — vllm, llama.cpp, strata on ROCm, e.g. qwen4-35b-a3b at
+  http://localhost:8000/v1. Sorted and deduplicated; [] when the server
+  reports nothing."
+  [cfg]
+  (let [url (str (:base-url cfg) "/models")
+        headers (when (seq (str (:api-key cfg)))
+                  ["-H" (str "Authorization: Bearer " (:api-key cfg))])]
+    (lm/models-from-body (curl-get-url url headers))))
+
+(defn ensure-model
+  "A :local (loopback) provider with no model discovers the first served model
+  from its /models endpoint, so `faraday chat --provider local` just works
+  against a running server. Fails loudly — a clear error, never a silent fall
+  back to a cloud model — when the server is down or serves nothing."
+  [cfg]
+  (if (or (:model cfg) (not (lm/local-endpoint? cfg)))
+    cfg
+    (let [ms (try (local-models cfg)
+                  (catch Exception e
+                    (throw (ex-info (str "no models served at " (:base-url cfg)
+                                         " — is vllm/llama.cpp running? ("
+                                         (ex-message e) ")") {}))))]
+      (if-let [m (first ms)]
+        (assoc cfg :model m)
+        (throw (ex-info (str "the server at " (:base-url cfg)
+                             " serves no models — pass --model <id>") {}))))))
 
 (defn strip-fences [s]
   (-> (str/trim (str s))

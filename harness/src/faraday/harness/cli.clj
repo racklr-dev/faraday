@@ -18,6 +18,7 @@
    {:name "board" :summary "kanban by status"}
    {:name "chat" :summary "a chat TUI over the DeepSeek completions API"}
    {:name "config" :summary "print or validate the resolved settings.json surface"}
+   {:name "models" :summary "list models: the models.dev catalog, a provider's models, or a local server's /models"}
    {:name "world" :summary "jolt.image migration: scan/dump/restore/stubs"}
    {:name "serve" :summary "web dashboard -> http://127.0.0.1:8787 (manage it with `faraday gateway`)"}
    {:name "gateway" :summary "manage the web gateway as a user service (on/off/restart/status)"}])
