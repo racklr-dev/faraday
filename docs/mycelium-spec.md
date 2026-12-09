@@ -190,9 +190,13 @@ becomes the handler. Compile-time input validation replaces ad-hoc arg checks.
   message carries the structured `:type`); the existing `sandbox_functional_test`
   host-exec section (echo/nonzero/unknown-tool/empty-argv) still passes, and
   `mycelium_sandbox_test.clj` (registered in the Makefile test target) proves the
-  pure shaper's shape + refusal + totality on the JVM. The remaining `tools→cells`
-  *sweep* (wiring grep/outline/read_file/`sandbox-exec-factory` to per-tool
-  contracts) is the ongoing incremental half of UC1.
+  pure shaper's shape + refusal + totality on the JVM. The `tools→cells` *sweep*
+  is also **LANDED**: `faraday.harness.tools/validate-tool-args` (the per-tool
+  schema lookup → `validate-cell-input` gate) refactored out of `dispatch`; the
+  chat exec router gates read_file/edit_file/write_file/grep/outline through it
+  (a malformed file-tool call now errors structured instead of nil-derefing);
+  and `sandbox-exec-factory` mirrors the argv invariant inline (a leaf module,
+  so it cannot require the agent's mycelium ns) — proven in `tools_test.clj`.
 
 ### UC2 — A turn as a workflow (landed as a tool)
 Band A: a `:run-workflow` tool — `{:name :run-workflow :args {:manifest m
@@ -505,10 +509,10 @@ loop faraday runs today, but with the blast radius of an edit shrunk from
 | `workflow-state->board` (UC10) | `sample!` + `record-run!` against a fake runtime |
 | mimetype dispatch (D4/D6) | `jolt watch` reload (D2) + image dump/restore (UC8) |
 
-## Next step
+## Status
 
-**Band A is complete.** All three deliverables are landed in faraday's own
-project:
+**All bands and Track 2 are complete; no mycelium spec work is queued.**
+Band A's three deliverables are landed in faraday's own project:
 
 1. **acceptance gate** — `spec/mycelium.feature` → `faraday.mycelium-gate`
    (4e04401): `mycelium.core/run-workflow` computes inside faraday's `deps.edn`;
@@ -526,7 +530,7 @@ project:
 Band A surfaces through `record-run!`/`record-fault!` with no new UI; UC10/UC11
 land in Band C. **Band B is complete** — UC6 (verdict lattice, 7b2b542), UC4
 (ladder on cells, 8303ff7), UC3 (`merge-parallel` fork-join, writ-proven +
-scheduler-seam `mycelium_fork_join_test.clj`). **Band C is underway** — UC7
+scheduler-seam `mycelium_fork_join_test.clj`). **Band C is complete** — UC7
 (cross-workflow compile) is landed: `schema-conflicts` + pure `compile-system` +
 `system->dot` writ-proven (8 laws) + `mycelium_compile_test.clj`; UC8
 (persist/resume) is landed: `serialize-workflow-state`/`hydrate-workflow-state`
