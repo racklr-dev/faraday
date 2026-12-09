@@ -44,7 +44,8 @@
             [glimmer-tui.screen :as scr]
             [glimmer-tui.widget :as w]
             [faraday.console.views.glimmer :as gv]
-            [faraday.console.board :as cboard]))
+            [faraday.console.board :as cboard]
+            [faraday.bdd.llm-steps :as llm-steps]))
 
 (def pending! g/pending!)
 (def assert! g/assert!)
@@ -829,4 +830,4 @@
   (str/replace s #"^\^(Given|When|Then) " "^(?:Given|When|Then|And) "))
 
 (def defs
-  (mapv (fn [[pat f]] [(re-pattern (any-kw (str pat))) f]) raw-defs))
+  (mapv (fn [[pat f]] [(re-pattern (any-kw (str pat))) f]) (into raw-defs llm-steps/defs)))

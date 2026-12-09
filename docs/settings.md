@@ -117,7 +117,7 @@ Named connection profiles: `alias -> {…}`. The alias is what `roles` and
 
 | key | type | meaning |
 |---|---|---|
-| `provider_type` | string | `openai-completions` (the wire the models speak) |
+| `provider_type` | string | `openai-completions` (the wire the models speak — DeepSeek, OpenAI, any OpenAI-compatible relay) or `anthropic` (the Messages API: system hoisted, `max_tokens` required, `x-api-key` + `anthropic-version` auth, typed SSE events, `tool_use` blocks). Built-in aliases `:openai` and `:anthropic` ship in the defaults. |
 | `base_url` | string | API base URL, e.g. `https://api.deepseek.com/v1` |
 | `model` | string | default model for this alias |
 | `api_key_env` | string | env var that holds the key (preferred over inlining) |

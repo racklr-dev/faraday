@@ -85,7 +85,17 @@
                    :base-url "https://api.deepseek.com/v1"
                    :model "deepseek-v4-pro"
                    :api-key-env "DEEPSEEK_API_KEY"
-                   :context-tokens 1048576}}
+                   :context-tokens 1048576}
+    :openai {:provider-type "openai-completions"
+            :base-url "https://api.openai.com/v1"
+            :model "gpt-5"
+            :api-key-env "OPENAI_API_KEY"
+            :context-tokens 128000}
+    :anthropic {:provider-type "anthropic"
+               :base-url "https://api.anthropic.com/v1"
+               :model "claude-sonnet-5"
+               :api-key-env "ANTHROPIC_API_KEY"
+               :context-tokens 200000}}
    :roles
    {:default {:provider :deepseek}
     :repair {:provider :deepseek}

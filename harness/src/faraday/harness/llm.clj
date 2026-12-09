@@ -8,7 +8,8 @@
             [clojure.edn :as edn]
             [clojure.string :as str]
             [faraday.harness :as h]
-            [faraday.calculus.budget :as ctx]))
+            [faraday.calculus.budget :as ctx]
+            [faraday.harness.llm-anthropic :as la]))
 
 (def default-system
   "You are faraday's agent loop. Decide the next action.")
@@ -37,6 +38,25 @@
       (:stream cfg) (assoc :stream true)
       tools (assoc :tools tools :tool-choice (or (:tool-choice cfg) "auto")))))
 
+(defn request-body-for
+  "The JSON body for a cfg's dialect: the Anthropic Messages body or the
+  OpenAI chat/completions body. Every transport goes through here, so the
+  dialect choice is made in exactly one place."
+  [cfg messages]
+  (if (la/anthropic? cfg)
+    (la/request-body cfg messages)
+    (request-body cfg messages)))
+
+(defn- dialect-wire
+  "The endpoint URL and curl -H args for a cfg's dialect: OpenAI bearer to
+  /chat/completions; Anthropic x-api-key + pinned version to /messages."
+  [cfg]
+  (if (la/anthropic? cfg)
+    {:url (la/url cfg) :headers (la/headers cfg)}
+    {:url (str (:base-url cfg) "/chat/completions")
+     :headers ["-H" "Content-Type: application/json"
+               "-H" (str "Authorization: Bearer " (:api-key cfg))]}))
+
 (declare curl-http content->action)
 
 (defn- reported-count
@@ -55,13 +75,15 @@
   :cache-write-1h-tokens, :reasoning-tokens. Absent fields are omitted, so a
   provider that never reports cache yields {}. Reads both dialect spellings:
   cache_read_tokens, prompt_tokens_details.cached_tokens (OpenAI chat), and
-  DeepSeek's prompt_cache_hit_tokens, and the cache_creation_input_tokens /
+  DeepSeek's prompt_cache_hit_tokens and Anthropic's cache_read_input_tokens,
+  and the cache_creation_input_tokens /
   cache_write_tokens pair."
   [u]
   (when (map? u)
     (let [details (or (:prompt_tokens_details u) (:input_tokens_details u))
           creation (:cache_creation u)
           cached (reported-count (:cache_read_tokens u)
+                                 (:cache_read_input_tokens u)
                                  (:prompt_cache_hit_tokens u)
                                  (get details :cached_tokens))
           write (reported-count (:cache_creation_input_tokens u)
@@ -191,14 +213,14 @@
   carries both content and finish_reason keeps its content (the fold runs before
   finish!), and a torn last frame is flushed at EOF."
   [cfg messages on-delta & [interrupt]]
-  (let [body (json/write-str (assoc (request-body cfg messages) :stream true))
+  (let [body (json/write-str (assoc (request-body-for cfg messages) :stream true))
+        {:keys [url headers]} (dialect-wire cfg)
+        fold (if (la/anthropic? cfg) la/fold-event fold-stream-chunk)
         pb (doto (ProcessBuilder.
                   (java.util.ArrayList.
-                   ["curl" "-fsS" "-m" "300" "-N"
-                    (str (:base-url cfg) "/chat/completions")
-                    "-H" "Content-Type: application/json"
-                    "-H" (str "Authorization: Bearer " (:api-key cfg))
-                    "--data-binary" "@-"]))
+                   (vec (concat ["curl" "-fsS" "-m" "300" "-N" url]
+                                                headers
+                                                ["--data-binary" "@-"]))))
              (.redirectErrorStream true))
         p (.start pb)
         result (promise)
@@ -227,8 +249,8 @@
                            (let [payload (str/trim (subs line 5))]
                              (cond (= "[DONE]" payload) (finish! true) (seq payload)
                                (let [chunk (json/read-str payload :key-fn keyword)
-                                     acc (swap! acc* fold-stream-chunk chunk)]
-                                 (when (get-in chunk [:choices 0 :delta])
+                                     acc (swap! acc* fold chunk)]
+                                 (when (or (get-in chunk [:choices 0 :delta]) (and (la/anthropic? cfg) (la/delta? chunk)))
                                    (when on-delta
                                      (try
                                        (on-delta (str (:reasoning acc) (:content acc)))
@@ -236,7 +258,7 @@
                                        ;; stream read and turn a good response
                                        ;; into a spurious "no response"
                                        (catch Throwable _ nil))))
-                                 (when (:finish_reason acc)
+                                 (when (or (:finish_reason acc) (= "message_stop" (:type chunk)))
                                    (finish! true)))))
                            ;; curl -f puts its HTTP error and the server's error
                            ;; body on this same stream (not "data:" lines); keep a
@@ -307,11 +329,11 @@
                          :out (str/trim (str err*))
                          :content-so-far (str (:content @acc*))}))))))
 
-(defn resp->result
-  "The response -> {:action :usage} half of a completion, extracted pure so a
-  streaming transport can reassemble the same response map and call it —
-  streamed and un-streamed results then cannot drift."
-  [cfg messages resp]
+(defn- openai-resp->au
+  "The {:action :usage} half of a chat/completions response: native tool_calls
+  or parsed content, with the provider's usage map — resp->result's OpenAI
+  dialect, extracted so both dialects share one billing tail."
+  [resp]
   (let [msg (get-in resp [:choices 0 :message])
         tcs (seq (:tool_calls msg))
         action (cond
@@ -336,6 +358,19 @@
 
                  :else nil)
         usage (response-usage resp)]
+    {:action action :usage usage}))
+
+(defn resp->result
+  "The response -> {:action :usage} half of a completion, extracted pure so a
+  streaming transport can reassemble the same response map and call it —
+  streamed and un-streamed results then cannot drift."
+  [cfg messages resp]
+  (let [{:keys [action usage]} (if (la/anthropic? cfg)
+                                 {:action (if (seq (:content resp))
+                                            (la/resp->action resp content->action)
+                                            (:action (openai-resp->au resp)))
+                                  :usage (la/usage resp)}
+                                 (openai-resp->au resp))]
     (when-let [measured (:prompt_tokens usage)]
       (ctx/observe-context-estimate!
        (:provider cfg) (:model cfg)
@@ -382,12 +417,11 @@
   string; throws on a non-zero curl exit or timeout. The Authorization header
   never appears in the error."
   [cfg messages & [interrupt]]
-  (let [body (json/write-str (request-body cfg messages))
-        argv ["curl" "-fsS" "-m" "120"
-              (str (:base-url cfg) "/chat/completions")
-              "-H" "Content-Type: application/json"
-              "-H" (str "Authorization: Bearer " (:api-key cfg))
-              "--data-binary" "@-"]
+  (let [body (json/write-str (request-body-for cfg messages))
+        {:keys [url headers]} (dialect-wire cfg)
+        argv (vec (concat ["curl" "-fsS" "-m" "120" url]
+                           headers
+                           ["--data-binary" "@-"]))
         r (if interrupt
             (h/run-command-interruptible argv 120000 interrupt :input body)
             (h/run-command argv 120000 :input body))]
@@ -546,8 +580,15 @@
              messages (request->messages request cfg)
              body (http cfg messages)
              resp (json/read-str body :key-fn keyword)
-             content (get-in resp [:choices 0 :message :content])]
-         (when-not content
-           (throw (ex-info "llm response had no choices[0].message.content"
-                           {:response resp})))
-         (content->action content))))))
+             action (if (la/anthropic? cfg)
+                      (let [a (la/resp->action resp content->action)]
+                        (when-not a
+                          (throw (ex-info "llm response had no content blocks"
+                                          {:response resp})))
+                        a)
+                      (let [content (get-in resp [:choices 0 :message :content])]
+                        (when-not content
+                          (throw (ex-info "llm response had no choices[0].message.content"
+                                          {:response resp})))
+                        (content->action content)))]
+             action)))))

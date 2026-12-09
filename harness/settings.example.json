@@ -18,6 +18,18 @@
       "api_key_env": "DEEPSEEK_API_KEY",
       "reasoning": "high",
       "temperature": 0
+    },
+    "openai": {
+      "provider_type": "openai-completions",
+      "base_url": "https://api.openai.com/v1",
+      "model": "gpt-5",
+      "api_key_env": "OPENAI_API_KEY"
+    },
+    "anthropic": {
+      "provider_type": "anthropic",
+      "base_url": "https://api.anthropic.com/v1",
+      "model": "claude-sonnet-5",
+      "api_key_env": "ANTHROPIC_API_KEY"
     }
   },
 
