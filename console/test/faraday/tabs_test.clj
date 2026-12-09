@@ -52,4 +52,27 @@
   (check "alt+p retreats the view" "overview" @view)
   (check "an unbound key is declined" nil (on-key {:type :char :ch \q})))
 
+;; --- lockstep canary: the single view table drives nav + both surfaces --------
+(let [view-keys (set (map first gv/views))
+      nav-keys (set (map first gv/nav-items))]
+  (check "nav-items keys equal views keys" view-keys nav-keys)
+  (check "view keys are unique" (count gv/views) (count view-keys))
+  (check-true "every view carries a non-empty label"
+              (every? (fn [[_ l]] (and (string? l) (seq l))) gv/views))
+  (check-true "every view carries a section fn"
+              (every? (fn [[_ _ f]] (fn? f)) gv/views))
+  ;; app renders a real section (never the "unknown view" fallback) for each
+  (doseq [k view-keys]
+    (let [h (pr-str (gv/app @board/board (r/atom k)))]
+      (check-true (str "app renders " k)
+                  (not (str/includes? h "unknown view")))))
+  ;; live-region gates every nav view by its $view data-show (the gate rides
+  ;; each section's metadata, so read it from the meta, not the pr-str)
+  (let [shows (->> (tree-seq coll? seq (gv/live-region @board/board))
+                   (keep (fn [n] (when (and (vector? n) (meta n)) (:data-show (meta n)))))
+                   set)]
+    (doseq [k view-keys]
+      (check-true (str "live-region gates " k)
+                  (contains? shows (str "$view == '" k "'"))))))
+
 (println "ALL CONSOLE TABS TESTS PASSED")

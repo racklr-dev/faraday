@@ -6,19 +6,6 @@
   (:require [clojure.string :as str]
             [glimmer-tui.keys :as keys]))
 
-(def nav-items
-  [["overview" "Overview"] ["runs" "Runs"] ["agents" "Agents"]
-   ["threads" "Threads"] ["workflows" "Workflows"] ["vms" "VMs"]
-   ["policy" "Policy"] ["egress" "Egress"] ["bench" "Bench"]])
-
-(defn cycle-view
-  "The view one step `dir` (+1 next, -1 prev) from `current`, cycling the nav.
-  An unknown `current` starts from the first view."
-  [current dir]
-  (let [ks (mapv first nav-items)
-        i (max 0 (.indexOf ks current))]
-    (nth ks (mod (+ i dir) (count ks)))))
-
 (defn- run-line [r]
   (str "  " (:agent r) "  " (:tool r) "  "
        (subs (str (:argv r)) 0 (min 52 (count (str (:argv r)))))
@@ -139,6 +126,33 @@
                             "  — " (count (or (:waves bench) [])) " waves")}]
        [:label {:label "(no benchmark results yet)" :dim true}])]))
 
+;; ---- the single view table: key + nav label + section fn -------------------
+;; One source of truth for every tab surface. nav-items (the tab buttons +
+;; cycle-view), app's dispatch, and live-region's dispatch all derive from it,
+;; so the three can never drift — a view listed here that lacks a section fn
+;; won't compile, and the lockstep canary (tabs_test.clj) pins the key set.
+(def views
+  [["overview" "Overview" overview-section]
+   ["runs" "Runs" runs-section]
+   ["agents" "Agents" agents-section]
+   ["threads" "Threads" threads-section]
+   ["workflows" "Workflows" workflows-section]
+   ["vms" "VMs" vms-section]
+   ["policy" "Policy" policy-section]
+   ["egress" "Egress" egress-section]
+   ["bench" "Bench" bench-section]])
+
+(def nav-items (mapv (fn [[k label _]] [k label]) views))
+(def ^:private sections (into {} (map (fn [[k _ f]] [k f]) views)))
+
+(defn cycle-view
+  "The view one step `dir` (+1 next, -1 prev) from `current`, cycling the nav.
+  An unknown `current` starts from the first view."
+  [current dir]
+  (let [ks (mapv first nav-items)
+        i (max 0 (.indexOf ks current))]
+    (nth ks (mod (+ i dir) (count ks)))))
+
 (defn app
   "The direct glimmer-tui console: a :view ratom, tab buttons with :on-click,
   and the active section only."
@@ -155,16 +169,8 @@
    [:hbox {:spacing 1 :margin [0 1]}
     (for [[k label] nav-items]
       [:button {:label label :on-click #(reset! view k)}])]
-   (case @view
-     "overview" (overview-section b)
-     "runs" (runs-section b)
-     "agents" (agents-section b)
-     "threads" (threads-section b)
-     "workflows" (workflows-section b)
-     "vms" (vms-section b)
-     "policy" (policy-section b)
-     "egress" (egress-section b)
-     "bench" (bench-section b)
+   (if-let [f (get sections @view)]
+     (f b)
      [:label {:label "unknown view"}])])
 
 (defn live-region
@@ -176,13 +182,4 @@
     (for [[k label] nav-items]
       [:button {:label label :data-on:click (str "$view = '" k "'")}])]
    (for [[k _] nav-items]
-     (case k
-       "overview" (with-meta (overview-section b) {:data-show "$view == 'overview'"})
-       "runs" (with-meta (runs-section b) {:data-show "$view == 'runs'"})
-       "agents" (with-meta (agents-section b) {:data-show "$view == 'agents'"})
-       "threads" (with-meta (threads-section b) {:data-show "$view == 'threads'"})
-       "workflows" (with-meta (workflows-section b) {:data-show "$view == 'workflows'"})
-       "vms" (with-meta (vms-section b) {:data-show "$view == 'vms'"})
-       "policy" (with-meta (policy-section b) {:data-show "$view == 'policy'"})
-       "egress" (with-meta (egress-section b) {:data-show "$view == 'egress'"})
-       "bench" (with-meta (bench-section b) {:data-show "$view == 'bench'"})))])
+     (with-meta ((get sections k) b) {:data-show (str "$view == '" k "'")}))])

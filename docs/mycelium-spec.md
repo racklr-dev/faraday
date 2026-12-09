@@ -553,5 +553,12 @@ UC5 is landed: the writ core (`cell-input->boot-opts` + `mount->boot`, 6 laws,
 and execs. Track 2's widget→HTML mapping is landed in `glimmer-datastar`
 (`widget.clj` + `html.clj`, the one-vocabulary meld).
 
-Remaining: **Track 2 M2/M3** polish (the `views.glimmer.clj` single-tree meld is
-landed; remaining is the lockstep canary + any leftover `views.clj` shrink).
+Track 2 M2/M3 is landed: `views.glimmer.clj` is the one view tree — a single
+`views` table of `[key label section-fn]` triples drives `nav-items`, `app`'s
+dispatch, and `live-region`'s dispatch, so the two surfaces can never drift
+(`views.clj` is gone); emacs-style view switching (alt+n/alt+p `cycle-view`) is
+in. The lockstep canary is `console/test/faraday/tabs_test.clj` (nav-items ==
+views keys, every view renders a real section in `app` + a `$view` gate in
+`live-region`).
+
+Band A/B/C and Track 2 are complete; no mycelium spec work is queued.
