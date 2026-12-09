@@ -17,6 +17,7 @@
             [faraday.agent.failure :as failure]
             [faraday.agent.turn :as turn]
             [faraday.harness.guard :as guard]
+            [faraday.harness.convergence :as cg]
             [faraday.harness.llm :as llm]
             [faraday.harness.stream :as stream]
             [faraday.harness.tools :as tools]
@@ -324,6 +325,11 @@
         interrupt (or *interrupt* (:interrupt opts) (atom false))
         max-stall (or max-stall 3)
         max-repairs (or max-repairs 3)
+        ;; convergence guards (faraday.harness.convergence): the read-cap forces
+        ;; convergence on a pure-read marathon regardless of progress; the dedup
+        ;; cap escalates a cached repeat the model keeps re-issuing.
+        read-cap (or (:read-cap opts) cg/default-read-cap)
+        dedup-cap (or (:dedup-cap opts) cg/default-dedup-cap)
         max-compactions (or max-compactions 3)
         context-budget (or context-budget 40)
         step-fn (compile-chat-step-fn {:call call :system system
@@ -372,10 +378,20 @@
                       ;; with its earlier error rather than re-failing. This turns
                       ;; the loop away from thrash/re-failure and toward acting.
                       (if (:ok prior)
-                        [(mk-call)
-                         (live-entry! (assoc (:result prior)
-                                             :text "(repeat this turn — result unchanged from your earlier identical call; act on it, don't re-read)"
-                                             :cached? true))]
+                        (let [reps (inc (:repeats prior 0))]
+                          (swap! seen assoc key (assoc prior :repeats reps))
+                          (if (= :refuse (cg/dedup-decision reps dedup-cap))
+                            ;; escalated past the dedup cap: the model ignored the
+                            ;; 'act on it' note this many times — refuse instead of
+                            ;; replay, so this no-progress refusal climbs the read-cap
+                            ;; to convergence instead of being waved off again.
+                            [(mk-call)
+                             (live-entry! (mk-result {:status :error
+                                                      :error (cg/dedup-note reps name)}))]
+                            [(mk-call)
+                             (live-entry! (assoc (:result prior)
+                                                 :text "(repeat this turn — result unchanged from your earlier identical call; act on it, don't re-read)"
+                                                 :cached? true))]))
                         [(mk-call)
                          (live-entry! (mk-result {:status :error
                                                   :error (str "you already tried this exact call this turn and it errored: "
@@ -537,6 +553,14 @@
         (>= repairs max-repairs)
         (force-final-answer! call system es state
           "Your tool calls keep failing to parse — stop calling tools and give your best final answer now, as plain text or {:done \"...\"}.")
+
+        ;; read-cap: a marathon of consecutive no-progress calls (the da683852
+        ;; read-only thrash) forces convergence REGARDLESS of whether the agent
+        ;; ever progressed — the stall branch below is gated on progressed?, so a
+        ;; pure-read agent slipped all the way to budget death. Nudges were ignored
+        ;; 28x, so this ENFORCES: end the turn with a convergence demand.
+        (= :force (cg/converge-decision stall read-cap))
+        (force-final-answer! call system es state (cg/converge-note stall))
 
         ;; tool budget exhausted (entry-count OR max-turns) but not stalled:
         ;; fold head ⊕ summary ⊕ tail and continue toward the goal instead of
