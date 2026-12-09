@@ -76,7 +76,10 @@
   {:host host-path
    :guest (or guest (str "/mnt/" tag))
    :tag tag
-   :readonly? readonly})
+   ;; UC5: normalize absent :readonly to false, matching the writ-proven pure
+   ;; faraday.mycelium/mount->boot (whose law pins a missing :readonly to
+   ;; :readonly? false, not nil).
+   :readonly? (boolean readonly)})
 
 (def default-image
   "The image a pool boots when neither the request nor pool-opts carries a

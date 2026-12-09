@@ -379,6 +379,25 @@
                        (str "boot image is " (pr-str (:image (:boot @ctx))) " not " img)))]
    [#"^Then the project directory defaults to the harness directory$"
     (fn [] (assert! (some? (:project-dir (:boot @ctx))) "no project-dir resolved"))]
+   ;; UC5 impure seam: request->boot-opts maps a sandbox cell's mounts + resource
+   ;; keys (the THROWING req-mount->boot, not the pure total mount->boot).
+   [#"^When I resolve boot options from a request with a mount at (.+) under tag (.+)$"
+    (fn [path tag]
+      (swap! ctx assoc :boot
+             (ensemble/request->boot-opts
+              {} {:cpu 2 :mem-mb 512 :mounts [{:host-path path :tag tag}]}))
+      true)]
+   [#"^Then the boot opts carry mount host (.+) guest (.+) tag (.+)$"
+    (fn [host guest tag]
+      (let [m (get-in (:boot @ctx) [:mounts 0])]
+        (assert! (= {:host host :guest guest :tag tag :readonly? false}
+                    (select-keys m [:host :guest :tag :readonly?]))
+                 (str "mount boot opts: " (pr-str m)))))]
+   [#"^Then the boot opts carry cpu (.+) as cpus and mem-mb (.+) as memory-mib$"
+    (fn [cpu mem]
+      (assert! (= {:cpus (parse-long! cpu) :memory-mib (parse-long! mem)}
+                  (select-keys (:boot @ctx) [:cpus :memory-mib]))
+               (str "resource-key rename: " (pr-str (:boot @ctx)))))]
 
    ;; ---- turn: build-messages fold + action parsing ----
    [#"^Given a transcript of (.+) entries$"
@@ -604,6 +623,8 @@
                "status did not surface the egress allow-list"))]
    [#"^When I acquire a worker$"
     (fn [] (swap! ctx assoc :worker (ensemble/acquire (:pool @ctx) {:cache-dir "/c"})) true)]
+   [#"^When I acquire the pool with the resolved boot options$"
+    (fn [] (swap! ctx assoc :worker (ensemble/acquire (:pool @ctx) (:boot @ctx))) true)]
    [#"^When I acquire another worker$"
     (fn [] (swap! ctx assoc :worker2 (ensemble/acquire (:pool @ctx) {:cache-dir "/c"})) true)]
    [#"^Then the workers are distinct$"

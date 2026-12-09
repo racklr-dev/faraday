@@ -545,12 +545,13 @@ outline through it (a malformed file-tool call now errors structured instead of
 nil-derefing); `sandbox-exec-factory` mirrors the argv invariant inline (leaf
 module, cannot require the agent's mycelium ns). Proven in
 `mycelium_sandbox_test.clj` + `tools_test.clj`.
-UC5's writ core is landed: `cell-input->boot-opts` + `mount->boot` (the pure,
-total request→boot-opts shaping, writ-proven, 6 laws) + `mycelium_sandbox_test.clj`
-(7 new checks). Track 2's widget→HTML mapping is landed in `glimmer-datastar`
+UC5 is landed: the writ core (`cell-input->boot-opts` + `mount->boot`, 6 laws,
+`mycelium_sandbox_test.clj` 7 checks) + the gherkin impure seam — an
+`ensemble.feature` scenario maps a sandbox cell's mounts + resource keys through
+`request->boot-opts` (the THROWING `req-mount->boot`, now normalized so a missing
+`:readonly` is `false` like the pure `mount->boot`), then acquires the fake pool
+and execs. Track 2's widget→HTML mapping is landed in `glimmer-datastar`
 (`widget.clj` + `html.clj`, the one-vocabulary meld).
 
-Remaining, in order: **UC5 gherkin** (workflow → cell → pool acquire → exec →
-report against the fake pool), and **Track 2 M2/M3** polish (the `views.glimmer.clj`
-single-tree meld is landed; remaining is the lockstep canary + any leftover
-`views.clj` shrink).
+Remaining: **Track 2 M2/M3** polish (the `views.glimmer.clj` single-tree meld is
+landed; remaining is the lockstep canary + any leftover `views.clj` shrink).

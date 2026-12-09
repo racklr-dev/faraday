@@ -76,3 +76,14 @@ Feature: Sandbox pool (OTP ensemble)
     Given a fake sandbox pool with egress github.com on ports 80 and 443
     When I warm the pool
     Then the sandbox applied egress github.com on ports 80 and 443
+
+    @covered-by faraday.ensemble/request->boot-opts
+  Scenario: a sandbox cell's mounts and resource keys map into boot opts and the pool execs over them
+    Given a fresh policy context
+    Given a fake sandbox pool with max-warm 1
+    When I resolve boot options from a request with a mount at /data under tag data
+    Then the boot opts carry mount host /data guest /mnt/data tag data
+    And the boot opts carry cpu 2 as cpus and mem-mb 512 as memory-mib
+    When I acquire the pool with the resolved boot options
+    And I exec on the worker
+    Then the exec returns the command output
