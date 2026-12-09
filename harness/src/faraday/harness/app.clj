@@ -25,6 +25,7 @@
             [faraday.harness.llm :as llm]
             [faraday.harness.session :as session]
             [faraday.harness.settings :as settings]
+            [faraday.harness.status :as status]
             [faraday.harness.stream :as stream]
             [faraday.harness.taskboard :as taskboard]
             [faraday.harness.tools :as tools]
@@ -1200,7 +1201,7 @@
           (render/transcript-view-cached messages thinking eval expanded wrap)]
          [:hbox {:spacing 2 :margin [1 0 0 0]}
           (if busy?
-            [:spinner {:tick @tick :label "working" :color (themes/color :tool)}]
+            [:spinner {:tick @tick :label (status/status-phase {:messages messages :thinking thinking}) :color (themes/color :tool)}]
             [:label {:label "● ready" :color (themes/color :assistant) :bold true}])
           [:label {:label (str "model " (or (:model @cfg) "faraday")) :color (themes/color :muted) :dim true}]
           (let [recall-hint (when (some? @hist-idx)
