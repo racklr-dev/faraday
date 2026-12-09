@@ -50,7 +50,8 @@
             [faraday.bdd.guard-steps :as guard-steps]
             [faraday.bdd.webfetch-steps :as webfetch-steps]
             [faraday.bdd.grep-steps :as grep-steps]
-            [faraday.bdd.ensemble-steps :as ensemble-steps]))
+            [faraday.bdd.ensemble-steps :as ensemble-steps]
+            [faraday.bdd.tui-steps :as tui-steps]))
 
 (def pending! g/pending!)
 (def assert! g/assert!)
@@ -835,4 +836,4 @@
   (str/replace s #"^\^(Given|When|Then) " "^(?:Given|When|Then|And) "))
 
 (def defs
-  (mapv (fn [[pat f]] [(re-pattern (any-kw (str pat))) f]) (reduce into raw-defs [llm-steps/defs models-steps/defs guard-steps/defs webfetch-steps/defs grep-steps/defs ensemble-steps/defs])))
+  (mapv (fn [[pat f]] [(re-pattern (any-kw (str pat))) f]) (reduce into raw-defs [llm-steps/defs models-steps/defs guard-steps/defs webfetch-steps/defs grep-steps/defs ensemble-steps/defs tui-steps/defs])))
