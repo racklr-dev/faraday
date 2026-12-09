@@ -100,6 +100,8 @@ Feature: Sandbox pool (OTP ensemble)
 
     @covered-by faraday.ensemble.egress/egress-denied?
     @covered-by-writ faraday.ensemble-spec
+    @covered-by-test faraday.ensemble-egress-test/egress-denied-detects-sinkhole-connect-failure
+    @covered-by-test faraday.ensemble-egress-test/egress-denied-false-on-success-and-non-network
   Scenario: a sinkholed host's connection failure is classified as egress-denied
     Given an exec result whose curl failed to connect after 1 ms
     When I classify it as egress-denied
