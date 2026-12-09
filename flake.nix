@@ -80,6 +80,7 @@
 
             shellHook = ''
               export LD_LIBRARY_PATH=${pkgs.lib.makeLibraryPath native-libs}''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
+              export JOLT_LIBKRUN_INIT=/usr/local/lib/krun-init
               echo "faraday dev env — jolt, ripgrep, sandbox tooling"
             '';
           };
