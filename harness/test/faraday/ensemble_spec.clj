@@ -32,3 +32,25 @@
 ;; a nil config (no egress block in settings.json) -> no pairs
 (law egress-pairs-empty-when-nil
   (= [] (e/egress-pairs nil)))
+
+
+(ann egress-denied? [Any -> Any])
+
+;; the sinkhole's failure signature: a non-allow-listed host resolves to
+;; 0.0.0.0, so curl fails at connect ("failed to connect"), not at resolve
+(law egress-denied-detects-sinkhole-connect-failure
+  (e/egress-denied? {:exit 7 :stdout ""
+                     :stderr "curl: (7) Failed to connect to example.com port 443 after 1 ms: Could not connect to server"}))
+
+;; a classic refused / timed-out connection is still detected
+(law egress-denied-detects-refused-and-timeout
+  (and (e/egress-denied? {:exit 7 :stdout "" :stderr "curl: Connection refused"})
+       (e/egress-denied? {:exit 28 :stdout "" :stderr "curl: Connection timed out"})))
+
+;; success (exit 0) is never an egress denial
+(law egress-denied-false-on-success
+  (not (e/egress-denied? {:exit 0 :stdout "ok" :stderr ""})))
+
+;; a non-network failure is not an egress denial
+(law egress-denied-false-on-non-network-failure
+  (not (e/egress-denied? {:exit 1 :stdout "" :stderr "syntax error near unexpected token"})))

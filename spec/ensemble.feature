@@ -77,6 +77,16 @@ Feature: Sandbox pool (OTP ensemble)
     When I warm the pool
     Then the sandbox applied egress github.com on ports 80 and 443
 
+    @covered-by faraday.harness.turn/egress-hint
+    @covered-by-test faraday.turn-hint-test/egress-hint-maps-denied-to-allow
+    @covered-by-test faraday.turn-hint-test/egress-hint-nil-for-non-egress
+  Scenario: an egress-denied result asks the operator to /allow the domain
+    Given an exec result that is egress-denied for npmjs.org on port 443
+    When I map it to a hitl request
+    Then the request carries domain npmjs.org and port 443
+    And the error names the /allow npmjs.org:443 command
+    And a non-egress result produces no hitl request
+
     @covered-by faraday.ensemble/request->boot-opts
   Scenario: a sandbox cell's mounts and resource keys map into boot opts and the pool execs over them
     Given a fresh policy context
@@ -87,3 +97,11 @@ Feature: Sandbox pool (OTP ensemble)
     When I acquire the pool with the resolved boot options
     And I exec on the worker
     Then the exec returns the command output
+
+    @covered-by faraday.ensemble.egress/egress-denied?
+    @covered-by-writ faraday.ensemble-spec
+  Scenario: a sinkholed host's connection failure is classified as egress-denied
+    Given an exec result whose curl failed to connect after 1 ms
+    When I classify it as egress-denied
+    Then it is egress-denied
+    And a success or non-network failure is not egress-denied

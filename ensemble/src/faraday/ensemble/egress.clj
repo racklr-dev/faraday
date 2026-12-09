@@ -15,3 +15,18 @@
   (for [d allow-domains
         p allow-ports]
     {:domain d :port p}))
+
+
+(def network-fail-re
+  "The stderr/stdout signatures of a blocked network request: DNS failures,
+  connection timeouts/refusals, and the sinkhole's 'failed to connect' (the
+  DNS gate resolves a non-allow-listed host to 0.0.0.0, so curl fails at
+  connect, not at resolve)."
+  #"(?i)(failed to connect|could not connect|connection (timed out|refused)|could not resolve|network (is )?unreachable|no route to host|temporary failure in name resolution|name or service not known|getaddrinfo|resolve host)")
+
+(defn egress-denied?
+  "Whether an exec result r {:exit :stdout :stderr} is an egress denial: a
+  non-zero exit whose output carries a network-failure signature. Pure."
+  [r]
+  (and (not (zero? (:exit r)))
+       (re-find network-fail-re (str (:stdout r) " " (:stderr r)))))

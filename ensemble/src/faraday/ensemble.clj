@@ -359,9 +359,6 @@
     (when (re-find dump-guard-re cmd)
       (str "Don't cat/head a whole file — it floods the context. Use the read_file tool (read_file {:path \"rel/path\"}; add :start/:end for a line range on a large file)."))))
 
-(def ^:private network-fail-re
-  #"(?i)(connection (timed out|refused)|could not resolve|network (is )?unreachable|no route to host|temporary failure in name resolution|name or service not known|getaddrinfo|resolve host)")
-
 (def ^:private argv-size-ceiling
   "Max total UTF-8 bytes an argv vector may carry before exec is refused
   (mirrors faraday.harness.exec/argv-size-ceiling). Keeps the spawn far from
@@ -397,10 +394,6 @@
               (str/includes? joined "git://") 9418
               (str/includes? joined "ssh://") 22
               :else 443))))
-
-(defn- egress-denied? [r]
-  (and (not (zero? (:exit r)))
-       (re-find network-fail-re (str (:stdout r) " " (:stderr r)))))
 
 (defn- argv->cmd [argv]
   (str/join " " (map (fn [s] (str "'" (str/replace (str s) "'" "'\\''") "'")) argv)))
@@ -450,7 +443,7 @@
                      (let [r (exec (held!) (argv->cmd argv))
                            res {:status (if (zero? (:exit r)) :ok :error)
                                 :exit (:exit r) :stdout (:stdout r) :stderr (:stderr r)}]
-                       (if (and (egress-denied? r) (argv-domain argv))
+                       (if (and (egress/egress-denied? r) (argv-domain argv))
                          (assoc res :kind :egress-denied :domain (argv-domain argv) :port (argv-port argv))
                          res))
                      (catch Exception e
