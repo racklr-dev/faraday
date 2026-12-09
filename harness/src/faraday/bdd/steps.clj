@@ -46,7 +46,9 @@
             [faraday.console.views.glimmer :as gv]
             [faraday.console.board :as cboard]
             [faraday.bdd.llm-steps :as llm-steps]
-            [faraday.bdd.models-steps :as models-steps]))
+            [faraday.bdd.models-steps :as models-steps]
+            [faraday.bdd.guard-steps :as guard-steps]
+            [faraday.bdd.webfetch-steps :as webfetch-steps]))
 
 (def pending! g/pending!)
 (def assert! g/assert!)
@@ -831,4 +833,4 @@
   (str/replace s #"^\^(Given|When|Then) " "^(?:Given|When|Then|And) "))
 
 (def defs
-  (mapv (fn [[pat f]] [(re-pattern (any-kw (str pat))) f]) (into (into raw-defs llm-steps/defs) models-steps/defs)))
+  (mapv (fn [[pat f]] [(re-pattern (any-kw (str pat))) f]) (reduce into raw-defs [llm-steps/defs models-steps/defs guard-steps/defs webfetch-steps/defs])))
