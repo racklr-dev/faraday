@@ -19,10 +19,7 @@
     (board/sample! runtime)
     (board/start-sampler! runtime 500)
     (let [view (r/atom "overview")]
-      ;; The console lives on the terminal's alternate screen (restored on exit)
-      ;; and leaves mouse reporting off so native selection/clipboard work.
-      (print "\u001b[?1049h") (flush)
-      (try
-        (ui/run (fn [] (gv/app @board/board view)) :title "faraday console" :mouse? false)
-        (finally
-          (print "\u001b[?1049l") (flush))))))
+      ;; The console lives on the terminal's alternate screen — glimmer-tui owns
+      ;; the save/restore (Phase 1.1) — and leaves mouse reporting off so native
+      ;; selection/clipboard work.
+      (ui/run (fn [] (gv/app @board/board view)) :title "faraday console" :mouse? false))))

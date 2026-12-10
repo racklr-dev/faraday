@@ -29,12 +29,12 @@
     (board/seed-config! runtime)
     (board/sample! runtime)
     (let [stop-sampler (board/start-sampler! runtime 500)]
-      ;; Run the TUI on the terminal's alternate screen: the transcript stays
-      ;; off the shell's scrollback and, on ctrl-c, the operator's shell is
-      ;; restored as it was instead of leaving the transcript on screen.
-      (print "\u001b[?1049h") (flush)
+      ;; glimmer-tui owns the terminal's alternate screen (Phase 1.1): the
+      ;; transcript stays off the shell's scrollback and, on ctrl-c, the
+      ;; operator's shell is restored as it was instead of leaving the
+      ;; transcript on screen. The sampler stops here because this client owns
+      ;; it (the clean-exit invariant: no resource is left running).
       (try
         (ui/run (app/chat-app chat-opts) :title "faraday" :mouse? false)
         (finally
-          (print "\u001b[?1049l") (flush)
           (stop-sampler))))))
