@@ -143,13 +143,20 @@
   (check "no orchestrator role means no orchestrator rung"
          [:repair :escalate] (mapv :role (:escalation-ladder ms))))
 
-;; -- proposer: backward-compatible llm.* shape ----------------------------------
-(let [f (tmpfile {:llm {:base_url "http://srv:9/v1" :model "m" :api_key "k-old"}})
+;; -- proposer/chat: a section names its provider, nothing is borrowed -----------
+(let [f (tmpfile {:proposer {:provider :srv}
+                  :providers {:srv {:base_url "http://srv:9/v1"}}
+                  :llm {:model "m" :api_key "k-old"}})
       cfg (loadc f)
       p (c/resolve-proposer cfg {:settings-file f :auth-file nf})]
-  (check "proposer llm base-url" "http://srv:9/v1" (:base-url p))
+  (check "proposer takes its provider's endpoint" "http://srv:9/v1" (:base-url p))
   (check "proposer llm model" "m" (:model p))
   (check "proposer llm key" "k-old" (:api-key p)))
+
+(let [ch (c/resolve-chat (loadc nf) {:settings-file nf :auth-file nf})]
+  (check "an unconfigured chat resolves no provider, not deepseek" nil (:provider ch))
+  (check "and no endpoint of anyone else's" nil (:base-url ch))
+  (check "and no key" nil (:api-key ch)))
 
 (let [f (tmpfile {:proposer {:provider :deepseek :model "deepseek-v4-pro"}})
       cfg (loadc f)
@@ -342,7 +349,8 @@
 ;; the deepseek lane keeps working with the exported key
 (let [settings (tmpfile {:providers {:deepseek {:base_url "https://api.deepseek.com/v1"
                                                 :model "ds-x"}}
-                         :roles {:default {:provider :deepseek}}})
+                         :roles {:default {:provider :deepseek}}
+                         :chat {:provider :deepseek}})
       auth (tmpfile {:api-keys {:deepseek {:key "sk-ds-file"}}})
       opts {:settings-file settings :auth-file auth}
       cfg (c/load-config opts)]

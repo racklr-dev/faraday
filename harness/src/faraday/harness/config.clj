@@ -186,22 +186,13 @@
         (token-helper-key (str/trim (subs s 1)))
         s))))
 
-(defn- deepseek-lane?
-  "Whether a provider IS the deepseek lane: its alias, or a base-url on
-  api.deepseek.com. The legacy DEEPSEEK_API_KEY fallback belongs to this lane
-  alone — a key minted for one provider is never sent to another's endpoint."
-  [alias base-url]
-  (or (= :deepseek alias)
-      (str/includes? (str base-url) "api.deepseek.com")))
-
 (defn- provider-key
   "Resolve an api key for a provider alias, from that provider alone. opts
   :api-key wins; then FARADAY_LLM_API_KEY/KEY, the operator's own override; then
-  the provider's :api-key-env, its inline :api-key, and its key in the
-  settings/auth files. The deepseek lane's legacy DEEPSEEK_API_KEY env and its
-  deepseek file key come last. An exported DEEPSEEK_API_KEY used to sit above
-  every provider's own credential, so a chat on another provider sent the
-  deepseek key to that provider's endpoint and every turn died on HTTP 401."
+  the provider's declared :api-key-env; then its inline :api-key; then its key
+  under its own alias in the settings/auth files. No provider borrows another's
+  credential and faraday ships no default one: a provider the operator has not
+  given a key resolves to nil, and the caller says so by name."
   [alias entry settings auth opts]
   (resolve-key-value
    (or (:api-key opts)
@@ -209,10 +200,15 @@
        (env "FARADAY_LLM_KEY")
        (when-let [k (:api-key-env entry)] (env (name k)))
        (:api-key entry)
-       (key-from-files settings auth alias)
-       (when (deepseek-lane? alias (or (:base-url entry) (:base_url entry)))
-         (or (env "DEEPSEEK_API_KEY")
-             (key-from-files settings auth :deepseek))))))
+       (key-from-files settings auth alias))))
+
+(defn- named-provider
+  "The provider alias a config section names, as a keyword, or nil. faraday
+  ships no default provider: a section that names none is the operator's gap to
+  fill, named here, rather than a silent fall back to deepseek."
+  [section]
+  (when-let [p (:provider section)]
+    (if (keyword? p) p (keyword p))))
 
 ;; -- providers ----------------------------------------------------------------
 
@@ -220,38 +216,37 @@
   "Resolve one provider alias into a callable config:
   {:provider alias :base-url :api-key :model :reasoning :temperature
    :provider-type}. opts :base-url/:api-key/:model win; the provider entry in
-  the merged config fills the rest; deepseek defaults last — except for a local
-  endpoint (loopback base-url or the :local alias), whose model stays nil so
-  chat discovers what the running server serves (llm/ensure-model) instead of
-  silently defaulting to a cloud model."
+  the alias's own entry in the merged config fills the rest. Nothing is
+  borrowed from another provider: an alias with no base-url anywhere is an
+  error naming the alias. A local endpoint (loopback base-url or the :local
+  alias) keeps a nil model so chat discovers what the running server serves
+  (llm/ensure-model) instead of assuming a cloud model."
   [config alias opts]
   (let [alias (if (keyword? alias) alias (keyword alias))
         settings (read-json-map (or (:settings-file opts) (settings-file)))
         auth (read-json-map (or (:auth-file opts) (nodecode-auth-file)))
         entry (or (get-in config [:providers alias]) {})
-        base (get-in config [:providers :deepseek])
         base-url (or (:base-url opts)
                      (env "FARADAY_LLM_BASE_URL")
-                     (:base-url entry) (:base_url entry)
-                     (:base-url base)
-                     "https://api.deepseek.com/v1")
+                     (:base-url entry) (:base_url entry))
         local? (models/local-endpoint? {:provider alias :base-url base-url})
         model (or (:model opts)
                   (env "FARADAY_LLM_MODEL")
-                  (:model entry)
-                  (when-not local? (:model base))
-                  (when-not local? "deepseek-flash"))]
+                  (:model entry))]
+    (when (and (nil? base-url) (not local?))
+      (throw (ex-info (str "provider " (name alias) " has no base-url — set"
+                           " providers." (name alias) ".base_url in"
+                           " ~/.faraday/settings.json, or pass --base-url")
+                      {:provider alias})))
     {:provider alias
-     :provider-type (or (:provider-type entry) (:provider-type base)
-                        "openai-completions")
+     :provider-type (or (:provider-type entry) "openai-completions")
      :base-url base-url
      :api-key (provider-key alias entry settings auth opts)
      :model model
-     :reasoning (or (:reasoning entry) (:reasoning base))
-     :temperature (or (:temperature entry) (:temperature base))
+     :reasoning (:reasoning entry)
+     :temperature (:temperature entry)
      :context-tokens (or (:context-tokens opts)
                          (:context-tokens entry)
-                         (:context-tokens base)
                          1048576)
      :context-tokens-operator-p (boolean (:context-tokens opts))}))
 
@@ -276,7 +271,11 @@
   (let [role (if (keyword? role) role (keyword role))
         entry (or (get-in config [:roles role]) {})
         agent (when-let [a (:agent entry)] (resolve-agent config a opts))
-        provider-alias (or (:provider entry) (:provider agent) :deepseek)
+        provider-alias (or (named-provider entry) (named-provider agent))
+        _ (when (nil? provider-alias)
+            (throw (ex-info (str "role " (name role) " names no provider — set its"
+                                 " :provider in ~/.faraday/settings.json")
+                            {:role role})))
         p (resolve-provider config provider-alias opts)]
     (merge p
            {:role role
@@ -296,7 +295,11 @@
   [config name opts]
   (let [name (if (keyword? name) name (keyword name))
         entry (or (get-in config [:agents name]) {})
-        provider-alias (or (:provider entry) :deepseek)
+        provider-alias (named-provider entry)
+        _ (when (nil? provider-alias)
+            (throw (ex-info (str "agent " (name name) " names no provider — set its"
+                                 " :provider in ~/.faraday/settings.json")
+                            {:agent name})))
         p (resolve-provider config provider-alias opts)]
     (merge p
            {:name name
@@ -359,18 +362,15 @@
 (defn resolve-proposer
   "Resolve the model-proposer's LLM config: {:base-url :api-key :model ...}.
   Backward compatible with the old ~/.faraday/settings.json llm.* shape: the
-  new proposer.{provider,model,base-url} section wins, then llm.*, then the
-  provider default."
+  new proposer.{provider,model,base-url} section wins, then llm.*. A proposer
+  that names no provider resolves no provider: faraday has no default."
   [config opts]
   (let [settings (read-json-map (or (:settings-file opts) (settings-file)))
-        auth (read-json-map (or (:auth-file opts) (nodecode-auth-file)))
         llm (or (:llm settings) {})
         entry (or (:proposer config) {})
-        alias (or (:provider entry) :deepseek)
-        p (resolve-provider config alias opts)
-        key-from-files (or (:api_key llm) (:api-key llm)
-                           (get-in settings [:api-keys :deepseek :key])
-                           (get-in auth [:api-keys :deepseek :key]))]
+        alias (named-provider entry)
+        p (when alias (resolve-provider config alias opts))
+        llm-key (or (:api_key llm) (:api-key llm))]
     {:base-url (or (:base-url opts)
                    (env "FARADAY_LLM_BASE_URL")
                    (:base-url entry) (:base_url entry)
@@ -382,8 +382,7 @@
                    (env "FARADAY_LLM_KEY")
                    (:api-key entry)
                    (:api-key p)
-                   (when (deepseek-lane? alias (:base-url p))
-                     (or (env "DEEPSEEK_API_KEY") key-from-files))))
+                   llm-key))
      :model (or (:model opts)
                 (env "FARADAY_LLM_MODEL")
                 (:model entry)
@@ -406,14 +405,15 @@
 (defn resolve-chat
   "Resolve the chat TUI's defaults: {:base-url :api-key :model :system :wrap
   :context}. Backward compatible with the old llm.* shape:
-  chat.{provider,model,system,wrap,context} wins, then llm.*, then the provider
-  default."
+  chat.{provider,model,system,wrap,context} wins, then llm.*. A chat section
+  that names no provider resolves no provider: faraday has no default, and the
+  chat entry says so by name before it sends anything."
   [config opts]
   (let [settings (read-json-map (or (:settings-file opts) (settings-file)))
         llm (or (:llm settings) {})
         entry (or (:chat config) {})
-        alias (or (:provider entry) :deepseek)
-        p (resolve-provider config alias opts)]
+        alias (named-provider entry)
+        p (when alias (resolve-provider config alias opts))]
     {:provider alias
      :base-url (or (:base-url opts)
                    (env "FARADAY_LLM_BASE_URL")
@@ -426,8 +426,7 @@
                    (env "FARADAY_LLM_KEY")
                    (:api-key entry)
                    (:api-key p)
-                   (when (deepseek-lane? alias (:base-url p))
-                     (or (env "DEEPSEEK_API_KEY") (:api_key llm) (:api-key llm)))))
+                   (or (:api_key llm) (:api-key llm))))
      :model (or (:model opts)
                 (env "FARADAY_LLM_MODEL")
                 (:model entry)
@@ -522,14 +521,12 @@
         problems (transient [])]
     (doseq [[pos entry] (:roles config)]
       (when (map? entry)
-        (let [p (:provider entry)
-              alias (if (keyword? p) p (if p (keyword p) :deepseek))]
-          (when-not (contains? providers alias)
+        (let [alias (named-provider entry)]
+          (when (and alias (not (contains? providers alias)))
             (conj! problems (str "role " (name pos) " references unknown provider " (pr-str alias)))))))
     (doseq [[name entry] (:agents config)]
-      (let [p (:provider entry)
-            alias (if (keyword? p) p (if p (keyword p) :deepseek))]
-        (when-not (contains? providers alias)
+      (let [alias (named-provider entry)]
+        (when (and alias (not (contains? providers alias)))
           (conj! problems (str "agent " (name name) " references unknown provider " (pr-str alias))))))
     (let [e (:escalation config)]
       (doseq [pos (:ladder e)]

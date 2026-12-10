@@ -295,10 +295,12 @@
                (:wrap flags) (assoc :wrap (Long/parseLong (:wrap flags)))
                (:max-turns flags) (assoc :max-turns (Long/parseLong (:max-turns flags))))
         cfg (llm/ensure-model (config/resolve-chat (config/load-config opts) opts))]
-    (when (and (not (:api-key cfg)) (not (models/local-endpoint? cfg)))
-      (throw (ex-info (str "no LLM API key for the chat provider " (or (:provider cfg) "?")
-                           " at " (:base-url cfg) "; set its api_key_env (e.g. QWEN_API_KEY),"
-                           " FARADAY_LLM_API_KEY, or seed ~/.nodecode/auth.json")
+    (when (and (not (models/local-endpoint? cfg))
+               (or (not (:provider cfg)) (not (:base-url cfg)) (not (:api-key cfg))))
+      (throw (ex-info (str "chat has no model configured: set chat.provider in"
+                           " ~/.faraday/settings.json, then its api_key_env (e.g."
+                           " QWEN_API_KEY), FARADAY_LLM_API_KEY, or a key under its alias in"
+                           " ~/.nodecode/auth.json")
                       {})))
     {:opts opts
      :thread-id thread-id

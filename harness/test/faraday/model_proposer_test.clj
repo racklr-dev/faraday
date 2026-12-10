@@ -52,13 +52,20 @@
                 (System/getenv "FARADAY_LLM_KEY")
                 (System/getenv "DEEPSEEK_API_KEY")]))
 
-;; -- config resolution --------------------------------------------------------
+;; -- config resolution: the section names its provider, nothing is borrowed -----
 (let [nf "/nonexistent-faraday-settings"
       cfg (mp/resolve-config {:settings-file nf :auth-file nf})]
-  (check "default base-url" "https://api.deepseek.com/v1" (:base-url cfg))
-  (check "default model" "deepseek-flash" (:model cfg))
-  (when (no-key-env?)
-    (check "no key by default" nil (:api-key cfg))))
+  (check "an unconfigured proposer resolves no endpoint, not deepseek's" nil (:base-url cfg))
+  (check "and no model" nil (:model cfg))
+  (check "and no key" nil (:api-key cfg))
+  (let [f (str (System/getProperty "java.io.tmpdir") "/faraday-proposer-" (System/nanoTime) ".json")]
+    (spit f "{\"proposer\":{\"provider\":\"deepseek\"}}")
+    (let [c (mp/resolve-config {:settings-file f :auth-file nf})]
+      (check "a configured proposer takes its provider's endpoint"
+             "https://api.deepseek.com/v1" (:base-url c))
+      (check "and its provider's model" "deepseek-flash" (:model c))
+      (when (no-key-env?)
+        (check "no key by default" nil (:api-key c))))))
 
 ;; -- the model proposer returns a candidate manifest --------------------------
 (let [candidate (budget-manifest 7)
