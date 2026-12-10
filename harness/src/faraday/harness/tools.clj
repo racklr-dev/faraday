@@ -106,7 +106,7 @@
                      (let [ts (filter #(= status (:status %)) tasks)]
                        (cons (str status " (" (count ts) ")")
                              (map #(str "  " (task-line %)) ts))))
-                   ["open" "in_progress" "blocked" "done" "cancelled"])]
+                   ["open" "in_progress" "backlog" "done" "cancelled"])]
         (ok (str "stale = open/in_progress idle >= " stale-idle-days "d (move them to done/cancelled)\n"
                  (if (empty? lines) "(board empty)" (str/join "\n" lines)))))
 
@@ -472,7 +472,7 @@
     :args "{:id \"faraday-...\"}"
     :parameters (req {:id {:type "string"}} ["id"])}
    {:name "task_set_status"
-    :desc "move a task (open|in_progress|blocked|done|cancelled)"
+    :desc "move a task (open|in_progress|backlog|done|cancelled)"
     :args "{:id \"...\" :status \"in_progress\"}"
     :parameters (req {:id {:type "string"} :status {:type "string"}} ["id" "status"])}
    {:name "task_set_body"
