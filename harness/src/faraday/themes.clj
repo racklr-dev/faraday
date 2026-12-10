@@ -290,6 +290,18 @@
       (spit path (json/write-str (assoc cur :theme name) :pretty true)))
     (reload!)))
 
+(defn preview
+  "The resolved palette for `name` — a map of every role to its #rrggbb (or nil
+  for terminal default) under `appearance` (:dark/:light, defaulting to the
+  active mode) — without committing: a picker renders swatches from this, and
+  nothing here touches settings or the live theme. nil when the theme is
+  unreadable or invalid."
+  ([name]
+   (preview name (appearance)))
+  ([name appearance]
+   (when-let [pack (resolve-pack (str name) #{})]
+     (get pack appearance))))
+
 (defn- hex-rgb [s]
   (let [s (str/replace (str s) "#" "")]
     [(Integer/parseInt (subs s 0 2) 16)

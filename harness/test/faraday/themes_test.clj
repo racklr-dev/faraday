@@ -188,5 +188,22 @@
       (check "a rejected select! leaves the file untouched" before (slurp sf)))))
 
 
+;; -- preview: a resolved palette without committing (Phase 1.3 preview model) --
+;; A picker renders swatches from this; it never touches settings or the live
+;; theme. Locals hold the installed objects (reading the dynamic vars back in
+;; head position would make jolt CALL them).
+(let [sf (tmp-file ".json" "{\"theme\":\"tungsten\"}")]
+  (binding [themes/*settings-file* sf
+            themes/*themes-dir* (tmp-dir)
+            themes/*system-appearance* :dark]
+    (themes/reload!)
+    (let [dark-pal (themes/preview "tungsten" :dark)
+          light-pal (themes/preview "tungsten" :light)]
+      (check "preview tungsten dark user" "#fb923c" (:user dark-pal))
+      (check "preview tungsten light user" "#0f5bb5" (:user light-pal))
+      (check "preview defaults to the active appearance" dark-pal (themes/preview "tungsten"))
+      (check "preview of an unknown theme is nil" nil (themes/preview "nope" :dark))
+      (check "preview leaves the active theme untouched" "#fb923c" (themes/color :user)))))
+
 (println "ALL THEMES TESTS PASSED")
 (shutdown-agents)
