@@ -1,12 +1,13 @@
 ;; faraday.deps-test — the declared-dependency contract. faraday's code calls
 ;; glimmer-tui's terminal-protocol surface (render.clj's OSC 52 copy-yank, the
-;; TUI's notify/detect wiring, and — since Phase 1.1 — the alternate-screen
-;; markers glimmer-tui.curses emits on start!/stop!), so the glimmer-tui pin
-;; must name a commit that HAS that surface: 097499f (2026-11-25) added
-;; terminal.clj (copy!/notify!/detect!/emit!), and the fork HEAD b95589f
-;; carries it. bad5225 predates it: the copy path only resolved through a stale
-;; ~/.jolt/aot-cache entry, and a clean classpath would fail. Red-first: this
-;; fails until the pin is bumped.
+;; TUI's notify/detect wiring, the alternate-screen markers glimmer-tui.curses
+;; emits on start!/stop! since Phase 1.1, and — since Phase 1.2 — the
+;; pointer-selection state machine the console's :on-mouse drives), so the
+;; glimmer-tui pin must name a commit that HAS that surface: 097499f (2026-11-25)
+;; added terminal.clj (copy!/notify!/detect!/emit!), 6c08ed5 the alternate-screen
+;; lifecycle, beb0065 the selection region. bad5225 predates terminal.clj: the
+;; copy path only resolved through a stale ~/.jolt/aot-cache entry, and a clean
+;; classpath would fail. Red-first: this fails until the pin is bumped.
 ;; Bump discipline: when a pin bump is deliberate (new fork components), update
 ;; the expected sha in the SAME commit, and extend the surface checks with
 ;; whatever the new components expose.
@@ -25,17 +26,35 @@
 ;; not against a local checkout: a pin that names a commit without the surface
 ;; fails here even if an older AOT cache would paper over it.
 (require 'glimmer-tui.terminal)
+(require 'glimmer-tui.selection)
+(require 'glimmer-tui.core)
 
 (let [deps (read-string (slurp "deps.edn"))
       sha (get-in deps [:deps 'racklr-dev/glimmer-tui :git/sha])]
   (check "the glimmer-tui pin carries the terminal-protocol surface"
-         "6c08ed5929b6bf6ff91207c5bbdbfe1343c20b6e"
+         "0c2b93dde3f6c5e4c4c2d62acbd90ffafb773ea0"
          sha)
   ;; Phase 1.1: the console lifecycle no longer prints ?1049 by hand — the fork
   ;; owns entering and leaving the alternate screen — so the pin must carry the
   ;; markers curses/start! and curses/stop! emit.
   (check "the pinned glimmer-tui exposes the alternate-screen surface"
          true
-         (boolean (resolve 'glimmer-tui.terminal/alt-screen-on))))
+         (boolean (resolve 'glimmer-tui.terminal/alt-screen-on)))
+  ;; Phase 1.2: the pointer-selection state machine — press/drag/release, the
+  ;; text a copy reads, the spans an overlay wash paints.
+  (check "the pinned glimmer-tui exposes the selection surface"
+         true
+         (every? boolean
+                 (map resolve
+                      ['glimmer-tui.selection/press
+                       'glimmer-tui.selection/drag-to
+                       'glimmer-tui.selection/release
+                       'glimmer-tui.selection/selected-text
+                       'glimmer-tui.selection/mark-spans])))
+  ;; Phase 1.2: the frame lane — a terminal screen whose writes are mirrored into
+  ;; a buffer-screen shadow, so the composed frame can be read back for selection.
+  (check "the pinned glimmer-tui exposes the frame-lane surface"
+         true
+         (boolean (resolve 'glimmer-tui.core/frame-lines))))
 
 (println "ALL PASS deps_test")

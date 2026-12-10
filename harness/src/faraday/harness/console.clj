@@ -10,6 +10,7 @@
             [faraday.console.board :as board]
             [faraday.console.runtime :as crt]
             [faraday.harness.app :as app]
+            [faraday.harness.mouse :as mouse]
             [clojure.string :as str]))
 
 (defn app
@@ -35,6 +36,7 @@
       ;; transcript on screen. The sampler stops here because this client owns
       ;; it (the clean-exit invariant: no resource is left running).
       (try
-        (ui/run (app/chat-app chat-opts) :title "faraday" :mouse? false)
+        (ui/run (app/chat-app chat-opts) :title "faraday" :mouse? true
+                :on-mouse (mouse/selection-handler))
         (finally
           (stop-sampler))))))
