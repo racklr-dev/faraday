@@ -302,6 +302,21 @@
   [f items]
   (vec (mapcat identity (mapv deref (mapv (fn [it] (future (f it))) items)))))
 
+(defn- convergence-trace!
+  "When FARADAY_TURN_TRACE is set, append this iteration's convergence state to
+  /tmp/faraday-turn-trace.log. The loop's runtime decisions — stall, progressed?,
+  the turn budget, the last tool — held as observable data, so a thrash or a
+  force-final is debugged by reading the trace instead of reconstructing the
+  stall counter from the transcript. This is the loop-as-data observability the
+  manifest (loop.clj) lacks for the runtime." 
+  [left stall reported repairs compactions progressed? es]
+  (when (System/getenv "FARADAY_TURN_TRACE")
+    (let [last-tool (->> es reverse (some (fn [e] (when (= :tool-call (:role e)) (:name e)))))]
+      (spit "/tmp/faraday-turn-trace.log"
+            (format "left=%s stall=%s reported=%s repairs=%s compactions=%s progressed=%s entries=%s last-tool=%s%n"
+                    left stall reported repairs compactions progressed? (count es) last-tool)
+            :append true))))
+
 (defn run-turn!
   "Drive one agentic turn: loop model call -> tool exec until the model answers.
   opts: :call (fn messages -> content), :exec (fn name args -> result), :system,
@@ -545,6 +560,7 @@
            progressed? false
            start-count (count entries)
            es entries]
+      (convergence-trace! left stall reported repairs compactions progressed? es)
       (cond
         (>= reported 3)
         (force-final-answer! call system es state
