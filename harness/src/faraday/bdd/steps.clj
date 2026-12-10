@@ -54,6 +54,7 @@
             [faraday.bdd.tui-steps :as tui-steps]
             [faraday.bdd.mycelium-steps :as mycelium-steps]
             [faraday.bdd.convergence-steps :as convergence-steps]
+            [faraday.bdd.terminal-steps :as terminal-steps]
             [faraday.bdd.status-steps :as status-steps]
             [faraday.bdd.batching-steps :as batching-steps]
             [faraday.bdd.headless-steps :as headless-steps]))
@@ -841,4 +842,4 @@
   (str/replace s #"^\^(Given|When|Then) " "^(?:Given|When|Then|And) "))
 
 (def defs
-  (mapv (fn [[pat f]] [(re-pattern (any-kw (str pat))) f]) (reduce into raw-defs [llm-steps/defs models-steps/defs guard-steps/defs webfetch-steps/defs grep-steps/defs ensemble-steps/defs tui-steps/defs mycelium-steps/defs convergence-steps/defs status-steps/defs batching-steps/defs headless-steps/defs])))
+  (mapv (fn [[pat f]] [(re-pattern (any-kw (str pat))) f]) (reduce into raw-defs [llm-steps/defs models-steps/defs guard-steps/defs webfetch-steps/defs grep-steps/defs ensemble-steps/defs tui-steps/defs mycelium-steps/defs convergence-steps/defs status-steps/defs batching-steps/defs headless-steps/defs terminal-steps/defs])))

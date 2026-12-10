@@ -28,6 +28,7 @@
             [faraday.harness.status :as status]
             [faraday.harness.prompt :as prompt]
             [faraday.harness.stream :as stream]
+            [faraday.harness.terminal :as term]
             [faraday.harness.taskboard :as taskboard]
             [faraday.harness.tools :as tools]
             [faraday.harness.turn :as turn]
@@ -295,7 +296,14 @@
                       (swap! state assoc :busy? true :error nil :messages es :redo [])
                       (future
                         (binding [turn/*interrupt* interrupt
-                                  turn/*on-event* (fn [item] (swap! state stream/fold item))
+                                  turn/*on-event* (fn [item]
+                                    (swap! state stream/fold item)
+                                    ;; one glance at the end of a turn: the
+                                    ;; answer or the fault notifies the desktop;
+                                    ;; chunks and tool calls stay silent (and the
+                                    ;; seam is a no-op off a tty, so headless and
+                                    ;; web never notify)
+                                    (term/notify-event! item))
                                   turn/*on-delta* (fn [t] (turn/*on-event* (stream/thinking-chunk t)))
                                   turn/*on-eval* (fn [line]
                                                    (when line
