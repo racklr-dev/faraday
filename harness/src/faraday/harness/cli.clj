@@ -17,6 +17,7 @@
    {:name "improve" :summary "propose a manifest rewrite, gate it, persist the winner"}
    {:name "board" :summary "kanban by status"}
    {:name "chat" :summary "a chat TUI over the DeepSeek completions API"}
+   {:name "agent" :summary "run a headless agent turn over a work order or board task (no TUI)"}
    {:name "config" :summary "print or validate the resolved settings.json surface"}
    {:name "models" :summary "list models: the models.dev catalog, a provider's models, or a local server's /models"}
    {:name "world" :summary "jolt.image migration: scan/dump/restore/stubs"}

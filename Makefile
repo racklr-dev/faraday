@@ -54,6 +54,7 @@ test: kondo
 	cd harness && $(JOLT) run test/faraday/convergence_test.clj
 	cd harness && $(JOLT) run test/faraday/status_test.clj
 	cd harness && $(JOLT) run test/faraday/batching_test.clj
+	cd harness && $(JOLT) run test/faraday/headless_test.clj
 	cd harness && $(JOLT) run test/faraday/llm_stream_real_test.clj
 	cd harness && $(JOLT) run test/faraday/config_test.clj
 	cd mycelium && $(JOLT) run test/faraday/mycelium_gate_test.clj

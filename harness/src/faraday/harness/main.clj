@@ -22,6 +22,8 @@
             [faraday.harness.llm :as llm]
             [faraday.harness.models :as models]
             [faraday.harness.image :as image]
+            [faraday.harness.headless :as headless]
+            [faraday.harness.tools :as tools]
             [clojure.data.json :as json]
             [clojure.edn :as edn]
             [clojure.tools.cli :refer [parse-opts]]
@@ -249,6 +251,34 @@
                            " · " (:hook-runs summary) " hook runs"))
         summary))))
 
+;; -- agent: headless agent turns (no TUI) --------------------------------------
+
+(def ^:private agent-spec
+  [["-t" "--task ID" "board task id to work on"]
+   ["-m" "--max-turns N" "max tool turns (default 16)"]
+   ["-r" "--root DIR" "project root (default: discover from cwd)"]])
+
+(defn- cmd-agent [args]
+  (let [{:keys [positional flags]} (parse-args agent-spec args)
+        root (or (flag flags :root) (find-project-root))
+        hd (tools/open root)
+        task-id (or (flag flags :task) (first positional))
+        task (when task-id (h/task hd task-id))
+        max-turns (when-let [n (flag flags :max-turns)] (Long/parseLong (str n)))
+        prompt (if task (headless/task-prompt task) (first positional))]
+    (when (and (flag flags :task) (not task))
+      (binding [*out* *err*] (println "faraday: no board task" (flag flags :task)))
+      (System/exit 1))
+    (when-not prompt
+      (usage))
+    (let [r (headless/run-agent! (cond-> {:prompt prompt :root root}
+                                   max-turns (assoc :max-turns max-turns)))]
+      (println "faraday agent:" (:calls r) "tool calls")
+      (doseq [a (:actions r)]
+        (println "  ->" (pr-str (select-keys a [:tool-call :tool-calls :done]))))
+      (println "result:" (:result r))
+      r)))
+
 ;; -- improve: the self-improvement gate --------------------------------------
 
 (def ^:private improve-spec
@@ -466,6 +496,7 @@
           "run" (cmd-run (rest args))
           "improve" (cmd-improve (rest args))
           "board" (cmd-board (rest args))
+          "agent" (cmd-agent (rest args))
           "chat" (chat/cmd-chat (rest args))
           "gateway" (gateway/cmd-gateway (rest args))
           "config" (cmd-config (rest args))

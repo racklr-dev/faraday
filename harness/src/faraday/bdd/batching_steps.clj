@@ -1,12 +1,12 @@
 ;; faraday.bdd.batching-steps — Gherkin steps for the batching feature
 ;; (spec/batching.feature). Drives the pure pieces: the agentic system prompt
-;; (faraday.harness.app/agentic-system) guides batching, and resp->result turns
+;; (faraday.harness.prompt/agentic-system) guides batching, and resp->result turns
 ;; a multi-tool_call chat response into a :tool-calls batch (or a single
 ;; :tool-call). The concurrent run-batch execution is pinned in
 ;; test/faraday/batching_test.clj. Joins steps.clj raw-defs via reduce-into.
 (ns faraday.bdd.batching-steps
   (:require [clojure.string :as str]
-            [faraday.harness.app :as app]
+            [faraday.harness.prompt :as prompt]
             [faraday.harness.llm :as llm]
             [jolt.gherkin :as g]))
 
@@ -26,7 +26,7 @@
 (def defs
   [;; -- the system prompt ------------------------------------------------------
    [#"^Given the agentic system prompt$"
-    (fn [] (swap! ctx assoc :sys app/agentic-system) true)]
+    (fn [] (swap! ctx assoc :sys prompt/agentic-system) true)]
    [#"^Then it invites a batch of independent tool calls$"
     (fn [] (assert! (str/includes? (:sys @ctx) "a batch of independent tool calls")
                     "the prompt does not invite batching") true)]

@@ -6,6 +6,7 @@
   (:require [faraday.harness.cells :as cells]
             [faraday.harness.loop :as loop]
             [faraday.harness.app :as app]
+            [faraday.harness.prompt :as prompt]
             [faraday.harness.tools :as tools]
             [faraday.memory :as memory]
             [faraday.ledger :as ledger]
@@ -95,8 +96,8 @@
   (check-true "system-with-context injects loop rules" (str/includes? s "Loop rules"))
   (check-true "system-with-context keeps context" (str/includes? s "Context:\nctx")))
 
-(check-true "agentic-system documents persistence" (str/includes? app/agentic-system "You persist across sessions"))
-(check-true "agentic-system points at list_tools" (str/includes? app/agentic-system "list_tools"))
+(check-true "agentic-system documents persistence" (str/includes? prompt/agentic-system "You persist across sessions"))
+(check-true "agentic-system points at list_tools" (str/includes? prompt/agentic-system "list_tools"))
 
 ;; -- list_tools ----------------------------------------------------------------
 (let [r (tools/list-tools)]

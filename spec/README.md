@@ -192,3 +192,22 @@ Load it with the `load_skill` tool (list loaded skills with `skills`); its
 tools join `tool-specs` (so `list_tools` and the model prompt pick them up) and
 run through the normal exec path. No config file, no recompile — location is
 the convention. See `spec/.skills/greet.clj` for a working example.
+
+## Feature-first triangulation (standing rule)
+
+Every open code task must name its triangulation target — a `spec/<area>.feature` scenario plus a named test var tagged `@covered-by-test` — or explicitly declare itself pure (no observable feature seam) with a reason. A code task is not "done" until its scenario is green under `harness bdd:check`.
+
+### Canonical recipe
+
+1. **Write the failing scenario first.** Add `spec/<area>.feature` with a scenario describing the observable behavior. Run the check — it must FAIL (fail-before).
+2. **Name the test var.** Annotate the implementing test with `@covered-by-test` so the scenario links to a concrete var (see COVERAGE.md).
+3. **Add a writ law where an invariant matters.** If the behavior encodes a durable invariant, add a writ law so the scenario is guarded at the law level too.
+4. **Run until green.** `cd harness && jolt run -m faraday.bdd.check` — the scenario must pass (green-after).
+
+### Non-vacuous scenario rule
+
+A scenario that cannot fail is hollow and must be tightened or dropped. Discipline (matching hook `add` known-bad fixture rule): verify the scenario fails against a known-bad fixture — e.g. temporarily break the implementation or point the step at a deliberately wrong value — confirm red, then restore and confirm green. A scenario that passes against a known-bad fixture is testing nothing; tighten it (sharper assertion, more specific step) or drop it.
+
+### Definition-of-done gate
+
+Before closing a code task: (a) its named feature scenario is green under `faraday.bdd.check`, (b) the scenario is non-vacuous (fails against a known-bad fixture), (c) the `@covered-by-test` link resolves to the named var. Pure tasks record their purity reason in the task body instead.

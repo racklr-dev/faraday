@@ -7,7 +7,7 @@
 ;;   cd harness && jolt run test/faraday/batching_test.clj
 (ns faraday.batching-test
   (:require [clojure.string :as str]
-            [faraday.harness.app :as app]
+            [faraday.harness.prompt :as prompt]
             [faraday.harness.llm :as llm]
             [faraday.harness.turn :as turn]))
 
@@ -21,13 +21,13 @@
 
 ;; -- the system prompt guides batching ---------------------------------------
 (check "the prompt invites a batch of independent tool calls" true
-       (str/includes? app/agentic-system "a batch of independent tool calls"))
+       (str/includes? prompt/agentic-system "a batch of independent tool calls"))
 (check "the prompt has a dedicated Batching rule" true
-       (str/includes? app/agentic-system "Batching:"))
+       (str/includes? prompt/agentic-system "Batching:"))
 (check "the batching rule says run concurrently" true
-       (str/includes? app/agentic-system "concurrently"))
+       (str/includes? prompt/agentic-system "concurrently"))
 (check "the batching rule warns against one per turn" true
-       (str/includes? app/agentic-system "never one per turn"))
+       (str/includes? prompt/agentic-system "never one per turn"))
 
 ;; -- multi-call responses parse to a batch -----------------------------------
 (let [resp {:choices [{:message {:tool_calls
