@@ -225,19 +225,23 @@
   the single place ids become actions."
   [dlg action]
   (let [[kw arg] action]
-    (case kw
-      :step (assoc dlg :selected (step (:items dlg) (:selected dlg) arg))
-      :toggle (assoc dlg :items (toggle-at (:items dlg) (:selected dlg)))
-      :fold (assoc dlg :items (fold-at (:items dlg) (:selected dlg) arg))
-      :tab (assoc dlg :tab (step-tab (count (:tabs dlg)) (or (:tab dlg) 0) arg))
-      :filter-char (-> dlg
-                       (update :filter str (str arg))
-                       (assoc :selected 0))
-      :filter-backspace (-> dlg
-                            (update :filter #(subs % 0 (max 0 (dec (count %)))))
-                            (assoc :selected 0))
-      :escape (-> dlg (assoc :filter "" :selected 0))
-      dlg)))
+    ;; A :confirm dialog's two rows are fixed — filter input is a no-op, so a
+    ;; question can never be filtered away from under the operator.
+    (if (and (= :confirm (:kind dlg)) (contains? #{:filter-char :filter-backspace} kw))
+      dlg
+      (case kw
+        :step (assoc dlg :selected (step (:items dlg) (:selected dlg) arg))
+        :toggle (assoc dlg :items (toggle-at (:items dlg) (:selected dlg)))
+        :fold (assoc dlg :items (fold-at (:items dlg) (:selected dlg) arg))
+        :tab (assoc dlg :tab (step-tab (count (:tabs dlg)) (or (:tab dlg) 0) arg))
+        :filter-char (-> dlg
+                         (update :filter str (str arg))
+                         (assoc :selected 0))
+        :filter-backspace (-> dlg
+                              (update :filter #(subs % 0 (max 0 (dec (count %)))))
+                              (assoc :selected 0))
+        :escape (-> dlg (assoc :filter "" :selected 0))
+        dlg))))
 
 (defn escape-outcome
   "What Esc should do to `dlg`: [:clear] while a filter query stands — the
@@ -246,6 +250,26 @@
   the staged restore (clear, then close) is one pure decision the shell wires."
   [dlg]
   (if (seq (:filter dlg)) [:clear] [:close]))
+
+(defn confirm-state
+  "Build the dialog state for a yes/no confirm over `message`: :kind :confirm
+  with the question carried as :message and the two fixed rows. `on-confirm` is
+  the shell's callback, carried in the state for it to fire when :activate lands
+  on the confirm row (see confirm-choice). The rows are fixed, so filter input
+  is a no-op here — a two-row question has nothing to narrow."
+  ([message]
+   (confirm-state message nil))
+  ([message on-confirm]
+   {:kind :confirm :message message :on-confirm on-confirm
+    :items [{:label "confirm" :kind :action :id :confirm}
+            {:label "cancel" :kind :action :id :cancel}]
+    :selected 0 :filter "" :tab 0}))
+
+(defn confirm-choice
+  "Which fixed row `dlg`'s selection lands on: :confirm or :cancel. The shell
+  fires the confirmed action, or backs out."
+  [dlg]
+  (get-in dlg [:items (:selected dlg) :id]))
 
 ;; -- the focus sink -----------------------------------------------------------
 (def ^:private focus-sink-spec
@@ -301,6 +325,9 @@
                        tabs)])
        (when filter?
          [:label {:label (if (str/blank? filter) "/" (str "/" filter))
+                  :color (themes/color :body) :bold true}])
+       (when (:message st)
+         [:label {:label (str " " (:message st))
                   :color (themes/color :body) :bold true}])
        (if (seq shown)
          (into [:vbox {:spacing 0}]

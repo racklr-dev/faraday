@@ -2,6 +2,7 @@
 ;; Run: cd harness && jolt run test/faraday/dialog_test.clj
 (ns faraday.dialog-test
   (:require [clojure.string :as str]
+            [faraday.themes :as themes]
             [faraday.harness.dialog :as dlg]
             [glimmer-tui.keys :as k]))
 
@@ -99,6 +100,23 @@
        {:items [{:label "a"}] :selected 0 :filter ""}
        (dlg/apply-action {:items [{:label "a"}] :selected 0 :filter ""} [:escape]))
 
+;; -- confirm dialog (Phase 2 #1): the menu system's safety primitive ----------
+;; A :confirm dialog poses a question over two fixed rows (confirm / cancel);
+;; the shell fires its own callback when :activate lands on the confirm row.
+(let [dlg (dlg/confirm-state "delete everything?")]
+  (check "confirm dialog is a :confirm kind" :confirm (:kind dlg))
+  (check "confirm dialog carries its message" "delete everything?" (:message dlg))
+  (check "confirm dialog has two fixed rows" 2 (count (:items dlg)))
+  (check "confirm dialog starts on the confirm row" 0 (:selected dlg))
+  (check "the first row confirms" :confirm (get-in dlg [:items 0 :id]))
+  (check "the second row cancels" :cancel (get-in dlg [:items 1 :id]))
+  (check "a confirm dialog is not filterable away" dlg
+         (dlg/apply-action dlg [:filter-char \x])))
+(check "confirm-choice reads the selected row"
+       :confirm (dlg/confirm-choice (dlg/confirm-state "sure?")))
+(check "confirm-choice reads cancel after stepping down"
+       :cancel (dlg/confirm-choice (dlg/apply-action (dlg/confirm-state "sure?") [:step :down])))
+
 ;; -- apply-action -------------------------------------------------------------
 (let [dlg {:items [{:label "a"} {:label "b"} {:label "c"}] :selected 1 :filter ""}]
   (check "step down moves selection" 2 (:selected (dlg/apply-action dlg [:step :down])))
@@ -130,5 +148,31 @@
   (check "wrapped rows stay inside the dialog content width"
          true
          (every? #(<= (count %) 56) (mapcat lines rows))))
+
+;; -- confirm dialog view: the question renders over the two fixed rows -------
+;; dialog-view is pure hiccup and every text rides a :label attr, so we collect
+;; those. Themes are bound hermetically; labels do not depend on the palette.
+(defn- hiccup-labels [x acc]
+  (cond
+    (nil? x) acc
+    (string? x) acc
+    (map? x) (if-let [l (:label x)] (conj acc l) acc)
+    (seq? x) (reduce hiccup-labels acc x)
+    (vector? x) (reduce hiccup-labels acc x)
+    :else acc))
+(let [sf (doto (java.io.File/createTempFile "dlg-view" ".json") (spit "{}"))]
+  (binding [themes/*settings-file* sf
+            themes/*system-appearance* :dark]
+    (let [st (assoc (dlg/confirm-state "delete everything?")
+                    :title "Confirm"
+                    :on-key (constantly false)
+                    :on-close (constantly nil))
+          labels (hiccup-labels (dlg/dialog-view st) [])]
+      (check "the confirm view renders its message" true
+             (some #(str/includes? % "delete everything?") labels))
+      (check "the confirm view renders the confirm row" true
+             (some #(str/includes? % "confirm") labels))
+      (check "the confirm view renders the cancel row" true
+             (some #(str/includes? % "cancel") labels)))))
 
 (println "ALL DIALOG TESTS PASSED")

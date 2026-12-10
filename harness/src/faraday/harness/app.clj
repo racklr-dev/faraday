@@ -678,6 +678,15 @@
                       (ui/on-gui
                        (fn []
                          (flash! (str "compact failed: " (or (ex-message e) "?"))))))))))))
+        open-confirm!
+        ;; Yes/no confirmation for a destructive action (Phase 2 #1 safety
+        ;; primitive): the dialog poses `message` over the two fixed rows, and
+        ;; confirming fires `on-confirm`, cancelling (or Esc) backs out. The
+        ;; engine primitive is dialog/confirm-state; the shell fires the
+        ;; callback when :activate lands on the confirm row.
+        (fn [message on-confirm]
+          (reset! dialog (dialog/confirm-state message on-confirm)))
+
         open-dialog!
         ;; The sheet seam: a resolved :dialog command opens a modal sheet. Every
         ;; :sheet-id command now has a real sheet: /help, /settings, /config,
@@ -1077,6 +1086,11 @@
                   (flash! (str "reasoning → " (:id it))))
 
               (:config :memory :tree :execs) nil
+              :confirm
+              (let [choice (dialog/confirm-choice @dialog)]
+                (close-dialog!)
+                (when (= :confirm choice)
+                  (when-let [f (:on-confirm @dialog)] (f))))
               ;; default: help and any sheet whose rows carry a :command
               (do (close-dialog!)
                   (when-let [c (:command it)]
