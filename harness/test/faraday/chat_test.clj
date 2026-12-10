@@ -478,7 +478,13 @@
   (tui/frame!)
   (tui/press! 104)   ; h
   (tui/press! 10)    ; enter
-  (Thread/sleep 150) (tui/drain!) (tui/frame!)
+  ;; the turn runs on a worker thread: poll until the run_jolt result has
+  ;; rendered (a fixed sleep raced the thread and flaked under load)
+  (loop [i 0]
+    (tui/drain!) (tui/frame!)
+    (when (and (< i 40) (not (str/includes? (apply str (scr/lines screen)) "1")))
+      (Thread/sleep 50)
+      (recur (inc i))))
   (check "run_jolt routes to the executor" ["run_jolt"] @exec-names)
   (check "run_jolt result reaches the transcript" true
          (str/includes? (apply str (scr/lines screen)) "1")))

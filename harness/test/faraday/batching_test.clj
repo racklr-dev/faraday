@@ -1,0 +1,58 @@
+;; faraday.batching-test — Phase 3: the model batches independent tool calls.
+;; qwen4-35b-a3b was confirmed live to emit 2-4 tool_calls in one response, and
+;; faraday already parses them (openai-resp->au -> {:tool-calls ..}) and runs
+;; them concurrently (run-batch); the only blocker was the system prompt saying
+;; "each reply is one tool call". These checks pin the prompt guidance, the
+;; multi-call parsing, and the loop actually executing a batch. Run:
+;;   cd harness && jolt run test/faraday/batching_test.clj
+(ns faraday.batching-test
+  (:require [clojure.string :as str]
+            [faraday.harness.app :as app]
+            [faraday.harness.llm :as llm]
+            [faraday.harness.turn :as turn]))
+
+(defn check [label expected got]
+  (if (= expected got)
+    (println (str "PASS " label))
+    (do (println (str "FAIL " label))
+        (println (str "  expected " (pr-str expected)))
+        (println (str "  got      " (pr-str got)))
+        (System/exit 1))))
+
+;; -- the system prompt guides batching ---------------------------------------
+(check "the prompt invites a batch of independent tool calls" true
+       (str/includes? app/agentic-system "a batch of independent tool calls"))
+(check "the prompt has a dedicated Batching rule" true
+       (str/includes? app/agentic-system "Batching:"))
+(check "the batching rule says run concurrently" true
+       (str/includes? app/agentic-system "concurrently"))
+(check "the batching rule warns against one per turn" true
+       (str/includes? app/agentic-system "never one per turn"))
+
+;; -- multi-call responses parse to a batch -----------------------------------
+(let [resp {:choices [{:message {:tool_calls
+                                 [{:function {:name "read_file" :arguments "{\"path\": \"a.txt\"}"}}
+                                  {:function {:name "read_file" :arguments "{\"path\": \"b.txt\"}"}}]}}]}
+      action (:action (llm/resp->result {:provider "openai-completions" :model "m"} [] resp))]
+  (check "two tool_calls parse to a :tool-calls batch" 2 (count (:tool-calls action)))
+  (check "the batch keeps each call's name" #{"read_file"} (set (map :name (:tool-calls action)))))
+
+(let [resp {:choices [{:message {:tool_calls
+                                 [{:function {:name "read_file" :arguments "{\"path\": \"a.txt\"}"}}]}}]}
+      action (:action (llm/resp->result {:provider "openai-completions" :model "m"} [] resp))]
+  (check "a single tool_call still parses to :tool-call" true (map? (:tool-call action))))
+
+;; -- the loop runs a batch concurrently --------------------------------------
+(let [execed (atom [])
+      calls (atom 0)
+      call (fn [_]
+             (if (= 1 (swap! calls inc))
+               {:tool-calls [{:name "read_file" :args {:path "a.txt"}}
+                             {:name "read_file" :args {:path "b.txt"}}]}
+               {:done "ok"}))
+      exec (fn [_name args] (swap! execed conj (:path args)) {:status :ok :stdout "x" :stderr ""})
+      state (atom {})]
+  (turn/run-turn! {:call call :exec exec :system "s" :max-turns 20} state [{:role :user :content "read both"}])
+  (check "the batch executed both calls" #{"a.txt" "b.txt"} (set @execed)))
+
+(println "ALL PASS batching_test")

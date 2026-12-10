@@ -30,6 +30,7 @@ which feature, and which test files still lack a feature (the gap backlog).
 | local_providers.feature | harness/test/faraday/models_test.clj |
 | convergence.feature | harness/test/faraday/convergence_test.clj |
 | status.feature | harness/test/faraday/status_test.clj |
+| batching.feature | harness/test/faraday/batching_test.clj |
 
 ## Gap backlog (test files with no feature yet)
 
