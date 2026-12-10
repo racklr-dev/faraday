@@ -392,5 +392,35 @@
     (check "chat on deepseek keeps the exported deepseek key"
            "sk-ds-env" (:api-key (c/resolve-chat cfg opts)))))
 
+;; -- sandbox: the guest's libkrun allocation, bounded and refused by name ------
+(let [s (c/resolve-sandbox (loadc (tmpfile {:sandbox {:memory_mib 2048 :cpus 3}})))]
+  (check "sandbox memory_mib resolves" 2048 (:memory-mib s))
+  (check "sandbox cpus resolves" 3 (:cpus s)))
+
+(let [s (c/resolve-sandbox (loadc nf))]
+  (check "an unconfigured sandbox names no memory, so the layer below defaults"
+         nil (:memory-mib s))
+  (check "and no cpus" nil (:cpus s)))
+
+(check "a memory ask below the floor is refused by name"
+       true
+       (try (do (c/resolve-sandbox (loadc (tmpfile {:sandbox {:memory_mib 64}}))) false)
+            (catch Exception e (boolean (re-find "sandbox.memory_mib" (ex-message e))))))
+(check "a memory ask over the ceiling is refused, naming the knob to raise"
+       true
+       (try (do (c/resolve-sandbox (loadc (tmpfile {:sandbox {:memory_mib 99999}}))) false)
+            (catch Exception e (boolean (re-find "max_memory_mib" (ex-message e))))))
+(check "a non-integer is refused"
+       true
+       (try (do (c/resolve-sandbox (loadc (tmpfile {:sandbox {:memory_mib "two gig"}}))) false)
+            (catch Exception e (boolean (re-find "whole number" (ex-message e))))))
+(check "an operator-raised ceiling admits a bigger guest"
+       12000 (:memory-mib (c/resolve-sandbox (loadc (tmpfile {:sandbox {:memory_mib 12000
+                                                                           :max_memory_mib 16384}})))))
+(check "cpus above the ceiling are refused"
+       true
+       (try (do (c/resolve-sandbox (loadc (tmpfile {:sandbox {:cpus 999}}))) false)
+            (catch Exception e (boolean (re-find "sandbox.cpus" (ex-message e))))))
+
 (println "ALL CONFIG TESTS PASSED")
 (shutdown-agents)

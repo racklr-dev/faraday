@@ -362,15 +362,58 @@
 
 ;; -- proposer / chat ------------------------------------------------------------
 
+(def sandbox-memory-floor
+  "The smallest guest RAM faraday will boot: below it the guest cannot run a
+  package manager, let alone a compiler."
+  256)
+
+(def sandbox-memory-ceiling
+  "The largest guest RAM faraday will boot when the operator names no ceiling.
+  A bigger ask is the operator's to make explicitly (sandbox.max_memory_mib),
+  not something a running agent can talk its way into."
+  8192)
+
+(defn- bounded-int
+  "An integer setting from the operator's config, or an error naming the setting
+  and its bounds. nil stays nil (the layer below keeps its own default). A
+  non-integer, or a value outside [floor ceiling], is refused by name: silently
+  clamping would let the agent believe it asked for one thing and boot another."
+  [setting value floor ceiling]
+  (cond
+    (nil? value) nil
+    (not (integer? value))
+    (throw (ex-info (str setting " must be a whole number, got " (pr-str value))
+                    {:setting setting :value value}))
+    (< value floor)
+    (throw (ex-info (str setting " is " value ", below the " floor " floor: the"
+                         " guest cannot run a package manager or a compiler that"
+                         " small")
+                    {:setting setting :value value :floor floor}))
+    (> value ceiling)
+    (throw (ex-info (str setting " is " value ", over the " ceiling " ceiling:"
+                         " raise sandbox.max_memory_mib if the host really has"
+                         " the memory")
+                    {:setting setting :value value :ceiling ceiling}))
+    :else value))
+
 (defn resolve-sandbox
-  "Resolve the sandbox extension surface: {:apk-packages [...] :nix-flake s}.
-  Reads the merged config's :sandbox object (json-key normalized) plus the
-  operator's flat spellings sandbox_apk_packages / sandbox_nix_flake."
+  "Resolve the sandbox extension surface: {:apk-packages [...] :nix-flake s
+  :memory-mib n :cpus n :egress ..}. Reads the merged config's :sandbox object
+  (json-key normalized) plus the operator's flat spellings sandbox_apk_packages /
+  sandbox_nix_flake. :memory-mib and :cpus are the guest's libkrun allocation:
+  both are BOOT-TIME settings (libkrun sets RAM inside boot! and has no resize,
+  hotplug or balloon), so they land in the pool's boot opts and changing one
+  means re-booting the VM. An out-of-range value is refused by name, never
+  clamped."
   [config]
   (let [s (:sandbox config)
-        e (:egress s)]
+        e (:egress s)
+        ceiling (or (:max-memory-mib s) sandbox-memory-ceiling)]
     {:apk-packages (mapv str (or (:apk-packages s) (:sandbox-apk-packages config) []))
      :nix-flake (or (:nix-flake s) (:sandbox-nix-flake config))
+     :memory-mib (bounded-int "sandbox.memory_mib" (:memory-mib s)
+                              sandbox-memory-floor ceiling)
+     :cpus (bounded-int "sandbox.cpus" (:cpus s) 1 64)
      :egress (when (or (:allowed-domains e) (:allowed-ports e) (:allowed-cidrs e))
                (cond-> {}
                  (:allowed-domains e) (assoc :allow-domains (mapv str (:allowed-domains e)))

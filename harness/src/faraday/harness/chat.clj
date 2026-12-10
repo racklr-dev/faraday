@@ -142,6 +142,12 @@
                                          :packages (:apk-packages sandbox-cfg)
                                          :nix-flake (:nix-flake sandbox-cfg)
                                          :egress (:egress sandbox-cfg)
+                                         ;; the guest's libkrun allocation. Both are
+                                         ;; boot-time settings, so nil means
+                                         ;; jolt-microvm's 512 MiB default and a
+                                         ;; change re-boots the VM.
+                                         :memory-mib (:memory-mib sandbox-cfg)
+                                         :cpus (:cpus sandbox-cfg)
                                          ;; stream the boot stages so a slow/failed
                                          ;; warm is visible, not a silent hang
                                          :on-progress (fn [stage]
@@ -178,6 +184,9 @@
                            ;; re-trying vm_start/pool_stats.
                            (let [st ((:sandbox-status sandbox))]
                              (str "; sandbox VM is " (if (:warm? st) "warm (ready)" "cold")
+                                  (when (:memory-mib sandbox-cfg)
+                                    (str "; guest RAM " (:memory-mib sandbox-cfg)
+                                         " MiB, boot-time: changing it re-boots the VM"))
                                   "; egress allow-domains " (pr-str (get-in st [:egress :allow-domains]))
                                   "; egress allow-ports " (pr-str (get-in st [:egress :allow-ports]))
                                   ". Check it with sandbox_status — vm_start/pool_stats are a SEPARATE task-run pool, not this sandbox."))))
