@@ -85,6 +85,25 @@
   (tui/frame!)
   (check "esc returns to the settings list" true (str/includes? (screen-text screen) "toggle/edit")))
 
+;; -- value stepping: left/right steps an integer row and persists (Phase 2 #3) --
+(let [tmp (tmp-file)
+      _ (spit tmp "{\"chat\":{\"wrap\":80}}")
+      screen (scr/buffer-screen 72 30)]
+  (mount! screen tmp)
+  (type-slash-command! [47 115 101 116 116 105 110 103 115])
+  (doseq [code [119 114 97 112]] (tui/press! code) (tui/frame!))  ; wrap
+  (check "filter shows the wrap row" true (str/includes? (screen-text screen) "wrap"))
+  (tui/press! {:type :right})
+  (tui/frame!)
+  (check "stepping right persisted wrap=81"
+         81 (get-in (json/read-str (slurp tmp) :key-fn keyword) [:chat :wrap]))
+  (tui/press! {:type :left})
+  (tui/frame!)
+  (tui/press! {:type :left})
+  (tui/frame!)
+  (check "stepping left twice persisted wrap=79"
+         79 (get-in (json/read-str (slurp tmp) :key-fn keyword) [:chat :wrap])))
+
 ;; -- /config browses read-only ---------------------------------------------------
 (let [tmp (tmp-file)
       _ (spit tmp "{\"chat\":{\"wrap\":80}}")

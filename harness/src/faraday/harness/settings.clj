@@ -113,6 +113,16 @@
   [m path]
   (update-in m path not))
 
+(defn step-at-path
+  "Step the integer at :path by delta — the value stepper for numeric rows.
+  Non-integer or missing leaves are left as-is: floats and strings are edited
+  as text, not stepped."
+  [m path delta]
+  (let [cur (get-in m path)]
+    (if (integer? cur)
+      (assoc-in m path (+ cur delta))
+      m)))
+
 (defn write-settings!
   "Write the settings map to the user settings file (default: FARADAY_SETTINGS
   or ~/.faraday/settings.json; pass `path` to override, as tests and the shell's

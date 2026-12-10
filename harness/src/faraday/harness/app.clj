@@ -1049,6 +1049,16 @@
             (when (= :toggle (:kind it))
               (apply-settings! (settings/toggle-at-path @settings-cfg (:path it))
                                (:path it)))))
+        step-settings-row!
+        ;; Left/right on a /settings integer row steps its value by :path and
+        ;; persists — the same apply-settings! path toggles and edits use.
+        ;; Float and string rows are left to the value editor.
+        (fn [delta]
+          (when-let [it (selected-dialog-item!)]
+            (when (and (= :value (:kind it)) (:path it)
+                       (integer? (get-in @settings-cfg (:path it))))
+              (apply-settings! (settings/step-at-path @settings-cfg (:path it) delta)
+                               (:path it)))))
         dialog-activate!
         ;; Enter on a row runs it. /help rows carry the full command, so
         ;; activating one re-runs the command exactly as if it had been typed.
@@ -1129,6 +1139,11 @@
                       (if (= :settings (:kind @dialog))
                         (toggle-settings-row!)
                         (swap! dialog #(dialog/apply-action % action)))
+
+                      ;; Left/right on a /settings dialog steps the selected
+                      ;; integer row (Phase 2 #3); elsewhere the arrows fold.
+                      (and (= :fold (first action)) (= :settings (:kind @dialog)))
+                      (step-settings-row! (if (= :left (second action)) -1 1))
 
                       (= :activate (first action))
                       (dialog-activate!)

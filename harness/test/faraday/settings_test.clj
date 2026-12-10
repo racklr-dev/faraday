@@ -60,6 +60,14 @@
        (s/set-value-at-path {} [:x] "y" :str))
 (check "toggle flips a boolean at a path" {:a {:b true}}
        (s/toggle-at-path {:a {:b false}} [:a :b]))
+(check "step increments an integer at a path" {:a {:b 4}}
+       (s/step-at-path {:a {:b 3}} [:a :b] 1))
+(check "step decrements an integer at a path" {:a {:b 2}}
+       (s/step-at-path {:a {:b 3}} [:a :b] -1))
+(check "step leaves a non-integer unchanged" {:a {:b 0.4}}
+       (s/step-at-path {:a {:b 0.4}} [:a :b] 1))
+(check "step leaves a missing leaf unchanged" {:a {}}
+       (s/step-at-path {:a {}} [:a :b] 1))
 
 ;; -- persistence ------------------------------------------------------------------
 (let [tmp (str (System/getProperty "java.io.tmpdir") "/faraday-settings-test-" (System/nanoTime) ".json")]
