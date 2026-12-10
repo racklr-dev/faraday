@@ -13,6 +13,12 @@ Feature: Headless agent turns — faraday's loop driven as data over a socket
     Given a chat tool name "read_file"
     When I resolve its route
     Then the route is :read-file
+    Given a chat tool name "write_file"
+    When I resolve its route
+    Then the route is :write-file
+    Given a chat tool name "edit_file"
+    When I resolve its route
+    Then the route is :edit-file
     Given a chat tool name "run_shell"
     When I resolve its route
     Then the route is :shell

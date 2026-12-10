@@ -148,4 +148,82 @@
   (check "the drifted turn ended well before max-turns" true (< @counter 20))
   (println (str "  (drifted model made " @counter " calls, saw " @nudges " act-nudges)")))
 
+;; -- rescue-decision / corrective-brief / default-rescue-turns -------------------
+(check "rescue-decision stops after one rescue" :stop (cg/rescue-decision 1 true))
+(check "rescue-decision stops at depth 1 even without a rescue call" :stop (cg/rescue-decision 1 false))
+(check "rescue-decision escalates when a deeper thinker is configured" :escalate (cg/rescue-decision 0 true))
+(check "rescue-decision guides the same model otherwise" :guide (cg/rescue-decision 0 false))
+(check "default rescue budget is small" 6 cg/default-rescue-turns)
+(check "read-marathon brief demands action" true
+       (let [b (cg/corrective-brief :read-marathon 30)]
+         (and (clojure.string/includes? b "30 calls")
+              (clojure.string/includes? b "reading phase is over"))))
+(check "drift brief demands finishing" true
+       (clojure.string/includes? (cg/corrective-brief :drift-after-progress 3) "Finish the work"))
+(check "report-thrash brief demands the work" true
+       (clojure.string/includes? (cg/corrective-brief :progress-report-thrash 3) "do the actual work"))
+(check "parse-failure brief demands a valid action" true
+       (clojure.string/includes? (cg/corrective-brief :parse-failure 3) "one valid action map"))
+(check "budget brief demands finishing with fewer calls" true
+       (clojure.string/includes? (cg/corrective-brief :budget-exhausted 2) "as few calls as possible"))
+
+;; -- APPLICATION PATH: a read-cap stop kicks off ONE rescue loop with the brief --
+(let [counter (atom 0)
+      state (atom {})
+      saw-brief? (atom false)
+      call (fn [msgs]
+             (let [n (swap! counter inc)]
+               (do (when (some (fn [m] (clojure.string/includes? (str (:content m)) "reading phase is over")) msgs)
+                     (reset! saw-brief? true))
+                   (if @saw-brief?
+                     {:done "rescued: the fix is in file.clj"}
+                     {:tool-call {:name "read_file" :args {:path (str "f" n ".txt")}}}))))
+      exec (fn [_ _] {:status :ok :stdout "content" :stderr ""})]
+  (turn/run-turn! {:call call :exec exec :system "you are an agent"
+                   :max-turns 100 :read-cap 5}
+                  state [{:role :user :content "explore the codebase"}])
+  (check "the rescued turn terminated" false (boolean (get state :busy)))
+  (check "the rescue loop ran with the corrective brief" true @saw-brief?)
+  (check "the rescued final answer is the turn's answer" true
+         (some (fn [m] (clojure.string/includes? (str (:content m)) "rescued: the fix is in"))
+               (:messages @state)))
+  (check "the rescue stayed bounded" true (< @counter 15))
+  (println (str "  (read-cap stop rescued; total model calls " @counter ")")))
+
+;; -- APPLICATION PATH: rescue escalates to the configured deeper thinker --------
+(let [counter (atom 0)
+      state (atom {})
+      rescue-used? (atom false)
+      call (fn [_msgs]
+             (do (swap! counter inc)
+                 {:tool-call {:name "read_file" :args {:path (str "f" @counter ".txt")}}}))
+      rescue-call (fn [_msgs]
+                    (do (reset! rescue-used? true)
+                        {:done "deep thinker: the fix is in file.clj"}))
+      exec (fn [_ _] {:status :ok :stdout "content" :stderr ""})]
+  (turn/run-turn! {:call call :exec exec :rescue-call rescue-call
+                   :system "you are an agent" :max-turns 100 :read-cap 3}
+                  state [{:role :user :content "explore"}])
+  (check "the rescue escalated to the configured deeper thinker" true @rescue-used?)
+  (check "the deeper thinker's answer is the turn's answer" true
+         (some (fn [m] (clojure.string/includes? (str (:content m)) "deep thinker")) (:messages @state)))
+  (check "escalation stayed bounded" true (< @counter 12)))
+
+;; -- APPLICATION PATH: a failed rescue ends honestly, never rescues twice -------
+(let [counter (atom 0)
+      state (atom {})
+      call (fn [_msgs]
+             (do (swap! counter inc)
+                 {:tool-call {:name "read_file" :args {:path (str "f" @counter ".txt")}}}))
+      exec (fn [_ _] {:status :ok :stdout "content" :stderr ""})]
+  (turn/run-turn! {:call call :exec exec :system "you are an agent"
+                   :max-turns 100 :read-cap 3}
+                  state [{:role :user :content "explore"}])
+  (check "the double-failing turn terminated" false (boolean (get state :busy)))
+  (check "one rescue only: calls stay bounded" true (< @counter 20))
+  (check "the honest fallback names the convergence guard" true
+         (some (fn [m] (clojure.string/includes? (str (:content m)) "convergence guard"))
+               (:messages @state)))
+  (println (str "  (rescue also failed; total model calls " @counter ", ended on the honest note)")))
+
 (println "ALL PASS convergence_test")

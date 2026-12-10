@@ -15,6 +15,8 @@
 
 ;; -- route-tool: the pure routing decision ------------------------------------
 (check "read_file routes to the file reader" :read-file (headless/route-tool "read_file"))
+(check "write_file routes to the file writer" :write-file (headless/route-tool "write_file"))
+(check "edit_file routes to the file editor" :edit-file (headless/route-tool "edit_file"))
 (check "grep routes to the grep tool" :grep (headless/route-tool "grep"))
 (check "outline routes to the outline tool" :outline (headless/route-tool "outline"))
 (check "run_shell routes to host shell" :shell (headless/route-tool "run_shell"))

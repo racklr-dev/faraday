@@ -328,7 +328,7 @@
   Appends entries to `state` and clears :busy?; on a fault or stall sets :error.
   Safe to run on a worker thread (only ratom swaps, no widget touches)."
   [opts state entries]
-  (let [{:keys [call exec system max-turns max-stall max-repairs max-compactions goal-fn context-budget guard cfg memory hooks summarize on-compress! thread-id crash-dir]} opts
+  (let [{:keys [call exec system max-turns max-stall max-repairs max-compactions goal-fn context-budget guard cfg memory hooks summarize on-compress! thread-id crash-dir rescue-call rescue-turns rescue-depth]} opts
         ;; the execution policy (faraday.policy): resolved once here, so the
         ;; output/stop hooks and wrap-compress share one effective policy
         policy* (policy/resolve-policy (:policy opts))
@@ -349,6 +349,8 @@
         ;; cap escalates a cached repeat the model keeps re-issuing.
         read-cap (or (:read-cap opts) cg/default-read-cap)
         dedup-cap (or (:dedup-cap opts) cg/default-dedup-cap)
+        rescue-turns (or rescue-turns cg/default-rescue-turns)
+        rescue-depth (or rescue-depth 0)
         max-compactions (or max-compactions 3)
         context-budget (or context-budget 40)
         step-fn (compile-chat-step-fn {:call call :system system
@@ -555,7 +557,27 @@
                     ;; shared interpreter knows: stop honestly rather than act
                     ;; on an unknown transition
                     :else
-                    {:fault (str "turn transition " (:t t) ": " (pr-str t))})))]
+                    {:fault (str "turn transition " (:t t) ": " (pr-str t))})))
+     ;; converge-end!: what a FAILED convergence guard does - instead of ending
+     ;; the turn on a bare force-final it kicks off ONE bounded rescue loop: a
+     ;; fresh run-turn! over the failed transcript with the guard's corrective
+     ;; brief appended and a small tool budget, escalating to the setup's
+     ;; configured deeper thinker (:rescue-call, resolved from the :escalation
+     ;; ladder by the caller) when present, guiding the same model otherwise.
+     ;; The rescue runs at :rescue-depth 1, where cg/rescue-decision falls
+     ;; through to :stop - its own guards then force-final - so this is bounded
+     ;; by construction: one rescue, ever.
+     converge-end! (fn [es guard diagnosis reason]
+                     (if (= :stop (cg/rescue-decision rescue-depth (some? rescue-call)))
+                       (force-final-answer! call system es state reason)
+                       (let [brief (cg/corrective-brief guard diagnosis)
+                             rescue-opts (-> opts
+                                             (assoc :max-turns rescue-turns
+                                                    :rescue-depth (inc rescue-depth)
+                                                    :max-compactions 0)
+                                             (cond-> rescue-call (assoc :call rescue-call)))]
+                         (run-turn! rescue-opts state
+                                    (conj es {:role :user :content brief})))))]
     (loop [left (or max-turns 96)
            stall 0
            reported 0
@@ -568,11 +590,11 @@
       (convergence-trace! left stall reported repairs compactions progressed? es)
       (cond
         (>= reported 3)
-        (force-final-answer! call system es state
+        (converge-end! es :progress-report-thrash reported
           "You have reported progress three times without finishing — do the actual work now, or state plainly what is blocking you.")
 
         (>= repairs max-repairs)
-        (force-final-answer! call system es state
+        (converge-end! es :parse-failure repairs
           "Your tool calls keep failing to parse — stop calling tools and give your best final answer now, as plain text or {:done \"...\"}.")
 
         ;; read-cap: a marathon of consecutive no-progress calls (the da683852
@@ -581,7 +603,7 @@
         ;; pure-read agent slipped all the way to budget death. Nudges were ignored
         ;; 28x, so this ENFORCES: end the turn with a convergence demand.
         (= :force (cg/converge-decision stall read-cap))
-        (force-final-answer! call system es state (cg/converge-note stall))
+        (converge-end! es :read-marathon stall (cg/converge-note stall))
 
         ;; tool budget exhausted (entry-count OR max-turns) but not stalled:
         ;; fold head ⊕ summary ⊕ tail and continue toward the goal instead of
@@ -607,7 +629,7 @@
                    false              ; reset progressed?
                    (count es')        ; new start-count for the folded window
                    es'))
-          (force-final-answer! call system es state
+          (converge-end! es :budget-exhausted compactions
             "You have compacted and continued repeatedly without finishing — give your best final answer now, and say plainly if it is unfinished."))
 
         ;; stall bites only after the turn already made progress: a pure-read
@@ -618,7 +640,7 @@
         (let [decision (cg/stall-action progressed? stall max-stall
                                         stall-nudges cg/default-stall-escapes)]
           (if (= :force decision)
-            (force-final-answer! call system es state
+            (converge-end! es :drift-after-progress stall
               "You already made progress, then kept making calls that changed nothing - stop reading and finish: run the verification, make the last edit, or state plainly what is blocking you.")
             (recur left
                    0                  ; a fresh window to act, not a dead end

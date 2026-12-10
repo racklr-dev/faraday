@@ -20,13 +20,15 @@
 
 (defn route-tool
   "Which handler a chat tool name routes to — the pure routing decision, not the
-  call: :read-file/:grep/:outline for the project file tools, :shell for
-  run_shell/shell/exec (host exec), :dispatch for everything else (board,
-  task_*, scope_*, cells, recall, ...) over the harness DB. Mirrors the chat's
-  exec seam so a headless run routes tools exactly like the TUI."
+  call: :read-file/:write-file/:edit-file/:grep/:outline for the project file
+  tools, :shell for run_shell/shell/exec (host exec), :dispatch for everything
+  else (board, task_*, scope_*, cells, recall, ...) over the harness DB. Mirrors
+  the chat's exec seam so a headless run routes tools exactly like the TUI."
   [name]
   (cond
     (= "read_file" name) :read-file
+    (= "write_file" name) :write-file
+    (= "edit_file" name) :edit-file
     (= "grep" name) :grep
     (= "outline" name) :outline
     (contains? #{"run_shell" "shell" "exec"} name) :shell
@@ -39,6 +41,8 @@
   [hd root name args]
   (case (route-tool name)
     :read-file (tools/read-file root args)
+    :write-file (or (tools/validate-tool-args name args) (tools/write-file root args))
+    :edit-file (or (tools/validate-tool-args name args) (tools/edit-file root args))
     :grep (tools/grep root args)
     :outline (tools/outline root args)
     :shell (exec/host-exec name args)
@@ -72,10 +76,11 @@
   shared agentic prompt), :max-turns (default 16), :cfg (resolved chat cfg
   override). Eval over the jolt nREPL — (run-agent! {:prompt \"...\"}) — or call
   from `faraday agent`."
-  [{:keys [prompt root system max-turns cfg] :or {max-turns 16}}]
+  [{:keys [prompt root system max-turns cfg rescue-call] :or {max-turns 16}}]
   (let [root (or root (System/getProperty "user.dir"))
+        raw (config/load-config {})
         hd (tools/open root)
-        cfg (or cfg (-> (config/resolve-chat (config/load-config {}) {})
+        cfg (or cfg (-> (config/resolve-chat raw {})
                         (assoc :tools (tools/openai-tools))))
         sys (or system prompt/agentic-system)
         actions (atom [])
@@ -83,11 +88,23 @@
                (let [a (:action (llm/completion->result cfg msgs))]
                  (swap! actions conj a)
                  a))
+        ;; the setup's configured deeper thinker (last rung of the :escalation
+        ;; ladder) drives rescue loops when present; nil means the rescue guides
+        ;; the same model with the corrective brief.
+        rescue-call (or rescue-call
+                        (when-let [rung (config/rescue-role raw)]
+                          (let [strong (-> (config/resolve-role raw rung {})
+                                           (assoc :tools (tools/openai-tools)))]
+                            (fn [msgs]
+                              (let [a (:action (llm/completion->result strong msgs))]
+                                (swap! actions conj a)
+                                a)))))
         state (atom {})]
     (turn/run-turn! {:call call
                      :exec (fn [name args] (exec-router hd root name args))
                      :system sys
-                     :max-turns max-turns}
+                     :max-turns max-turns
+                     :rescue-call rescue-call}
                     state [{:role :user :content prompt}])
     {:actions @actions
      :result (final-answer state actions)

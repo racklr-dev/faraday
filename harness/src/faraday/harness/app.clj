@@ -275,7 +275,7 @@
   :interrupt! (fn)}. The terminal TUI renders :state; the web console can
   render and drive the same :state, so both clients see one conversation.
   interrupt! asks a running turn to stop at the next step boundary."
-  [{:keys [call exec system max-turns max-stall stores thread-id classify cfg memory hooks summarize reflect]}]
+  [{:keys [call rescue-call exec system max-turns max-stall stores thread-id classify cfg memory hooks summarize reflect]}]
   (let [state (r/atom {:messages (or (when (and stores thread-id)
                                       (try (session/resume stores (deref-thread thread-id))
                                            (catch Exception _ nil)))
@@ -300,7 +300,7 @@
                                   turn/*on-eval* (fn [line]
                                                    (when line
                                                      (turn/*on-event* (stream/text-chunk line))))]
-                          (turn/run-turn! {:call call :exec exec :system system
+                          (turn/run-turn! {:call call :rescue-call rescue-call :exec exec :system system
                                       :max-turns max-turns :max-stall max-stall
                                       :interrupt interrupt
                                       :goal-fn (when task-id (task-done-goal task-id))
@@ -387,13 +387,23 @@
   [opts]
   (let [full-cfg (config/load-config opts)
         cfg (r/atom (llm/ensure-model (config/resolve-chat full-cfg opts)))
-        strong (config/resolve-provider full-cfg :deepseek-pro opts)
+        ;; the deeper thinker for per-call escalation and for the rescue loops
+        ;; comes ENTIRELY from configuration: the last configured rung of the
+        ;; :escalation ladder (resolve-role overlays the rung's model/reasoning
+        ;; on its provider); the :default role when no rung is configured.
+        strong (config/resolve-role full-cfg (or (config/rescue-role full-cfg) :default) opts)
         cols (r/atom nil)
         breaker (atom {:failures 0 :open? false})
         usage (r/atom {:prompt_tokens 0 :completion_tokens 0 :total_tokens 0 :requests 0})
         ctx-cache (atom nil)
         call (or (:call opts)
                  (with-circuit-breaker breaker #(model-step @cfg strong % usage)))
+        ;; rescue loops escalate to the configured deeper thinker when the setup
+        ;; has one (last rung of the :escalation ladder); nil otherwise, and the
+        ;; rescue guides the same model with the corrective brief instead.
+        rescue-call (or (:rescue-call opts)
+                        (when (config/rescue-role full-cfg)
+                          (with-circuit-breaker breaker #(model-step strong strong % usage))))
         exec (or (:exec opts) exec/host-exec)
         add-egress! (:add-egress! opts)
         pool-info (:pool-info opts)
@@ -453,7 +463,7 @@
                                  (str "improvement: " (:summary note))
                                  (pr-str note))))
             (catch Exception _ nil)))
-        sess (chat-session {:call call :exec exec :system system-fn
+        sess (chat-session {:call call :rescue-call rescue-call :exec exec :system system-fn
                             :max-turns (or max-turns (:turn-budget (loop/read-loop proj-root)) 96)
                             :stores stores :thread-id thread-ref :classify classify
                             :memory (some-> stores :memory)

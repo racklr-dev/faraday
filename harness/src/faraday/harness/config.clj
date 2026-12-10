@@ -312,6 +312,19 @@
      :breaker-threshold (or (:breaker-threshold e) 3)
      :ladder ladder}))
 
+(defn rescue-role
+  "The deeper-thinker policy position for a rescue loop: the LAST rung of the
+  :escalation ladder that names a role or agent this setup configures (custom or
+  builtin), or nil when no rung is configured - the rescue then guides the same
+  model with a corrective brief instead of escalating. The ladder is read
+  entirely from configuration; no provider is hardcoded here."
+  [config]
+  (let [ladder (:ladder (resolve-escalation config))
+        roles (get config :roles {})
+        agents (get config :agents {})
+        rung (fn [r] (or (get roles r) (get agents r)))]
+    (last (remove nil? (map (fn [r] (when (rung r) r)) ladder)))))
+
 ;; -- proposer / chat ------------------------------------------------------------
 
 (defn resolve-sandbox

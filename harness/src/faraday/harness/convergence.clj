@@ -127,7 +127,53 @@
   [action]
   (let [name (or (get-in action [:tool-call :name])
                  (get-in action [:tool-calls 0 :name]))]
-    (str "Stopped at the convergence guard — the agent did not give its final "
+    (str "Stopped at the convergence guard - the agent did not give its final "
          "answer" (when name (str " (it kept reaching for " name ")"))
          ". It did not complete the task; what it found is in the transcript "
          "above, and the task is left open.")))
+
+(def default-rescue-turns
+  "The tool budget of the rescue loop a stopped guard kicks off. Small on
+  purpose: the rescue exists to land ONE concrete corrective action or the final
+  answer, not to re-run the whole exploration."
+  6)
+
+(defn rescue-decision
+  "How a stopped loop should retry: :stop when a rescue already ran once (the
+  depth guard - force-final is then the honest last resort), :escalate when the
+  setup configured a deeper thinker (:rescue-call seam present), :guide when
+  the same model gets the corrective brief instead. Pure."
+  [rescue-depth has-rescue-call?]
+  (cond
+    (>= (or rescue-depth 0) 1) :stop
+    has-rescue-call? :escalate
+    :else :guide))
+
+(defn corrective-brief
+  "The rescue loop's opening instruction: name what the failed loop caught (the
+  guard and its diagnosis) and the ONE corrective action to take now. Each brief
+  forbids re-exploration and demands either the concrete act or a plain statement
+  of the blocker. Pure over (guard diagnosis)."
+  [guard diagnosis]
+  (case guard
+    :read-marathon
+    (str "Stop. You spent " diagnosis " calls reading without changing anything. "
+         "The reading phase is over: act on what you have learned - make the "
+         "edit, run the verification, or state plainly what blocks you. Do not "
+         "read another file first.")
+    :drift-after-progress
+    (str "You made progress, then stalled on " diagnosis " unchanged calls. "
+         "Finish the work: run the verification or make the last edit. If you "
+         "cannot proceed, say plainly what is blocking you.")
+    :progress-report-thrash
+    (str "You reported progress " diagnosis " times without finishing. Stop "
+         "reporting - do the actual work now, or give your final answer.")
+    :parse-failure
+    (str "Your tool calls keep failing to parse (" diagnosis " attempts). Emit "
+         "exactly one valid action map: one tool call, or {:done \"...\"}.")
+    :budget-exhausted
+    (str "You have used most or all of your tool turns. The work is partially "
+         "done: finish it now with as few calls as possible, then give your "
+         "final answer.")
+    (str "The loop stopped: " diagnosis " Give your best final answer now, or "
+         "take one concrete corrective action.")))

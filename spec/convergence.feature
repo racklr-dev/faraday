@@ -104,3 +104,42 @@ Feature: Convergence guards - stop the read-marathon thrash
     When I build the disobedience note
     Then the disobedience note names board
     And the disobedience note says the task is left open
+
+    @covered-by faraday.harness.convergence/rescue-decision
+  Scenario: a rescue already ran once, so the guard stops and force-finals
+    Given a rescue at depth 1
+    And a rescue call is configured
+    When I decide the rescue
+    Then the rescue decision is :stop
+
+    @covered-by faraday.harness.convergence/rescue-decision
+  Scenario: a stopped loop escalates when the setup configured a deeper thinker
+    Given a rescue at depth 0
+    And a rescue call is configured
+    When I decide the rescue
+    Then the rescue decision is :escalate
+
+    @covered-by faraday.harness.convergence/rescue-decision
+  Scenario: without a configured deeper thinker the rescue guides the same model
+    Given a rescue at depth 0
+    And no rescue call is configured
+    When I decide the rescue
+    Then the rescue decision is :guide
+
+    @covered-by faraday.harness.convergence/corrective-brief
+  Scenario: the read-marathon brief ends the reading phase and demands action
+    Given a corrective brief for :read-marathon with diagnosis 30
+    When I build the brief
+    Then the brief names 30 calls
+    And the brief says the reading phase is over
+
+    @covered-by faraday.harness.convergence/corrective-brief
+  Scenario: the drift brief demands finishing the work
+    Given a corrective brief for :drift-after-progress with diagnosis 3
+    When I build the brief
+    Then the brief says finish the work
+
+    @covered-by faraday.harness.convergence/default-rescue-turns
+  Scenario: the rescue budget is small on purpose
+    When I read the default rescue turns
+    Then the default rescue turns is 6

@@ -293,5 +293,16 @@
         cfg (c/load-config {:settings-file user :project-settings-file other})]
     (check "explicit :project-settings-file wins" 70 (get-in cfg [:chat :wrap]))))
 
+;; -- rescue-role: the rescue's deeper thinker comes entirely from configuration --
+(let [base {:roles {:repair {} :escalate {} :orchestrator {}}
+            :escalation {:ladder [:repair :escalate]}}]
+  (check "rescue-role picks the last configured ladder rung" :escalate (c/rescue-role base))
+  (check "rescue-role nil for an empty ladder" nil
+         (c/rescue-role (assoc base :escalation {:ladder []})))
+  (check "rescue-role honors a custom deeper rung" :orchestrator
+         (c/rescue-role (assoc base :escalation {:ladder [:repair :orchestrator]})))
+  (check "rescue-role nil when no rung is configured" nil
+         (c/rescue-role (assoc base :escalation {:ladder [:nonexistent]}))))
+
 (println "ALL CONFIG TESTS PASSED")
 (shutdown-agents)

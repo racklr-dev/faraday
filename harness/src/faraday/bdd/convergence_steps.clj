@@ -107,4 +107,36 @@
                         (str "disobedience note lacks the tool name: " (pr-str (:dnote @ctx)))) true)]
    [#"^And the disobedience note says the task is left open$"
     (fn [] (assert! (str/includes? (:dnote @ctx) "left open")
-                    (str "disobedience note lacks the open-task statement: " (pr-str (:dnote @ctx)))) true)]])
+                    (str "disobedience note lacks the open-task statement: " (pr-str (:dnote @ctx)))) true)]
+   ;; -- rescue-decision ------------------------------------------------------------
+   [#"^Given a rescue at depth ([0-9]+)$"
+    (fn [d] (swap! ctx assoc :rdepth (Integer/parseInt d)) true)]
+   [#"^And a rescue call is configured$"
+    (fn [] (swap! ctx assoc :rcall? true) true)]
+   [#"^And no rescue call is configured$"
+    (fn [] (swap! ctx assoc :rcall? false) true)]
+   [#"^When I decide the rescue$"
+    (fn [] (swap! ctx assoc :rd (cg/rescue-decision (:rdepth @ctx) (boolean (:rcall? @ctx)))) true)]
+   [#"^Then the rescue decision is :([a-z]+)$"
+    (fn [kw] (assert! (= (keyword kw) (:rd @ctx))
+                      (str "rescue decision: " (pr-str (:rd @ctx)))) true)]
+   ;; -- corrective-brief -------------------------------------------------------------
+   [#"^Given a corrective brief for :([a-z-]+) with diagnosis ([0-9]+)$"
+    (fn [g n] (swap! ctx assoc :guard (keyword g) :diag (Integer/parseInt n)) true)]
+   [#"^When I build the brief$"
+    (fn [] (swap! ctx assoc :brief (cg/corrective-brief (:guard @ctx) (:diag @ctx))) true)]
+   [#"^Then the brief names ([0-9]+) calls$"
+    (fn [n] (assert! (str/includes? (:brief @ctx) (str n " calls"))
+                     (str "brief lacks the diagnosis: " (pr-str (:brief @ctx)))) true)]
+   [#"^And the brief says the reading phase is over$"
+    (fn [] (assert! (str/includes? (:brief @ctx) "reading phase is over")
+                    (str "brief lacks the demand: " (pr-str (:brief @ctx)))) true)]
+   [#"^Then the brief says finish the work$"
+    (fn [] (assert! (str/includes? (:brief @ctx) "Finish the work")
+                    (str "brief lacks the demand: " (pr-str (:brief @ctx)))) true)]
+   ;; -- default-rescue-turns ----------------------------------------------------------
+   [#"^When I read the default rescue turns$"
+    (fn [] (swap! ctx assoc :rt cg/default-rescue-turns) true)]
+   [#"^Then the default rescue turns is ([0-9]+)$"
+    (fn [n] (assert! (= (Integer/parseInt n) (:rt @ctx))
+                     (str "rescue turns: " (pr-str (:rt @ctx)))) true)]])
