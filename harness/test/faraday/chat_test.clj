@@ -478,16 +478,24 @@
   (tui/frame!)
   (tui/press! 104)   ; h
   (tui/press! 10)    ; enter
-  ;; the turn runs on a worker thread: poll until the run_jolt result has
-  ;; rendered (a fixed sleep raced the thread and flaked under load)
+  ;; the turn runs on a worker thread: poll until the executor has been called
+  ;; (the contract itself), then drain so the result band renders. The old wait
+  ;; on the screen text raced: ANY "1" matches it - the ctx counter alone paints
+  ;; "2.1k" before the turn's exec lands, and the newer glimmer-tui paints the
+  ;; footer faster, so the poll exited at i=0 with the exec still in flight.
   (loop [i 0]
     (tui/drain!) (tui/frame!)
-    (when (and (< i 40) (not (str/includes? (apply str (scr/lines screen)) "1")))
+    (when (and (< i 40) (empty? @exec-names))
       (Thread/sleep 50)
       (recur (inc i))))
   (check "run_jolt routes to the executor" ["run_jolt"] @exec-names)
+  (loop [i 0]
+    (tui/drain!) (tui/frame!)
+    (when (and (< i 40) (not (str/includes? (apply str (scr/lines screen)) "exit 0")))
+      (Thread/sleep 50)
+      (recur (inc i))))
   (check "run_jolt result reaches the transcript" true
-         (str/includes? (apply str (scr/lines screen)) "1")))
+         (str/includes? (apply str (scr/lines screen)) "exit 0")))
 
 ;; -- scroll: arrows/page keys scroll the transcript even though the composer
 ;; -- is always focused; a long transcript overflows and auto-pins to the bottom

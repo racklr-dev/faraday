@@ -38,7 +38,7 @@
 
         racklr-dev/glimmer-tui
         {:git/url "https://github.com/racklr-dev/glimmer-tui"
-         :git/sha "bad52250f8f50957af38fd8afda53417436385b5"}
+         :git/sha "b95589ff1db6e6fce23fca6472232ae7a221909b"}
 
         racklr-dev/faraday-agent
         {:local/root "../agent"}
