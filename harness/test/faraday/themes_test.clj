@@ -3,6 +3,7 @@
 ;; Hermetic: every section binds a temp settings file and themes dir.
 (ns faraday.themes-test
   (:require [faraday.themes :as themes]
+            [clojure.data.json :as json]
             [clojure.string :as str]))
 
 (defn check [label expected got]
@@ -150,6 +151,42 @@
               (neg? (compare (themes/heading-band 6) (themes/heading-band 1))))
   (check "level 0 clamps to h1" (themes/heading-band 1) (themes/heading-band 0))
   (check "level 9 clamps to h6" (themes/heading-band 6) (themes/heading-band 9)))
+
+;; -- select!: validate, persist, reload (Phase 1.3 named themes) ------------
+;; The locals sf/d are the same objects the bindings install — reading the
+;; dynamic vars back in the body would put them in head position, which jolt
+;; (Lisp-1) tries to CALL.
+(let [sf (tmp-file ".json" "{}")
+      d (tmp-dir)]
+  (binding [themes/*settings-file* sf
+            themes/*themes-dir* d
+            themes/*system-appearance* :dark]
+    ;; a valid built-in name persists and takes effect immediately
+    (themes/select! "tungsten")
+    (check "select! persists the theme leaf"
+           "tungsten" (:theme (json/read-str (slurp sf) :key-fn keyword)))
+    (check "select! reloads: tungsten user is orange" "#fb923c" (themes/color :user))
+    ;; a user pack selects by its file name
+    (spit (java.io.File. d "night.toml") "[dark]\nuser = \"#010203\"\n")
+    (themes/select! "night")
+    (check "select! picks a user pack" "#010203" (themes/color :user))
+    (check "select! persisted the user pack"
+           "night" (:theme (json/read-str (slurp sf) :key-fn keyword)))
+    ;; other settings keys survive the read-modify-write
+    (spit sf (json/write-str {:chat {:wrap 99}}))
+    (themes/select! "tungsten")
+    (let [m (json/read-str (slurp sf) :key-fn keyword)]
+      (check "select! preserves other keys" 99 (get-in m [:chat :wrap]))
+      (check "select! wrote the theme alongside" "tungsten" (:theme m)))
+    ;; an unknown name throws, lists the available ones, and changes nothing
+    (let [before (slurp sf)
+          thrown (try (themes/select! "nope") nil
+                      (catch Exception e e))]
+      (check-true "select! rejects an unknown name" (some? thrown))
+      (check-true "the rejection lists available themes"
+                  (boolean (re-find "tungsten" (ex-message thrown))))
+      (check "a rejected select! leaves the file untouched" before (slurp sf)))))
+
 
 (println "ALL THEMES TESTS PASSED")
 (shutdown-agents)

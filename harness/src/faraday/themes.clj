@@ -268,6 +268,28 @@
   [role]
   (parse-color (get-in (or @theme (reload!)) [(appearance) role])))
 
+(defn select!
+  "Validate `name` against the available themes, persist it as the settings'
+  :theme leaf, and reload — the next paint uses the new palette. An unknown
+  name throws with the available ones listed and the settings file is never
+  touched. Other settings keys survive the read-modify-write. Returns the
+  resolved pack (as reload! does)."
+  [name]
+  (let [name (str name)
+        avail (available)]
+    (when-not (contains? avail name)
+      (throw (ex-info (str "unknown theme \"" name "\"; available: "
+                           (str/join ", " (sort avail)))
+                      {:theme name :available (sort avail)})))
+    (let [path (or *settings-file* (default-settings-file))
+          f (java.io.File. path)
+          cur (try (json/read-str (slurp path) :key-fn keyword)
+                   (catch Exception _ {}))]
+      (when-not (.exists f)
+        (when-let [parent (.getParentFile f)] (.mkdirs parent)))
+      (spit path (json/write-str (assoc cur :theme name) :pretty true)))
+    (reload!)))
+
 (defn- hex-rgb [s]
   (let [s (str/replace (str s) "#" "")]
     [(Integer/parseInt (subs s 0 2) 16)
