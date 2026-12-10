@@ -6,10 +6,11 @@
 ;; glimmer-tui pin must name a commit that HAS that surface: 097499f (2026-11-25)
 ;; added terminal.clj (copy!/notify!/detect!/emit!), 6c08ed5 the alternate-screen
 ;; lifecycle, beb0065 the selection region, 0c2b93d the frame lane, 5035b1b the
-;; mouse-tracking fold, 5d758c6 the jolt 0.8.34 min-version floor. bad5225
-;; predates terminal.clj: the copy path only resolved through a stale
-;; ~/.jolt/aot-cache entry, and a clean classpath would fail. Red-first: this
-;; fails until the pin is bumped.
+;; mouse-tracking fold, 5d758c6 the jolt 0.8.34 min-version floor, 553446c the
+;; frame-lines :lines-thunk fix (pointer selection counted the uncalled :lines
+;; fn on a mouse click otherwise). bad5225 predates terminal.clj: the copy path
+;; only resolved through a stale ~/.jolt/aot-cache entry, and a clean classpath
+;; would fail. Red-first: this fails until the pin is bumped.
 ;; Bump discipline: when a pin bump is deliberate (new fork components), update
 ;; the expected sha in the SAME commit, and extend the surface checks with
 ;; whatever the new components expose.
@@ -34,7 +35,7 @@
 (let [deps (read-string (slurp "deps.edn"))
       sha (get-in deps [:deps 'racklr-dev/glimmer-tui :git/sha])]
   (check "the glimmer-tui pin carries the terminal-protocol surface"
-         "5d758c622af732c894c3065fc4065becb60a4ba2"
+         "553446c70853585509aad49e8eb5986b7cb7b1af"
          sha)
   ;; Phase 1.1: the console lifecycle no longer prints ?1049 by hand — the fork
   ;; owns entering and leaving the alternate screen — so the pin must carry the
