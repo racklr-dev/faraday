@@ -28,6 +28,7 @@
             [faraday.memory :as memory]
             [faraday.memo :as memo]
             [faraday.harness :as h]
+            [db.sqlite :as sql]
             [faraday.harness.boot-heal :as boot-heal]
             [faraday.harness.image :as image]
             [faraday.harness.scan :as scan]
@@ -58,7 +59,8 @@
             [faraday.bdd.status-steps :as status-steps]
             [faraday.bdd.thought-steps :as thought-steps]
             [faraday.bdd.batching-steps :as batching-steps]
-            [faraday.bdd.headless-steps :as headless-steps]))
+            [faraday.bdd.headless-steps :as headless-steps]
+            [faraday.bdd.sandbox-steps :as sandbox-steps]))
 
 (def pending! g/pending!)
 (def assert! g/assert!)
@@ -582,6 +584,13 @@
    [#"^Then the task status is (.+)$"
     (fn [status] (assert! (= status (:status (h/task (:hd @ctx) (:id (:task @ctx)))))
                           (str "task status is " (:status (h/task (:hd @ctx) (:id (:task @ctx)))))))]
+   [#"^When I age the task (\d+) days$"
+    (fn [days]
+      (let [old (-> (java.time.Instant/now) (.minus (java.time.Duration/ofDays (parse-long! days))) .toString)]
+        (sql/query (get-in @ctx [:hd :conn]) "update tasks set updated_at = ? where id = ?" [old (:id (:task @ctx))])
+        true))]
+   [#"^When I migrate stale tasks$"
+    (fn [] (h/migrate-stale-tasks! (:hd @ctx) (:project-id @ctx) 14) true)]
 
    ;; ---- image: snapshot / restore round-trip ----
    [#"^When I snapshot the value (.+)$"
@@ -843,4 +852,4 @@
   (str/replace s #"^\^(Given|When|Then) " "^(?:Given|When|Then|And) "))
 
 (def defs
-  (mapv (fn [[pat f]] [(re-pattern (any-kw (str pat))) f]) (reduce into raw-defs [llm-steps/defs models-steps/defs guard-steps/defs webfetch-steps/defs grep-steps/defs ensemble-steps/defs tui-steps/defs mycelium-steps/defs convergence-steps/defs status-steps/defs thought-steps/defs batching-steps/defs headless-steps/defs terminal-steps/defs])))
+  (mapv (fn [[pat f]] [(re-pattern (any-kw (str pat))) f]) (reduce into raw-defs [llm-steps/defs models-steps/defs guard-steps/defs webfetch-steps/defs grep-steps/defs ensemble-steps/defs tui-steps/defs mycelium-steps/defs convergence-steps/defs status-steps/defs thought-steps/defs batching-steps/defs headless-steps/defs sandbox-steps/defs terminal-steps/defs])))

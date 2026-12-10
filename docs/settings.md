@@ -108,6 +108,33 @@ a guest glibc.
 Two flat spellings also work for backward compatibility: `sandbox_nix_flake`
 and `sandbox_apk_packages` (top-level) are merged into the `sandbox` object.
 
+### `sandbox.memory_mib` / `sandbox.cpus` — the guest's allocation
+
+The microVM's RAM and vCPU count, handed to libkrun when the guest boots:
+
+```json
+{ "sandbox": { "memory_mib": 2048, "cpus": 2 } }
+```
+
+Both are **boot-time** settings. libkrun sets guest RAM inside its boot call and
+has no resize, hotplug or balloon, so changing memory re-boots the guest and
+loses its in-VM state. The agent can do that itself with the `sandbox_memory`
+tool (`sandbox_memory {:memory-mib 4096}`), and `sandbox_status` reports what the
+running guest actually has.
+
+The range is 256 to 8192 MiB by default. A value outside it, or not a whole
+number, is refused by name rather than clamped, because a silently smaller guest
+is worse than a clear error. Raise the ceiling per operator with
+`sandbox.max_memory_mib` when the host has the memory to spare:
+
+```json
+{ "sandbox": { "memory_mib": 12000, "max_memory_mib": 16384 } }
+```
+
+Leave `memory_mib` unset and the guest boots at jolt-microvm's 512 MiB default,
+which carries shell work but not compiling a large Clojure dependency at load
+time.
+
 ## Field reference
 
 ### `providers`
@@ -203,6 +230,10 @@ The sandbox extension surface.
 |---|---|---|
 | `apk_packages` | string[] | extra alpine packages installed in the VM, e.g. `[python3]` |
 | `nix_flake` | string | flake devShell layered in, e.g. `.#default` — see above |
+| `memory_mib` | integer | guest RAM in MiB, 256..8192 by default; boot-time, so a change re-boots the VM |
+| `cpus` | integer | guest vCPUs, 1..64; also boot-time |
+| `max_memory_mib` | integer | the ceiling a `memory_mib` ask is judged against (default 8192) |
+| `egress` | object | the outbound allow-list — see above |
 
 ### `proposer`
 

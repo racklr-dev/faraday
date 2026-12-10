@@ -31,6 +31,7 @@ which feature, and which test files still lack a feature (the gap backlog).
 | convergence.feature | harness/test/faraday/convergence_test.clj |
 | status.feature | harness/test/faraday/status_test.clj |
 | thought.feature | harness/test/faraday/thought_test.clj |
+| sandbox_memory.feature | harness/test/faraday/sandbox_memory_test.clj |
 | batching.feature | harness/test/faraday/batching_test.clj |
 | headless.feature | harness/test/faraday/headless_test.clj |
 
