@@ -258,6 +258,13 @@
                       {:dark base :light base}))
     @theme))
 
+(defn current []
+  "The name of the live theme: what settings select, after the same fallback
+  reload! applies — an unusable selection reports tungsten. The theme picker
+  marks this row as live."
+  (let [want (or (str-val (:theme (read-settings))) "tungsten")]
+    (if (resolve-pack want #{}) want "tungsten")))
+
 (defn appearance []
   "The active mode: :dark or :light."
   (or @mode (do (reload!) @mode)))

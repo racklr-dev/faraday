@@ -26,21 +26,17 @@
   (binding [themes/*themes-dir* d
             themes/*settings-file* (tmp-file ".json" "{}")
             themes/*system-appearance* :dark]
-    (check "rows lists the built-in tungsten"
-           [{:label "tungsten" :id "tungsten" :value nil}]
-           (tp/rows nil))
-    (check "rows marks the live theme"
-           [{:label "tungsten" :id "tungsten" :value "live"}]
-           (tp/rows "tungsten"))
-    (check "a different current theme marks nothing on tungsten"
-           [{:label "tungsten" :id "tungsten" :value nil}]
-           (tp/rows "other"))
+    (let [r (tp/rows nil)]
+      (check "rows list the built-in tungsten" "tungsten" (:label (first r)))
+      (check "rows carry an id" "tungsten" (:id (first r)))
+      (check "no current marks nothing" nil (:value (first r)))
+      (check "rows carry preview swatches" true (vector? (:swatches (first r)))))
+    (check "rows mark the live theme" "live" (:value (first (tp/rows "tungsten"))))
+    (check "a different current marks nothing" nil (:value (first (tp/rows "other"))))
     ;; a user pack joins the list, sorted by name
     (spit (java.io.File. d "night.toml") "[dark]\nuser = \"#010203\"\n")
     (check "rows include a user theme, sorted by name"
-           [{:label "night" :id "night" :value nil}
-            {:label "tungsten" :id "tungsten" :value nil}]
-           (tp/rows nil))))
+           ["night" "tungsten"] (mapv :label (tp/rows nil)))))
 
 ;; -- swatches: the selected theme's key colours for the preview lane ---------
 (let [d (tmp-dir)]

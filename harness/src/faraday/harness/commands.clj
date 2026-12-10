@@ -75,6 +75,8 @@
         :action-id :status :headless? true)
    (cmd "/task" [] :input "Taskboard actions: add, list, start, close, show."
         :action-id :task :placeholder "add|list|start|close|show ...")
+   (cmd "/theme" [] :dialog "Pick a colour theme."
+        :sheet-id :theme)
    (cmd "/think" ["/effort" "/reasoning" "/thinking"] :dialog "The model's reasoning rungs."
         :sheet-id :effort :headless? true)
    (cmd "/tree" ["/agents" "/checkpoints"] :dialog "The agent fanout tree."

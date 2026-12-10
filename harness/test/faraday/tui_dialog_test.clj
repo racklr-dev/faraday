@@ -83,6 +83,19 @@
     (check "Esc clears a standing query without closing" true (str/includes? text "esc close"))
     (check "the cleared query shows the full list again" true (str/includes? text "/clear"))))
 
+;; -- /theme opens the theme picker (Phase 2 #4) ------------------------------
+;; The command resolves to the :theme sheet, which builds its rows from the
+;; theme foundation. Proves the wiring end to end: the dialog opens over the
+;; built-in theme.
+(let [screen (scr/buffer-screen 60 30)]
+  (mount! screen)
+  (doseq [code [47 116 104 101 109 101]] (tui/press! code) (tui/frame!))
+  (tui/press! 10)
+  (tui/frame!)
+  (let [text (screen-text screen)]
+    (check "the theme picker opens" true (str/includes? text "themes"))
+    (check "the theme picker lists the built-in theme" true (str/includes? text "tungsten"))))
+
 ;; -- navigate and activate ----------------------------------------------------
 (let [screen (scr/buffer-screen 60 30)
       root (mount! screen)]

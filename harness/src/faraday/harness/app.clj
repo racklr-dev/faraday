@@ -31,6 +31,7 @@
             [faraday.harness.stream :as stream]
             [faraday.harness.terminal :as term]
             [faraday.harness.taskboard :as taskboard]
+            [faraday.harness.theme-picker :as theme-picker]
             [faraday.harness.tools :as tools]
             [faraday.harness.turn :as turn]
             [faraday.harness.cells :as cells]
@@ -731,6 +732,11 @@
                             {:kind :effort
                              :items (effort-rows)
                              :selected 0 :filter "" :tab 0})
+            :theme (reset! dialog
+                            {:kind :theme
+                             :title "themes"
+                             :items (theme-picker/rows (themes/current))
+                             :selected 0 :filter "" :tab 0})
             :memory (reset! dialog
                             {:kind :memory
                              :items (if (seq facts)
@@ -1091,6 +1097,10 @@
                 (close-dialog!)
                 (when (= :confirm choice)
                   (when-let [f (:on-confirm @dialog)] (f))))
+              :theme
+              (do (themes/select! (:id it))
+                  (close-dialog!)
+                  (flash! (str "theme → " (:id it))))
               ;; default: help and any sheet whose rows carry a :command
               (do (close-dialog!)
                   (when-let [c (:command it)]

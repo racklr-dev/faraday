@@ -175,4 +175,24 @@
       (check "the confirm view renders the cancel row" true
              (some #(str/includes? % "cancel") labels)))))
 
+;; -- swatch rows: a row carrying :swatches paints its colours inline --------
+(defn- hiccup-attrs [k x acc]
+  (cond
+    (nil? x) acc
+    (string? x) acc
+    (map? x) (if-let [v (k x)] (conj acc v) acc)
+    (sequential? x) (reduce (fn [a e] (hiccup-attrs k e a)) acc x)
+    :else acc))
+(let [sf (doto (java.io.File/createTempFile "dlg-swatch" ".json") (spit "{}"))]
+  (binding [themes/*settings-file* sf
+            themes/*system-appearance* :dark]
+    (let [st {:title "themes"
+              :items [{:label "tungsten"
+                       :swatches [[:canvas "#112233"] [:user "#fb923c"]]}]
+              :selected 0 :filter "" :filter? false
+              :on-key (constantly false) :on-close (constantly nil)}
+          bgs (hiccup-attrs :bg (dlg/dialog-view st) [])]
+      (check "a swatch row paints its canvas swatch" true (boolean (some #{"#112233"} bgs)))
+      (check "a swatch row paints its user swatch" true (boolean (some #{"#fb923c"} bgs))))))
+
 (println "ALL DIALOG TESTS PASSED")

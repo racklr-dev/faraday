@@ -194,7 +194,8 @@
         name-w (min (quot inner 2)
                     (reduce max 0 (map (comp count row-name) items)))
         colw (max 8 (- inner name-w 2))]
-    (mapv (fn [it] {:label (format-row-wrapped it name-w colw 2)}) items)))
+    (mapv (fn [it] {:label (format-row-wrapped it name-w colw 2)
+                    :swatches (:swatches it)}) items)))
 
 ;; -- key mapping --------------------------------------------------------------
 (defn key-action
@@ -287,14 +288,22 @@
   nil)
 
 ;; -- the view ----------------------------------------------------------------
-  (defn- row-hiccup [line selected?]
+  (defn- swatch-cell [color]
+    ;; one colour swatch: a couple of cells washed in the role colour, falling
+    ;; back to the canvas when the role is transparent
+    [:label {:label "  " :bg (or color (themes/color :canvas))}])
+
+  (defn- row-hiccup [line selected? swatches]
   [:hbox {:hexpand true :spacing 0 :padding [0 1]}
    [:label {:label " "
              :bg (if selected? (themes/color :selection) (themes/color :canvas))}]
    [:label {:label line
             :color (if selected? (themes/color :accent) (themes/color :body))
             :bold selected?
-            :bg (themes/color :canvas)}]])
+            :bg (themes/color :canvas)}]
+   (when (seq swatches)
+     (into [:hbox {:spacing 0}]
+           (map (fn [[_role color]] (swatch-cell color)) swatches)))])
 
 (defn dialog-view
   "Pure hiccup for a nodecode-style modal dialog. `st` carries :title :items
@@ -332,7 +341,7 @@
        (if (seq shown)
          (into [:vbox {:spacing 0}]
                (map-indexed (fn [i line]
-                              (row-hiccup (:label line) (= (+ start i) selected)))
+                              (row-hiccup (:label line) (= (+ start i) selected) (:swatches line)))
                             shown))
          [:label {:label "  no matching rows" :color (themes/color :muted) :dim true}])
        (when footer
