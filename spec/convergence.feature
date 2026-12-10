@@ -48,3 +48,59 @@ Feature: Convergence guards - stop the read-marathon thrash
     Given a transcript ending read, read, read
     When I count the trailing no-progress streak
     Then the no-progress streak is 3
+
+    @covered-by faraday.harness.convergence/stall-action
+  Scenario: a streak below the max stall keeps the loop going
+    Given a stall decision context progressed true streak 2 nudges 0
+    When I decide the stall action with a max stall of 3
+    Then the stall action is :none
+
+    @covered-by faraday.harness.convergence/stall-action
+  Scenario: a drifted agent with escapes left gets a nudge to act
+    Given a stall decision context progressed true streak 3 nudges 0
+    When I decide the stall action with a max stall of 3
+    Then the stall action is :nudge
+
+    @covered-by faraday.harness.convergence/stall-action
+  Scenario: once the escapes are spent the stall branch forces the final answer
+    Given a stall decision context progressed true streak 3 nudges 2
+    When I decide the stall action with a max stall of 3
+    Then the stall action is :force
+
+    @covered-by faraday.harness.convergence/stall-action
+  Scenario: an agent that never progressed is left to the read cap and budget
+    Given a stall decision context progressed false streak 5 nudges 0
+    When I decide the stall action with a max stall of 3
+    Then the stall action is :none
+
+    @covered-by faraday.harness.convergence/stall-nudge-note
+  Scenario: the stall nudge names the idle calls and demands the edit
+    Given a stall decision context progressed true streak 4 nudges 0
+    When I build the stall nudge note
+    Then the stall nudge note names 4 idle calls
+    And the stall nudge note tells the agent to make the edit
+
+    @covered-by faraday.harness.convergence/force-final-text
+  Scenario: a done action becomes the force-final text
+    Given the model gave a done answer
+    When I take the force-final text
+    Then the force-final text is the done answer
+
+    @covered-by faraday.harness.convergence/force-final-text
+  Scenario: a plain-text reply becomes the force-final text
+    Given the model gave a plain text answer
+    When I take the force-final text
+    Then the force-final text is the plain reply
+
+    @covered-by faraday.harness.convergence/force-final-text
+  Scenario: a tool call instead of an answer yields no force-final text
+    Given the model disobeyed by calling board
+    When I take the force-final text
+    Then the force-final text is nothing
+
+    @covered-by faraday.harness.convergence/disobedience-note
+  Scenario: the disobedience note names the tool the agent kept reaching for
+    Given the model disobeyed by calling board
+    When I build the disobedience note
+    Then the disobedience note names board
+    And the disobedience note says the task is left open

@@ -13,7 +13,8 @@
   the laws and the BDD feature can drive them on fixture transcripts. The loop
   owns the streak incrementally (its :stall); these fns own the decisions and
   the streak semantics (trailing-no-progress-streak is the spec of that counter)."
-  {:owner "allen-munsch" :license "EPL-2.0"})
+  {:owner "allen-munsch" :license "EPL-2.0"}
+  (:require [clojure.string :as str]))
 
 (def default-read-cap
   "Consecutive no-progress tool calls before the loop forces convergence. 30 is
@@ -73,3 +74,60 @@
     (if (and (seq es) (not (progress-fn (first es))))
       (recur (rest es) (inc n))
       n)))
+
+(def default-stall-escapes
+  "How many 'make the edit now' nudges the stall branch gives a drifted agent
+  before it force-finals. Each nudge hands the agent back a fresh max-stall
+  window to ACT (edit/verify) instead of ending the turn immediately — a weak
+  model that was about to give up gets a chance to finish. Bounded so it cannot
+  loop forever."
+  2)
+
+(defn stall-action
+  "What the loop does when an agent that already progressed drifts back into
+  reading (stall >= max-stall). :none until it drifts; :nudge to hand it a
+  'make the edit now' turn (allowing it to ACT) while it has escapes left; :force
+  (end the turn) once the escapes are spent. Pure — the loop owns the counters."
+  ([progressed? streak] (stall-action progressed? streak 3 0 default-stall-escapes))
+  ([progressed? streak max-stall nudges escape-limit]
+   (cond
+     (not progressed?) :none
+     (< streak max-stall) :none
+     (< nudges escape-limit) :nudge
+     :else :force)))
+
+(defn stall-nudge-note
+  "The user-turn message the stall branch injects to hand a drifted agent a
+  chance to ACT: it made progress, then drifted into reading — stop and make the
+  edit/verification now, or state the blocker. Pure."
+  [streak]
+  (str "You made progress, then " streak " more calls changed nothing — you are "
+       "re-reading instead of acting. STOP reading. In your very next tool call, "
+       "make the edit or run the verification you have been preparing. If you "
+       "truly cannot proceed, say plainly what is blocking you — do not read "
+       "another file."))
+
+(defn force-final-text
+  "The text to emit for a force-final, or nil when the model gave no usable
+  answer: its :done value, or its plain-text reply. nil also when it DISOBEYED
+  (tried to call tools instead of answering) — the caller then retries once and
+  falls back to disobedience-note. Pure over the parsed action + raw reply."
+  [action resp]
+  (cond
+    (and action (:done action)) (let [d (:done action)] (if (string? d) d (pr-str d)))
+    (or (:tool-call action) (:tool-calls action)) nil
+    (and (string? resp) (seq (str/trim resp))) (str/trim resp)
+    :else nil))
+
+(defn disobedience-note
+  "The honest fallback when the model refused to give a final answer even after
+  the retry — it kept trying to call tools (or went silent) at the convergence
+  guard. Names the tool it kept reaching for so the operator sees the intent,
+  instead of the canned 'ran out of tool turns'. Pure."
+  [action]
+  (let [name (or (get-in action [:tool-call :name])
+                 (get-in action [:tool-calls 0 :name]))]
+    (str "Stopped at the convergence guard — the agent did not give its final "
+         "answer" (when name (str " (it kept reaching for " name ")"))
+         ". It did not complete the task; what it found is in the transcript "
+         "above, and the task is left open.")))

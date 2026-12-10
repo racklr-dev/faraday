@@ -56,4 +56,55 @@
     (fn [] (swap! ctx assoc :computed (cg/trailing-no-progress-streak (:entries @ctx) progress-entry?)) true)]
    [#"^Then the no-progress streak is ([0-9]+)$"
     (fn [n] (assert! (= (Integer/parseInt n) (:computed @ctx))
-                     (str "streak: " (pr-str (:computed @ctx)))) true)]])
+                     (str "streak: " (pr-str (:computed @ctx)))) true)]
+   ;; -- stall-action ------------------------------------------------------------
+   [#"^Given a stall decision context progressed ([a-z]+) streak ([0-9]+) nudges ([0-9]+)$"
+    (fn [prog n k] (swap! ctx assoc :progressed? (= "true" prog)
+                                      :streak (Integer/parseInt n)
+                                      :nudges (Integer/parseInt k)) true)]
+   [#"^When I decide the stall action with a max stall of ([0-9]+)$"
+    (fn [m] (swap! ctx assoc :sa (cg/stall-action (:progressed? @ctx) (:streak @ctx)
+                                                  (Integer/parseInt m) (:nudges @ctx)
+                                                  cg/default-stall-escapes)) true)]
+   [#"^Then the stall action is :([a-z]+)$"
+    (fn [kw] (assert! (= (keyword kw) (:sa @ctx))
+                      (str "stall action: " (pr-str (:sa @ctx)))) true)]
+   ;; -- stall-nudge-note ----------------------------------------------------------
+   [#"^When I build the stall nudge note$"
+    (fn [] (swap! ctx assoc :snote (cg/stall-nudge-note (:streak @ctx))) true)]
+   [#"^Then the stall nudge note names ([0-9]+) idle calls$"
+    (fn [n] (assert! (str/includes? (:snote @ctx) (str n " more calls"))
+                     (str "stall nudge lacks the streak: " (pr-str (:snote @ctx)))) true)]
+   [#"^And the stall nudge note tells the agent to make the edit$"
+    (fn [] (assert! (and (str/includes? (:snote @ctx) "STOP reading")
+                         (str/includes? (:snote @ctx) "make the edit"))
+                    (str "stall nudge lacks the demand: " (pr-str (:snote @ctx)))) true)]
+   ;; -- force-final-text ---------------------------------------------------------
+   ;; fixture steps hardcode the model's reply: the point is the fn's extraction,
+   ;; not the transport.
+   [#"^Given the model gave a done answer$"
+    (fn [] (swap! ctx assoc :action {:done "the fix is in file.clj"} :resp nil) true)]
+   [#"^Given the model gave a plain text answer$"
+    (fn [] (swap! ctx assoc :action nil :resp "here is what I found") true)]
+   [#"^Given the model disobeyed by calling ([a-z_]+)$"
+    (fn [name] (swap! ctx assoc :action {:tool-call {:name name}} :resp nil) true)]
+   [#"^When I take the force-final text$"
+    (fn [] (swap! ctx assoc :ft (cg/force-final-text (:action @ctx) (:resp @ctx))) true)]
+   [#"^Then the force-final text is the done answer$"
+    (fn [] (assert! (= "the fix is in file.clj" (:ft @ctx))
+                    (str "force-final text: " (pr-str (:ft @ctx)))) true)]
+   [#"^Then the force-final text is the plain reply$"
+    (fn [] (assert! (= "here is what I found" (:ft @ctx))
+                    (str "force-final text: " (pr-str (:ft @ctx)))) true)]
+   [#"^Then the force-final text is nothing$"
+    (fn [] (assert! (nil? (:ft @ctx))
+                    (str "force-final text should be nil: " (pr-str (:ft @ctx)))) true)]
+   ;; -- disobedience-note ---------------------------------------------------------
+   [#"^When I build the disobedience note$"
+    (fn [] (swap! ctx assoc :dnote (cg/disobedience-note (:action @ctx))) true)]
+   [#"^Then the disobedience note names ([a-z_]+)$"
+    (fn [name] (assert! (str/includes? (:dnote @ctx) name)
+                        (str "disobedience note lacks the tool name: " (pr-str (:dnote @ctx)))) true)]
+   [#"^And the disobedience note says the task is left open$"
+    (fn [] (assert! (str/includes? (:dnote @ctx) "left open")
+                    (str "disobedience note lacks the open-task statement: " (pr-str (:dnote @ctx)))) true)]])

@@ -87,4 +87,65 @@
   ;; the dedup refusal is an :error result; the turn still terminates (busy? cleared)
   (check "the dedup-escalation turn terminated" false (boolean (get state :busy))))
 
+;; -- stall-action -----------------------------------------------------------------
+(check "stall-action below max-stall keeps going" :none (cg/stall-action true 2 3 0 2))
+(check "stall-action at max-stall with escapes nudges" :nudge (cg/stall-action true 3 3 0 2))
+(check "stall-action with escapes spent forces" :force (cg/stall-action true 3 3 2 2))
+(check "stall-action never nudges an agent that never progressed" :none (cg/stall-action false 5 3 0 2))
+(check "default stall escapes is 2" 2 cg/default-stall-escapes)
+
+;; -- stall-nudge-note ---------------------------------------------------------------
+(check "stall nudge names the idle calls" true
+       (clojure.string/includes? (cg/stall-nudge-note 4) "4 more calls"))
+(check "stall nudge demands stopping the reading" true
+       (clojure.string/includes? (cg/stall-nudge-note 4) "STOP reading"))
+(check "stall nudge demands the edit" true
+       (clojure.string/includes? (cg/stall-nudge-note 4) "make the edit"))
+
+;; -- force-final-text -----------------------------------------------------------------
+(check "force-final-text takes the done value" "the fix is in"
+       (cg/force-final-text {:done "the fix is in"} nil))
+(check "force-final-text takes a plain-text reply" "here is what I found"
+       (cg/force-final-text nil "here is what I found"))
+(check "force-final-text yields nothing when the model disobeyed" nil
+       (cg/force-final-text {:tool-call {:name "board"}} nil))
+(check "force-final-text yields nothing on silence" nil (cg/force-final-text nil nil))
+
+;; -- disobedience-note -----------------------------------------------------------------
+(check "disobedience note names the tool reached for" true
+       (clojure.string/includes? (cg/disobedience-note {:tool-call {:name "board"}}) "board"))
+(check "disobedience note says the task is left open" true
+       (clojure.string/includes? (cg/disobedience-note {:tool-call {:name "board"}}) "left open"))
+(check "disobedience note survives a no-name action" true
+       (clojure.string/includes? (cg/disobedience-note nil) "convergence guard"))
+
+;; -- APPLICATION PATH: a drifted agent gets bounded nudges to act ---------------------
+;; One edit (progress), then a read marathon. The stall branch must NOT force-final
+;; immediately: it hands back a bounded number of 'make the edit now' windows,
+;; and only after those escapes are spent does it end the turn. The fake model
+;; watches for the nudge note among its messages.
+(let [counter (atom 0)
+      nudges (atom 0)
+      state (atom {})
+      call (fn [msgs]
+             (let [n (swap! counter inc)
+                   hits (count (filter (fn [m] (clojure.string/includes? (str (:content m)) "STOP reading")) msgs))]
+               (when (> hits @nudges)
+                 (reset! nudges hits))
+               (do (if (= 1 n)
+                     {:tool-call {:name "edit_file" :args {:path "fix.clj"}}}
+                     {:tool-call {:name "read_file" :args {:path (str "f" n ".txt")}}}))))
+      exec (fn [name _args]
+             (if (= "edit_file" name)
+               {:status :ok :stdout "edited" :progress? true}
+               {:status :ok :stdout "content" :stderr ""}))]
+  (turn/run-turn! {:call call :exec exec :system "you are an agent"
+                   :max-turns 100 :read-cap 50 :max-stall 2}
+                  state [{:role :user :content "fix the bug"}])
+  (check "the drifted turn terminated" false (boolean (get state :busy)))
+  (check "the stall branch nudged the agent to act before forcing" true (>= @nudges 2))
+  (check "the nudges are bounded, not an infinite loop" true (<= @nudges 2))
+  (check "the drifted turn ended well before max-turns" true (< @counter 20))
+  (println (str "  (drifted model made " @counter " calls, saw " @nudges " act-nudges)")))
+
 (println "ALL PASS convergence_test")

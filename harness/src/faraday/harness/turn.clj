@@ -239,12 +239,16 @@
                                   "{:done \"...\"} or plain text; do not call tools.")})
         resp (try (call msgs) (catch Exception _ nil))
         action (if (string? resp) (parse-action resp) resp)
-        done? (and action (:done action))
-        tool? (or (:tool-call action) (:tool-calls action))
-        text (cond
-               done? (let [d (:done action)] (if (string? d) d (pr-str d)))
-               (and (not tool?) (string? resp) (seq (str/trim resp))) (str/trim resp)
-               :else "I ran out of tool turns before reaching an answer.")]
+        text (or (cg/force-final-text action resp)
+                 ;; no usable answer — the model disobeyed (called a tool) or went
+                 ;; silent. Retry once with a harder instruction before falling back.
+                 (let [retry-msgs (conj (build-messages system es)
+                                        {:role "user"
+                                         :content (str reason " You tried to call a tool instead of answering. Reply with PLAIN TEXT or {:done \"...\"} ONLY - no tool calls. What did you find, and what is the next concrete step?")})
+                       resp2 (try (call retry-msgs) (catch Exception _ nil))
+                       action2 (if (string? resp2) (parse-action resp2) resp2)]
+                   (or (cg/force-final-text action2 resp2)
+                       (cg/disobedience-note action))))]
     (emit! state (stream/completion text))
     (swap! state assoc :busy? false :error nil)
     text))
@@ -556,6 +560,7 @@
            stall 0
            reported 0
            repairs 0
+           stall-nudges 0
            compactions 0
            progressed? false
            start-count (count entries)
@@ -597,6 +602,7 @@
                    0                  ; reset stall
                    reported           ; keep: repeated progress-reports are a real stall
                    repairs            ; keep: parse failures are not fixed by folding
+                   0                  ; reset stall-nudges: a fresh window gets fresh escapes
                    (inc compactions)
                    false              ; reset progressed?
                    (count es')        ; new start-count for the folded window
@@ -609,8 +615,21 @@
         ;; drifts back into reading is forced to act (dirge's "arm after first
         ;; progress").
         (and progressed? (>= stall max-stall))
-        (force-final-answer! call system es state
-          "You already made progress, then kept making calls that changed nothing — stop reading and finish: run the verification, make the last edit, or state plainly what is blocking you.")
+        (let [decision (cg/stall-action progressed? stall max-stall
+                                        stall-nudges cg/default-stall-escapes)]
+          (if (= :force decision)
+            (force-final-answer! call system es state
+              "You already made progress, then kept making calls that changed nothing - stop reading and finish: run the verification, make the last edit, or state plainly what is blocking you.")
+            (recur left
+                   0                  ; a fresh window to act, not a dead end
+                   reported
+                   repairs
+                   (inc stall-nudges) ; one escape spent
+                   compactions
+                   progressed?
+                   start-count
+                   (conj es {:role :user
+                             :content (cg/stall-nudge-note stall)}))))
 
         @interrupt
         (do (emit! state (stream/completion "Stopped."))
@@ -657,6 +676,7 @@
                      (if (:progress? outcome) 0 (inc stall))
                      (if (:reported? outcome) (inc reported) 0)
                      (if (:repair? outcome) (inc repairs) 0)
+                     stall-nudges
                      compactions
                      (or progressed? (:progress? outcome))
                      start-count
