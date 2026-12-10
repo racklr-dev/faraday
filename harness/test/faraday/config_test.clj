@@ -304,5 +304,53 @@
   (check "rescue-role nil when no rung is configured" nil
          (c/rescue-role (assoc base :escalation {:ladder [:nonexistent]}))))
 
+;; -- key resolution: a provider's own credential beats another provider's -----
+;; The bug this pins: an exported DEEPSEEK_API_KEY used to outrank every
+;; provider's own credential, so a chat on qwen sent the deepseek key to
+;; dashscope and every turn died on HTTP 401 (session 4c942c19's four crashes).
+(defmacro with-env
+  "Run the body with config/env answering only the keys in envs, nil for the rest."
+  [envs & body]
+  `(with-redefs [c/env (fn [k#] (not-empty (get ~envs k#)))]
+     ~@body))
+
+(let [settings (tmpfile {:providers {:qwen {:base_url "https://dashscope-intl/v1"
+                                            :model "qwen-x"
+                                            :api_key_env "QWEN_API_KEY"}
+                                     :openai {:base_url "https://api.openai.com/v1"
+                                              :model "gpt-x"}}
+                         :chat {:provider :qwen}})
+      auth (tmpfile {:api-keys {:qwen {:key "sk-qwen-file"}
+                                :deepseek {:key "sk-ds-file"}}})
+      opts {:settings-file settings :auth-file auth}
+      cfg (c/load-config opts)]
+  (with-env {"DEEPSEEK_API_KEY" "sk-ds-env"}
+    (check "chat on qwen takes qwen's own key, not the exported deepseek one"
+           "sk-qwen-file" (:api-key (c/resolve-chat cfg opts)))
+    (check "resolve-provider on qwen takes qwen's own key"
+           "sk-qwen-file" (:api-key (c/resolve-provider cfg :qwen opts))))
+  (with-env {"DEEPSEEK_API_KEY" "sk-ds-env" "QWEN_API_KEY" "sk-qwen-env"}
+    (check "the provider's own env beats its file key"
+           "sk-qwen-env" (:api-key (c/resolve-provider cfg :qwen opts))))
+  (with-env {"FARADAY_LLM_API_KEY" "sk-explicit"}
+    (check "an explicit FARADAY_LLM_API_KEY still wins"
+           "sk-explicit" (:api-key (c/resolve-chat cfg opts))))
+  (with-env {}
+    (check "a provider with no credential of its own gets no key, not another provider's"
+           nil (:api-key (c/resolve-provider cfg :openai opts)))))
+
+;; the deepseek lane keeps working with the exported key
+(let [settings (tmpfile {:providers {:deepseek {:base_url "https://api.deepseek.com/v1"
+                                                :model "ds-x"}}
+                         :roles {:default {:provider :deepseek}}})
+      auth (tmpfile {:api-keys {:deepseek {:key "sk-ds-file"}}})
+      opts {:settings-file settings :auth-file auth}
+      cfg (c/load-config opts)]
+  (with-env {"DEEPSEEK_API_KEY" "sk-ds-env"}
+    (check "the deepseek role keeps the exported deepseek key"
+           "sk-ds-env" (:api-key (c/resolve-role cfg :default opts)))
+    (check "chat on deepseek keeps the exported deepseek key"
+           "sk-ds-env" (:api-key (c/resolve-chat cfg opts)))))
+
 (println "ALL CONFIG TESTS PASSED")
 (shutdown-agents)

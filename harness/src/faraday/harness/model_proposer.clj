@@ -87,8 +87,9 @@
   (let [cfg (resolve-config opts)
         http (or (:http opts) curl-http)]
     (when-not (:api-key cfg)
-      (throw (ex-info (str "no LLM API key for the model proposer; "
-                           "set FARADAY_LLM_API_KEY or DEEPSEEK_API_KEY")
+      (throw (ex-info (str "no LLM API key for the model proposer; set a"
+                           " provider's api_key_env, FARADAY_LLM_API_KEY, or seed"
+                           " ~/.nodecode/auth.json")
                       {})))
     (fn [manifest outcome]
       (let [resp (json/read-str (http cfg (chat-messages manifest outcome)) :key-fn keyword)

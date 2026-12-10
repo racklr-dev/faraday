@@ -296,8 +296,9 @@
                (:max-turns flags) (assoc :max-turns (Long/parseLong (:max-turns flags))))
         cfg (llm/ensure-model (config/resolve-chat (config/load-config opts) opts))]
     (when (and (not (:api-key cfg)) (not (models/local-endpoint? cfg)))
-      (throw (ex-info (str "no LLM API key for chat; set FARADAY_LLM_API_KEY or "
-                           "DEEPSEEK_API_KEY, or seed ~/.faraday/settings.json")
+      (throw (ex-info (str "no LLM API key for the chat provider " (or (:provider cfg) "?")
+                           " at " (:base-url cfg) "; set its api_key_env (e.g. QWEN_API_KEY),"
+                           " FARADAY_LLM_API_KEY, or seed ~/.nodecode/auth.json")
                       {})))
     {:opts opts
      :thread-id thread-id

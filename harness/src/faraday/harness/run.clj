@@ -122,8 +122,9 @@
       (throw (ex-info "model manifest, but no model providers/roles are configured (settings.json)" {})))
     (when-not (some #(seq (:api-key (config/resolve-provider cfg % {})))
                     (keys (:providers ms)))
-      (throw (ex-info (str "no LLM API key for the model agent; set "
-                           "FARADAY_LLM_API_KEY or DEEPSEEK_API_KEY") {})))
+      (throw (ex-info (str "no LLM API key for the model agent; set a provider's"
+                           " api_key_env, FARADAY_LLM_API_KEY, or seed"
+                           " ~/.nodecode/auth.json") {})))
     ms))
 
 (defn run-task!

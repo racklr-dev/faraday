@@ -186,20 +186,33 @@
         (token-helper-key (str/trim (subs s 1)))
         s))))
 
+(defn- deepseek-lane?
+  "Whether a provider IS the deepseek lane: its alias, or a base-url on
+  api.deepseek.com. The legacy DEEPSEEK_API_KEY fallback belongs to this lane
+  alone — a key minted for one provider is never sent to another's endpoint."
+  [alias base-url]
+  (or (= :deepseek alias)
+      (str/includes? (str base-url) "api.deepseek.com")))
+
 (defn- provider-key
-  "Resolve an api key for a provider alias. opts :api-key wins; then
-  FARADAY_LLM_API_KEY/KEY and DEEPSEEK_API_KEY; then the provider's own
-  :api-key-env; then the provider's inline :api-key; then settings/auth files."
+  "Resolve an api key for a provider alias, from that provider alone. opts
+  :api-key wins; then FARADAY_LLM_API_KEY/KEY, the operator's own override; then
+  the provider's :api-key-env, its inline :api-key, and its key in the
+  settings/auth files. The deepseek lane's legacy DEEPSEEK_API_KEY env and its
+  deepseek file key come last. An exported DEEPSEEK_API_KEY used to sit above
+  every provider's own credential, so a chat on another provider sent the
+  deepseek key to that provider's endpoint and every turn died on HTTP 401."
   [alias entry settings auth opts]
   (resolve-key-value
    (or (:api-key opts)
        (env "FARADAY_LLM_API_KEY")
        (env "FARADAY_LLM_KEY")
-       (env "DEEPSEEK_API_KEY")
        (when-let [k (:api-key-env entry)] (env (name k)))
        (:api-key entry)
        (key-from-files settings auth alias)
-       (key-from-files settings auth :deepseek))))
+       (when (deepseek-lane? alias (or (:base-url entry) (:base_url entry)))
+         (or (env "DEEPSEEK_API_KEY")
+             (key-from-files settings auth :deepseek))))))
 
 ;; -- providers ----------------------------------------------------------------
 
@@ -367,10 +380,10 @@
                (or (:api-key opts)
                    (env "FARADAY_LLM_API_KEY")
                    (env "FARADAY_LLM_KEY")
-                   (env "DEEPSEEK_API_KEY")
                    (:api-key entry)
                    (:api-key p)
-                   key-from-files))
+                   (when (deepseek-lane? alias (:base-url p))
+                     (or (env "DEEPSEEK_API_KEY") key-from-files))))
      :model (or (:model opts)
                 (env "FARADAY_LLM_MODEL")
                 (:model entry)
@@ -411,10 +424,10 @@
                (or (:api-key opts)
                    (env "FARADAY_LLM_API_KEY")
                    (env "FARADAY_LLM_KEY")
-                   (env "DEEPSEEK_API_KEY")
                    (:api-key entry)
                    (:api-key p)
-                   (:api_key llm) (:api-key llm)))
+                   (when (deepseek-lane? alias (:base-url p))
+                     (or (env "DEEPSEEK_API_KEY") (:api_key llm) (:api-key llm)))))
      :model (or (:model opts)
                 (env "FARADAY_LLM_MODEL")
                 (:model entry)
