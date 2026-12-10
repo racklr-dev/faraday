@@ -28,7 +28,6 @@
   motion extends the mark, and a release ends the drag and copies whatever is
   marked. Returns whether the event was claimed: the loop skips its own handling
   of a claimed event, so a claimed press is a mark, not a focus click."
-  ([event] (handle-mouse! event (atom nil)))
   ([event sel-atom frame-lines copy! now]
    (when (left-button? event)
      (let [{:keys [x y action motion]} event
@@ -47,7 +46,24 @@
 
 (defn selection-handler
   "An :on-mouse handler over a fresh selection atom, for ui/run's :on-mouse. The
-  atom lives as long as the handler, so the mark survives across events."
+  atom lives as long as the handler, so the mark survives across events. The
+  seams are the real ones: the frame is read from the fork's frame lane, the
+  clipboard is OSC 52, and the clock is wall-clock millis — the double-click
+  window rides real time, so two presses seconds apart are not a double."
   []
   (let [sel-atom (atom nil)]
-    (fn [event] (handle-mouse! event sel-atom))))
+    (fn [event]
+      (handle-mouse! event sel-atom tui/frame-lines term/copy!
+                     (fn [] (System/currentTimeMillis))))))
+
+(defonce mouse-folded? (atom false))
+
+(defn toggle-mouse-fold!
+  "Fold mouse reporting off so the terminal's native drag-select and copy take
+  over, or back on to resume the in-app selection; returns the new folded?
+  state. The escape hatch for a terminal whose mouse reporting fights native
+  selection (the fold sequences live in glimmer-tui.terminal)."
+  []
+  (let [folded? (swap! mouse-folded? not)]
+    (term/set-mouse-tracking! (if folded? :off :on))
+    folded?))

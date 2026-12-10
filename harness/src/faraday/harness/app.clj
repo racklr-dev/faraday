@@ -23,6 +23,7 @@
             [faraday.harness.guard :as guard]
             [faraday.harness.jev :as jev]
             [faraday.harness.llm :as llm]
+            [faraday.harness.mouse :as mouse]
             [faraday.harness.session :as session]
             [faraday.harness.settings :as settings]
             [faraday.harness.status :as status]
@@ -1193,6 +1194,9 @@
                             (k/match? ev "ctrl+x") (do (copy-last-answer!) true)
                             (k/match? ev "ctrl+p") (do (recall! :prev) true)
                             (k/match? ev "ctrl+n") (do (recall! :next) true)
+                            ;; fold mouse reporting off so the terminal's native
+                            ;; drag-select and copy take over, or back on
+                            (k/match? ev "ctrl+g") (do (mouse/toggle-mouse-fold!) true)
                             (or (k/match? ev "up") (k/match? ev "down")
                                 (k/match? ev "pgup") (k/match? ev "pgdn")
                                 (k/match? ev "home") (k/match? ev "end"))

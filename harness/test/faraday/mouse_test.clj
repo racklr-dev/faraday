@@ -81,4 +81,21 @@
   ((:drive r) (release 6 0))
   (check "an upward drag copies the same text" ["quick brown"] @(:copied r)))
 
+;; The live :on-mouse handler constructs over the real seams and claims a left
+;; press without faulting. Headless the frame lane is empty and the clipboard is
+;; a no-op, so this proves the wiring — a regression guard against the handler
+;; calling handle-mouse! with the wrong arity (it once did, and the live console
+;; would have faulted on the first mouse event).
+(let [h (mouse/selection-handler)]
+  (check "the selection handler claims a left press"
+         true
+         (h {:type :mouse :button 0 :action :press :motion false :x 3 :y 1})))
+
+;; The fold toggle flips the folded state and is safe off a tty (the emit is a
+;; no-op there; the state machine is what is under test).
+(reset! mouse/mouse-folded? false)
+(check "the fold toggle flips folded and back"
+       [true false]
+       [(mouse/toggle-mouse-fold!) (mouse/toggle-mouse-fold!)])
+
 (println "ALL PASS mouse_test")

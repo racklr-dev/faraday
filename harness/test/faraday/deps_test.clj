@@ -32,7 +32,7 @@
 (let [deps (read-string (slurp "deps.edn"))
       sha (get-in deps [:deps 'racklr-dev/glimmer-tui :git/sha])]
   (check "the glimmer-tui pin carries the terminal-protocol surface"
-         "0c2b93dde3f6c5e4c4c2d62acbd90ffafb773ea0"
+         "5035b1b47b05b37a78380e3ec11674e5b55230d3"
          sha)
   ;; Phase 1.1: the console lifecycle no longer prints ?1049 by hand — the fork
   ;; owns entering and leaving the alternate screen — so the pin must carry the
@@ -55,6 +55,10 @@
   ;; a buffer-screen shadow, so the composed frame can be read back for selection.
   (check "the pinned glimmer-tui exposes the frame-lane surface"
          true
-         (boolean (resolve 'glimmer-tui.core/frame-lines))))
+         (boolean (resolve 'glimmer-tui.core/frame-lines)))
+  ;; Phase 1.2: the runtime mouse-tracking fold — the native-copy escape hatch.
+  (check "the pinned glimmer-tui exposes the mouse-tracking fold"
+         true
+         (boolean (resolve 'glimmer-tui.terminal/set-mouse-tracking!))))
 
 (println "ALL PASS deps_test")
