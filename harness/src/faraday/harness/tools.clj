@@ -106,8 +106,8 @@
                      (let [ts (filter #(= status (:status %)) tasks)]
                        (cons (str status " (" (count ts) ")")
                              (map #(str "  " (task-line %)) ts))))
-                   ["open" "in_progress" "backlog" "done" "cancelled"])]
-        (ok (str "stale = open/in_progress idle >= " stale-idle-days "d (move them to done/cancelled)\n"
+                   ["open" "in_progress" "blocked" "backlog" "done" "cancelled"])]
+        (ok (str "stale = open/in_progress idle >= " stale-idle-days "d (move them to backlog)\n"
                  (if (empty? lines) "(board empty)" (str/join "\n" lines)))))
 
       "task_list"
@@ -436,6 +436,10 @@
     :desc "the sandbox microVM state: warm/cold, ip, and the egress allow-list (the tools actually run in this VM, so this — not pool_stats/vm_start — is the right thing to check)"
     :args "{}"
     :parameters (obj {})}
+   {:name "sandbox_memory"
+    :desc "the sandbox guest's memory. {:memory-mib N} re-boots it at N MiB: libkrun sets RAM at boot and cannot resize, so the current guest is terminated and a new one boots, losing its in-VM state. Bounds 256..8192 MiB by default, or sandbox.max_memory_mib if the operator raised it. Omit :memory-mib to report the current allocation instead of changing anything."
+    :args "{:memory-mib 2048}"
+    :parameters (obj {:memory-mib {:type "integer"}})}
    {:name "eval_self"
     :desc "evaluate a Clojure form in the running faraday harness itself — redefine faraday's own functions (hot-reload). Use it to fix the harness's behavior; use fully-qualified names like (defn faraday.harness.tools/foo ...)."
     :args "{:code \"(defn ...)\"}"
@@ -472,7 +476,7 @@
     :args "{:id \"faraday-...\"}"
     :parameters (req {:id {:type "string"}} ["id"])}
    {:name "task_set_status"
-    :desc "move a task (open|in_progress|backlog|done|cancelled)"
+    :desc "move a task (open|in_progress|blocked|backlog|done|cancelled)"
     :args "{:id \"...\" :status \"in_progress\"}"
     :parameters (req {:id {:type "string"} :status {:type "string"}} ["id" "status"])}
    {:name "task_set_body"

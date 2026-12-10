@@ -20,6 +20,7 @@
             [faraday.harness.models :as models]
             [faraday.harness.self :as self]
             [faraday.harness.recall :as recall]
+            [faraday.harness.sandbox-memory :as smem]
             [jolt.host :as host]
             [glimmer-tui.core :as tui]))
 
@@ -184,9 +185,10 @@
                            ;; re-trying vm_start/pool_stats.
                            (let [st ((:sandbox-status sandbox))]
                              (str "; sandbox VM is " (if (:warm? st) "warm (ready)" "cold")
-                                  (when (:memory-mib sandbox-cfg)
-                                    (str "; guest RAM " (:memory-mib sandbox-cfg)
-                                         " MiB, boot-time: changing it re-boots the VM"))
+                                  ;; the agent must know the guest's RAM and that
+                                  ;; there is a knob for it: its own discovery pass
+                                  ;; concluded there was none
+                                  (str "; " (smem/describe sandbox-cfg))
                                   "; egress allow-domains " (pr-str (get-in st [:egress :allow-domains]))
                                   "; egress allow-ports " (pr-str (get-in st [:egress :allow-ports]))
                                   ". Check it with sandbox_status — vm_start/pool_stats are a SEPARATE task-run pool, not this sandbox."))))
@@ -257,7 +259,15 @@
                        {:status :error :error "sandbox VM not booted yet"}))
                    {:status :error :error "no sandbox (running with host exec)"})
 
-                 (= "eval_self" name)
+                 ;; the guest's memory: re-boot it at a new allocation, or report
+                ;; the current one. Host-side, like sandbox_status: the VM is a
+                ;; host resource, not something inside the guest.
+                (= "sandbox_memory" name)
+                (if sandbox
+                  (smem/set! sandbox-cfg sandbox args)
+                  {:status :error :error "no sandbox (running with host exec)"})
+
+                (= "eval_self" name)
                  (try
                    (let [r (host/eval-string (str (:code args)))
                          _ (self/validate-harness!)

@@ -59,6 +59,8 @@ test: kondo
 	cd harness && $(JOLT) run test/faraday/headless_test.clj
 	cd harness && $(JOLT) run test/faraday/llm_stream_real_test.clj
 	cd harness && $(JOLT) run test/faraday/config_test.clj
+	cd harness && $(JOLT) run test/faraday/ensemble_test.clj
+	cd harness && $(JOLT) run test/faraday/sandbox_memory_test.clj
 	cd harness && $(JOLT) run test/faraday/deps_test.clj
 	cd harness && $(JOLT) run test/faraday/mouse_test.clj
 	cd harness && $(JOLT) run test/faraday/themes_test.clj

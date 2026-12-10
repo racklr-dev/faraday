@@ -396,6 +396,21 @@
                     {:setting setting :value value :ceiling ceiling}))
     :else value))
 
+(defn sandbox-memory-ceiling-for
+  "The ceiling a guest-memory ask is judged against: the operator's
+  sandbox.max_memory_mib, else sandbox-memory-ceiling."
+  [config]
+  (or (:max-memory-mib (:sandbox config)) sandbox-memory-ceiling))
+
+(defn check-sandbox-memory
+  "Validate a guest-memory ask (MiB) against the operator's bounds, or throw
+  naming the setting and the knob to raise. The settings resolver and the
+  sandbox_memory tool both go through here, so an agent asking for too much gets
+  the refusal the operator would, not a clamped number and a smaller guest."
+  [config value]
+  (bounded-int "sandbox.memory_mib" value sandbox-memory-floor
+               (sandbox-memory-ceiling-for config)))
+
 (defn resolve-sandbox
   "Resolve the sandbox extension surface: {:apk-packages [...] :nix-flake s
   :memory-mib n :cpus n :egress ..}. Reads the merged config's :sandbox object
@@ -407,12 +422,10 @@
   clamped."
   [config]
   (let [s (:sandbox config)
-        e (:egress s)
-        ceiling (or (:max-memory-mib s) sandbox-memory-ceiling)]
+        e (:egress s)]
     {:apk-packages (mapv str (or (:apk-packages s) (:sandbox-apk-packages config) []))
      :nix-flake (or (:nix-flake s) (:sandbox-nix-flake config))
-     :memory-mib (bounded-int "sandbox.memory_mib" (:memory-mib s)
-                              sandbox-memory-floor ceiling)
+     :memory-mib (check-sandbox-memory config (:memory-mib s))
      :cpus (bounded-int "sandbox.cpus" (:cpus s) 1 64)
      :egress (when (or (:allowed-domains e) (:allowed-ports e) (:allowed-cidrs e))
                (cond-> {}
