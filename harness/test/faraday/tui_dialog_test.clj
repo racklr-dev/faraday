@@ -68,6 +68,21 @@
     (check "esc closes the dialog" false (str/includes? text "esc close"))
     (check "esc leaves the composer empty" "" (get-in @(find-widget :entry root) [:props :text]))))
 
+;; -- staged Esc: a standing query clears before the dialog closes ---------
+;; The first Esc backs out of a filter query instead of closing: the dialog
+;; stays open and the full list is back. Only an empty query closes (below).
+(let [screen (scr/buffer-screen 60 30)
+      root (mount! screen)]
+  (open-help! screen)
+  (tui/press! 113)          ; "q" narrows the list
+  (tui/frame!)
+  (check "a query narrows the list" true (str/includes? (screen-text screen) "/quit"))
+  (tui/press! {:type :escape})
+  (tui/frame!)
+  (let [text (screen-text screen)]
+    (check "Esc clears a standing query without closing" true (str/includes? text "esc close"))
+    (check "the cleared query shows the full list again" true (str/includes? text "/clear"))))
+
 ;; -- navigate and activate ----------------------------------------------------
 (let [screen (scr/buffer-screen 60 30)
       root (mount! screen)]

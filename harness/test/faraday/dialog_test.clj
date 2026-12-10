@@ -77,6 +77,27 @@
 (check "tab with tabs switches" [:tab :tab] (dlg/key-action (k/decode 9) true))
 (check "a letter filters" [:filter-char \h] (dlg/key-action (k/decode 104) false))
 (check "ctrl+y is declined" nil (dlg/key-action (k/decode 25) false))
+  (check "esc maps to an escape action" [:escape] (dlg/key-action (k/decode 27) false))
+
+;; -- staged Esc: precise restore (Phase 2 #1) ---------------------------------
+;; Esc backs out one layer at a time: a filter query stands, so the first Esc
+;; clears it; only once the query is empty does the next Esc close. The decision
+;; is pure (escape-outcome) so the shell just wires it.
+(check "a standing query means Esc clears"
+       [:clear] (dlg/escape-outcome {:items [] :selected 0 :filter "ab"}))
+(check "an empty query means Esc closes"
+       [:close] (dlg/escape-outcome {:items [] :selected 0 :filter ""}))
+(check "a whitespace-only query still counts as standing"
+       [:clear] (dlg/escape-outcome {:items [] :selected 0 :filter " "}))
+(check "a dialog with no filter key counts as empty"
+       [:close] (dlg/escape-outcome {:items [] :selected 0}))
+(let [dlg {:items [{:label "a"} {:label "b"}] :selected 2 :filter "qu"}]
+  (let [cleared (dlg/apply-action dlg [:escape])]
+    (check "apply-action escape clears the query" "" (:filter cleared))
+    (check "apply-action escape resets the selection" 0 (:selected cleared))))
+(check "apply-action escape on an empty query is a no-op reset"
+       {:items [{:label "a"}] :selected 0 :filter ""}
+       (dlg/apply-action {:items [{:label "a"}] :selected 0 :filter ""} [:escape]))
 
 ;; -- apply-action -------------------------------------------------------------
 (let [dlg {:items [{:label "a"} {:label "b"} {:label "c"}] :selected 1 :filter ""}]

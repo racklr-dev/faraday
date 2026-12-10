@@ -1094,6 +1094,13 @@
               false
               (if-let [action (dialog/key-action ev (seq (:tabs @dialog)))]
                 (do (cond
+                      ;; staged Esc: a standing query clears first; an empty one
+                      ;; closes (Phase 2 #1 precise restore).
+                      (= [:escape] action)
+                      (if (= [:clear] (dialog/escape-outcome @dialog))
+                        (swap! dialog #(dialog/apply-action % [:escape]))
+                        (close-dialog!))
+
                       (= [:toggle] action)
                       (if (= :settings (:kind @dialog))
                         (toggle-settings-row!)

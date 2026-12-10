@@ -214,6 +214,7 @@
     (and tabs? (k/match? ev "tab")) [:tab :tab]
     (and tabs? (k/match? ev "back-tab")) [:tab :shift-tab]
     (k/match? ev "backspace") [:filter-backspace]
+    (k/match? ev "esc") [:escape]
     (k/match? ev "enter") [:activate]
     (k/printable? ev) [:filter-char (k/char-of ev)]
     :else nil))
@@ -235,7 +236,16 @@
       :filter-backspace (-> dlg
                             (update :filter #(subs % 0 (max 0 (dec (count %)))))
                             (assoc :selected 0))
+      :escape (-> dlg (assoc :filter "" :selected 0))
       dlg)))
+
+(defn escape-outcome
+  "What Esc should do to `dlg`: [:clear] while a filter query stands — the
+  query is the first thing Esc backs out of — and [:close] once it is empty.
+  The shell maps :clear to apply-action [:escape] and :close to dismissing, so
+  the staged restore (clear, then close) is one pure decision the shell wires."
+  [dlg]
+  (if (seq (:filter dlg)) [:clear] [:close]))
 
 ;; -- the focus sink -----------------------------------------------------------
 (def ^:private focus-sink-spec

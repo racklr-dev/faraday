@@ -62,6 +62,7 @@ test: kondo
 	cd harness && $(JOLT) run test/faraday/deps_test.clj
 	cd harness && $(JOLT) run test/faraday/mouse_test.clj
 	cd harness && $(JOLT) run test/faraday/themes_test.clj
+	cd harness && $(JOLT) run test/faraday/dialog_test.clj
 	cd mycelium && $(JOLT) run test/faraday/mycelium_gate_test.clj
 
 # Full gate: lint, then unit tests, then the spec, then the writ laws.
