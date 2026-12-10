@@ -183,4 +183,34 @@
               (str/includes? (slurp p) "boom")))
   (check "the handler returns its path" p (fe/install-report-handler! p)))
 
+;; -- :reconfigure!: a new allocation means a new VM, and the old one is stopped --
+;; libkrun sets RAM at boot and has no resize, so reconfigure terminates the held
+;; sandbox (release would only warm it, leaving the guest holding its RAM) and
+;; acquires against the pool with the new boot opts.
+(let [closed (atom [])]
+  (with-redefs [jolt.sandbox/make-sandbox (fn [opts] {:fake true :opts opts})
+                jolt.sandbox/warm! (fn [h] :warm)
+                jolt.sandbox/exec (fn [h cmd & _] {:stdout "" :stderr "" :exit 0})
+                jolt.sandbox/status (fn [h] {:warm? true
+                                             :memory-mib (get-in h [:opts :memory-mib])})
+                jolt.sandbox/add-egress! (fn [h req] req)
+                jolt.sandbox/close! (fn [h] (swap! closed conj h) :closed)]
+    (let [f (fe/sandbox-exec-factory {:image "alpine:3.20"})]
+      ((:warm! f))
+      (check "the first sandbox carries no memory of its own"
+             nil (:memory-mib ((:sandbox-status f))))
+      (check "a non-integer memory ask is refused, and boots nothing"
+             false (:ok ((:reconfigure! f) {:memory-mib "two gig"})))
+      (let [r ((:reconfigure! f) {:memory-mib 2048})]
+        (check "a reconfigure reports success" true (:ok r))
+        (check "the new VM boots at the asked-for size" 2048 (get-in r [:status :memory-mib]))
+        (check "the old sandbox was stopped, not merely released" 1 (count @closed))
+        (check "a later exec rides the new sandbox"
+               "" (:stdout ((:exec f) "run_shell" {:argv ["true"]}))))
+      (let [r ((:reconfigure! f) {:memory-mib 4096})]
+        (check "a second reconfigure stacks on the first" 4096 (get-in r [:status :memory-mib]))
+        (check "and stops the previous one too" 2 (count @closed)))))
+  ;; the pool is left running by the factory's close only when the caller closes it
+  )
+
 (println "ALL ENSEMBLE TESTS PASSED")

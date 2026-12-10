@@ -252,6 +252,23 @@
                                        (assoc :stamp stamp)))])
           [:reply {:error :not-held} st]))
 
+      :destroy
+      ;; Terminate the worker for a pid: its terminate closes the sandbox, which
+      ;; stops the VM and releases its rootfs. Unlike :release, which only moves
+      ;; the slot to warm and leaves the guest holding its RAM, this frees it —
+      ;; which is what a memory reconfigure needs, since libkrun sets RAM at boot
+      ;; and has no resize.
+      (let [pid (second req)
+            key (or (get-in st [:busy pid])
+                    (some (fn [[k v]] (when (= pid (:pid v)) k)) (:warm st)))]
+        (if (nil? key)
+          [:reply {:error :not-held} st]
+          (do (try (sup/terminate-child! (:sup st) pid) (catch Exception _ nil))
+              [:reply :destroyed
+               (-> st
+                   (update :busy dissoc pid)
+                   (update :warm (fn [w] (into {} (remove (fn [[_ v]] (= pid (:pid v))) w)))))])))
+
       :hibernate
       (let [pid (second req)
             key (get-in st [:busy pid])]
@@ -296,6 +313,14 @@
 (defn release [pool pid]
   (let [r (gs/call! pool [:release pid] boot-timeout)]
     (when (and (map? r) (:error r)) (throw (ex-info "release" {:reason (:error r)})))
+    r))
+
+(defn destroy [pool pid]
+  "Terminate the sandbox for a pid: its VM stops, its rootfs is released and its
+  slot is pruned. Unlike release, which only warms the slot and leaves the guest
+  holding its RAM. Returns :destroyed."
+  (let [r (gs/call! pool [:destroy pid] boot-timeout)]
+    (when (and (map? r) (:error r)) (throw (ex-info "destroy" {:reason (:error r)})))
     r))
 
 (defn hibernate [pool pid]
@@ -410,11 +435,15 @@
   (let [opts (merge {:workspace-guest (:workspace opts)
                      :writable-home? true}
                     opts)
-        state (atom {:pool nil :held nil})
+        state (atom {:pool nil :held nil :wanted nil})
         ensure-pool! (fn [] (or (:pool @state)
                                 (let [p (start-pool opts)] (swap! state assoc :pool p) p)))
+        ;; the boot opts the held sandbox was acquired against: the pool keys warm
+        ;; slots by them, so a reconfigure (a new :memory-mib) is a new slot and a
+        ;; new worker, and a later exec must not silently fall back to the old one
         held! (fn [] (or (:held @state)
-                         (let [h (acquire (ensure-pool!) {})] (swap! state assoc :held h) h)))]
+                         (let [h (acquire (ensure-pool!) (or (:wanted @state) {}))]
+                           (swap! state assoc :held h) h)))]
     {:exec (fn [name args]
              (cond
                (not (or (contains? #{"run_shell" "shell" "exec"} name)
@@ -452,4 +481,35 @@
      :close (fn [] (when-let [p (:pool @state)] (try (gs/stop! p) (catch Exception _ nil))))
      :pool-info (fn [] (try (status (held!)) (catch Exception _ {:warm? false})))
      :sandbox-status (fn [] (try (status (held!)) (catch Exception _ {:warm? false})))
+     ;; libkrun sets RAM at boot and has no resize, hotplug or balloon, so a new
+     ;; allocation means a new VM: terminate the held sandbox (stopping its guest
+     ;; and freeing its RAM, which :release would leave held), acquire against the
+     ;; pool with the new boot opts, and warm it. A failed re-boot leaves the
+     ;; sandbox cold with the reason returned, never a silent host exec, and the
+     ;; wanted opts are dropped so the next exec boots the pool default rather than
+     ;; retrying a size the host refused.
+     :reconfigure!
+     (fn [overrides]
+       (let [mem (:memory-mib overrides)]
+         (cond
+           (and (some? mem) (not (pos-int? mem)))
+           {:ok false
+            :error (str "memory-mib must be a positive whole number of MiB, got"
+                        " " (pr-str mem))}
+
+           :else
+           (let [p (ensure-pool!)
+                 held (:held @state)]
+             (when held (try (destroy p held) (catch Exception _ nil)))
+             (swap! state assoc :held nil :wanted overrides)
+             (try
+               (let [h (acquire p overrides)]
+                 (swap! state assoc :held h)
+                 (warm h)
+                 {:ok true :memory-mib mem :status (status h)})
+               (catch Exception e
+                 (swap! state assoc :wanted nil)
+                 {:ok false
+                  :error (str "reconfigure failed, sandbox is cold: "
+                              (ex-message e))}))))))
      :add-egress! (fn [req] (add-egress (held!) req))}))
