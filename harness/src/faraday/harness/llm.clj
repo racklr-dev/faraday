@@ -213,10 +213,10 @@
 (defn- stream-http
   "Stream chat/completions over curl --no-buffer -N, reading SSE data: lines on
   a daemon thread. Folds each chunk through fold-stream-chunk (content, reasoning,
-  tool_calls, usage, finish_reason) and calls (on-delta running-thinking-text)
-  per delta-carrying frame, then returns stream-acc->response. A final frame that
-  carries both content and finish_reason keeps its content (the fold runs before
-  finish!), and a torn last frame is flushed at EOF."
+  tool_calls, usage, finish_reason) and calls (on-delta {:reasoning .. :content
+  ..}) per delta-carrying frame, then returns stream-acc->response. A final
+  frame that carries both content and finish_reason keeps its content (the fold
+  runs before finish!), and a torn last frame is flushed at EOF."
   [cfg messages on-delta & [interrupt]]
   (let [body (json/write-str (assoc (request-body-for cfg messages) :stream true))
         {:keys [url headers]} (dialect-wire cfg)
@@ -258,7 +258,8 @@
                                  (when (or (get-in chunk [:choices 0 :delta]) (and (la/anthropic? cfg) (la/delta? chunk)))
                                    (when on-delta
                                      (try
-                                       (on-delta (str (:reasoning acc) (:content acc)))
+                                       (on-delta {:reasoning (:reasoning acc)
+                                                  :content (:content acc)})
                                        ;; a rendering hiccup must not kill the
                                        ;; stream read and turn a good response
                                        ;; into a spurious "no response"
@@ -386,7 +387,7 @@
 (defn completion->result
   "Call chat/completions with cfg (which may carry :tools) and return
   {:action .. :usage ..}. When cfg :stream is true and on-delta is given, uses
-  stream-http and calls (on-delta running-thinking-text) per SSE delta;
+  stream-http and calls (on-delta {:reasoning .. :content ..}) per SSE delta;
   otherwise the plain curl transport. Either way the response runs through
   resp->result."
   ([cfg messages] (completion->result cfg messages nil nil))

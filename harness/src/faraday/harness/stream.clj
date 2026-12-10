@@ -45,6 +45,13 @@
   [text]
   (event "thinking-chunk" :text (str text)))
 
+(defn answer-chunk
+  "A streamed answer delta: text is the running answer text so far, or an empty
+  string to clear the live answer. Reasoning and answer are separate channels,
+  so a finished thought stays on screen while the answer streams over it."
+  [text]
+  (event "answer-chunk" :text (str text)))
+
 (defn text-chunk
   "A line of live tool stdout/stderr."
   [text]
@@ -71,22 +78,45 @@
          :error (cond-> {:message (str message)}
                   code (assoc :code code))))
 
+(defn delta-events
+  "One transport delta as the stream-events the live render understands. The
+  delta is the running accumulator {:reasoning .. :content ..}: each channel
+  becomes its own event, and a channel is emitted only while it carries text, so
+  the first answer delta does not wipe the finished thought. A nil or empty delta
+  is the clear: both live regions reset, which is what a retry or an escalation
+  wants before it starts over."
+  [d]
+  (let [r (str (:reasoning d))
+        c (str (:content d))]
+    (if (and (empty? r) (empty? c))
+      [(thinking-chunk "") (answer-chunk "")]
+      (vec (concat (when (seq r) [(thinking-chunk r)])
+                   (when (seq c) [(answer-chunk c)]))))))
+
 (defn fold-event
   "Pure reducer: fold one stream-event into the client render state
-  {:messages .. :thinking .. :eval .. :error ..}. Unknown kinds are ignored
-  (SPEC: clients render the variants they understand and ignore the rest)."
+  {:messages .. :thinking .. :answer .. :eval .. :error ..}. Unknown kinds are
+  ignored (SPEC: clients render the variants they understand and ignore the
+  rest)."
   [state {:keys [kind text tool-call error]}]
   (case kind
     "thinking-chunk"
     (assoc state :thinking (when (seq (str text)) (live-tail text)))
 
+    "answer-chunk"
+    (assoc state :answer (when (seq (str text)) (live-tail text)))
+
     "text-chunk"
     (update state :eval #(live-tail (str (or % "") text "\n")))
 
     "completion"
-    (-> state
-        (update :messages conj {:role :assistant :content text})
-        (assoc :thinking nil))
+    ;; the thought rides onto the answer it produced, so the card stays in the
+    ;; transcript (and the session ledger) after the live region clears
+    (let [thought (:thinking state)]
+      (-> state
+          (update :messages conj (cond-> {:role :assistant :content text}
+                                   (seq thought) (assoc :thinking thought)))
+          (assoc :thinking nil :answer nil)))
 
     "tool-call"
     (-> state
@@ -95,13 +125,13 @@
                                         :args (:args tool-call)}
                                 (:display-as tool-call)
                                 (assoc :display-as (:display-as tool-call))))
-        (assoc :thinking nil))
+        (assoc :thinking nil :answer nil))
 
     "error"
     (-> state
         (update :messages conj {:role :assistant :content (or (:message error) "error")})
         (assoc :error (or (:message error) "error")
-               :thinking nil))
+               :thinking nil :answer nil))
 
     state))
 

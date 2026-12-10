@@ -43,6 +43,8 @@ test: kondo
 	cd agent && $(JOLT) run test/faraday/mycelium_brief_test.clj
 	cd agent && $(JOLT) run test/faraday/mycelium_sandbox_test.clj
 	cd harness && $(JOLT) run test/faraday/chat_test.clj
+	cd harness && $(JOLT) run test/faraday/stream_test.clj
+	cd harness && $(JOLT) run test/faraday/thought_test.clj
 	cd harness && $(JOLT) run test/faraday/turn_batch_test.clj
 	cd harness && $(JOLT) run test/faraday/skill_test.clj
 	cd harness && $(JOLT) run test/faraday/recall_test.clj

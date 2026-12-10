@@ -116,7 +116,7 @@
       deltas (atom [])]
   (with-redefs [llm/curl-http (fn [_ _] body)
                 llm/stream-http (fn [_ _ on-delta]
-                                  (on-delta "think")
+                                  (on-delta {:reasoning "think" :content ""})
                                   (json/read-str body :key-fn keyword))]
     (check "plain completion parses the action"
            {:done "ok"}
@@ -125,8 +125,8 @@
            {:done "ok"}
            (:action (llm/completion->result {:stream true} []
                                             (fn [t] (swap! deltas conj t)))))
-    (check "on-delta saw the running thinking text"
-           ["think"] @deltas)))
+    (check "on-delta saw the running reasoning and answer channels"
+           [{:reasoning "think" :content ""}] @deltas)))
 
 ;; -- content->action: non-canonical tool-call formats models actually emit ----
 (check "content->action reads DSML with a string attr on parameter"

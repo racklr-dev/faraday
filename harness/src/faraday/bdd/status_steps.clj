@@ -32,6 +32,8 @@
     (fn [path]
       (swap! ctx assoc :state {:messages [{:role :tool-call :name "edit_file" :args {:path path}}]})
       true)]
+   [#"^Given a render state answering \"([^\"]+)\" with no thinking$"
+    (fn [answer] (swap! ctx assoc :state {:answer answer :messages []}) true)]
    [#"^Given a render state with only a user message$"
     (fn [] (swap! ctx assoc :state {:messages [{:role :user :content "go"}]}) true)]
    [#"^When I derive the status phase$"

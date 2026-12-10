@@ -127,9 +127,9 @@
     {:v 1 :policies policies :entities entities :context ctx}))
 
 (def stream-event-gen
-  (gen/let [kind (gen/elements ["text-chunk" "thinking-chunk" "completion" "tool-call" "error"])]
+  (gen/let [kind (gen/elements ["text-chunk" "thinking-chunk" "answer-chunk" "completion" "tool-call" "error"])]
     (case kind
-      ("text-chunk" "thinking-chunk" "completion")
+      ("text-chunk" "thinking-chunk" "answer-chunk" "completion")
       (gen/fmap #(hash-map :v 1 :kind kind :text %) (nonempty-str "txt"))
       "tool-call"
       (gen/fmap #(hash-map :v 1 :kind kind :tool-call %) (gen/return {:name "tool" :args {}}))

@@ -34,9 +34,9 @@
   each line of live stdout, and with nil to clear the live eval entry once
   the tool result lands." nil)
 
-;; Bound by chat-session around run-turn!; model-step calls it with the
-;; running thinking text on each streamed delta, and with "" to clear a
-;; partial before a retry/escalation.
+;; Bound by chat-session around run-turn!; model-step calls it with the running
+;; {:reasoning .. :content ..} on each streamed delta, and with nil to clear both
+;; live regions before a retry or an escalation starts over.
 (def ^:dynamic *on-delta* nil)
 
 (def ^:dynamic *fault-debug?*

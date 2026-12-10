@@ -36,3 +36,9 @@ Feature: The status line shows what the agent is doing
     Given a render state with only a user message
     When I derive the status phase
     Then the status phase is "working…"
+
+    @covered-by faraday.harness.status/status-phase
+  Scenario: a streaming answer reads as writing, not thinking
+    Given a render state answering "Hi there" with no thinking
+    When I derive the status phase
+    Then the status phase is "writing…"

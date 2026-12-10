@@ -383,10 +383,15 @@
           {:t :line :kind :bullet} {:t :spacer} {:t :line :kind :text}]
          (mapv #(select-keys % [:t :kind]) segs)))
 
-(check "entry-segments: live thinking streams inline highlight"
+(check "entry-segments: a thought renders as a card, header then the folded tail"
+       ["Thinking…" "three" "four" "five" "six"]
+       (mapv :text (render/entry-segments {:role :thinking
+                                           :text "one\ntwo\nthree\nfour\nfive\nsix"
+                                           :live? true} 40)))
+(check "entry-segments: an unknown role still streams inline highlight"
        [{:style #{:strong}} {:style nil} {:style #{:code}}]
        (mapv #(select-keys % [:style])
-             (:spans (first (render/entry-segments {:role :thinking :text "**bold** and `code`"} 40)))))
+             (:spans (first (render/entry-segments {:role :whatever :text "**bold** and `code`"} 40)))))
 
 (let [ww #'app/wrap-width]
   (check "wrap-width: explicit --wrap wins" 60 (ww {:wrap 60} 200))

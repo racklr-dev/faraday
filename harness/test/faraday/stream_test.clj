@@ -26,6 +26,9 @@
 (check "thinking-chunk empty text is a valid clear"
        {:v 1 :kind "thinking-chunk" :text ""}
        (s/thinking-chunk ""))
+(check "answer-chunk is a valid stream-event"
+       {:v 1 :kind "answer-chunk" :text "Hi"}
+       (s/answer-chunk "Hi"))
 (check "text-chunk is a valid stream-event"
        {:v 1 :kind "text-chunk" :text "total 4"}
        (s/text-chunk "total 4"))
@@ -56,15 +59,30 @@
        (-> {:messages []}
            (s/fold-event (s/text-chunk "a"))
            (s/fold-event (s/text-chunk "b"))))
-(check "completion appends the assistant answer and clears thinking"
-       {:messages [{:role :assistant :content "done"}] :thinking nil}
-       (s/fold-event {:messages [] :thinking "hmm"} (s/completion "done")))
-(check "tool-call event appends the tool-call entry and clears thinking"
-       {:messages [{:role :tool-call :name "read_file" :args {:path "a"}}] :thinking nil}
+(check "completion appends the answer, carries its thought, and clears the live regions"
+       {:messages [{:role :assistant :content "done" :thinking "hmm"}] :thinking nil :answer nil}
+       (s/fold-event {:messages [] :thinking "hmm" :answer "Hi"} (s/completion "done")))
+(check "answer-chunk sets the live answer"
+       {:messages [] :answer "Hi"}
+       (s/fold-event {:messages []} (s/answer-chunk "Hi")))
+(check "empty answer-chunk clears the live answer"
+       {:messages [] :answer nil}
+       (s/fold-event {:messages [] :answer "Hi"} (s/answer-chunk "")))
+(check "delta-events splits the two channels"
+       [{:v 1 :kind "thinking-chunk" :text "hm"} {:v 1 :kind "answer-chunk" :text "Hi"}]
+       (s/delta-events {:reasoning "hm" :content "Hi"}))
+(check "a reasoning-only delta emits no answer event"
+       [{:v 1 :kind "thinking-chunk" :text "hm"}]
+       (s/delta-events {:reasoning "hm" :content ""}))
+(check "an empty delta clears both live regions"
+       [{:v 1 :kind "thinking-chunk" :text ""} {:v 1 :kind "answer-chunk" :text ""}]
+       (s/delta-events nil))
+(check "tool-call event appends the tool-call entry and clears the live regions"
+       {:messages [{:role :tool-call :name "read_file" :args {:path "a"}}] :thinking nil :answer nil}
        (s/fold-event {:messages [] :thinking "hmm"}
                      (s/tool-call-event "read_file" {:path "a"})))
 (check "error event appends the answer and sets the banner"
-       {:messages [{:role :assistant :content "boom"}] :error "boom" :thinking nil}
+       {:messages [{:role :assistant :content "boom"}] :error "boom" :thinking nil :answer nil}
        (s/fold-event {:messages [] :thinking "hmm"} (s/error-event "boom")))
 (check "unknown kind is ignored"
        {:messages []}

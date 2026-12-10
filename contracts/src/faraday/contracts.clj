@@ -464,10 +464,10 @@
              (and (some? text) (nil? tool-call) (nil? error))))
   (:v :integer :required true :doc "always 1")
   (:kind :string :required true
-   :enum #{"text-chunk" "thinking-chunk" "completion" "tool-call" "error"}
+   :enum #{"text-chunk" "thinking-chunk" "answer-chunk" "completion" "tool-call" "error"}
    :doc "event variant")
   (:text :string :required false
-   :doc "text for text-chunk/thinking-chunk/completion")
+   :doc "text for text-chunk/thinking-chunk/answer-chunk/completion")
   (:tool-call :object :required false :nullable true
    :doc "tool call for kind tool-call; call-id/thread-id assigned at dispatch")
   (:error :object :required false :nullable true :of :tool-error
@@ -478,6 +478,8 @@
    :enum #{"user" "assistant" "tool-call" "tool-result" "subagent-results"}
    :doc "entry role")
   (:content :string :required false :doc "prose for user/assistant")
+  (:thinking :string :required false
+   :doc "the reasoning an assistant turn was drawn from: kept, never replayed")
   (:name :string :required false :doc "tool name for tool-call/tool-result")
   (:args :object :required false :doc "tool args for tool-call")
   (:status :string :required false :enum #{"ok" "error" "cancelled"}

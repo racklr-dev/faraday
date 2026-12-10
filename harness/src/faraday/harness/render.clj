@@ -12,6 +12,7 @@
             [faraday.harness.commands :as cmd]
             [faraday.harness.llm :as llm]
             [faraday.harness.session :as session]
+            [faraday.harness.thought :as thought]
             [faraday.harness.turn :as turn]
             [faraday.themes :as themes]
             [glimmer-tui.terminal :as term]
@@ -186,9 +187,11 @@
     (map (fn [line] {:t :line :role :eval :kind :text :text line})
          (word-wrap (:text e) wrap))
 
-    ;; unknown roles (the live :thinking stream) read as assistant prose with
-    ;; inline markdown highlighting, so **bold**/`code`/etc style as the text
-    ;; streams in, not only after the final answer lands.
+    :thinking (thought/segments (assoc e :cols wrap))
+
+    ;; any other unknown role reads as assistant prose with inline markdown
+    ;; highlighting, so **bold**/`code`/etc style as the text streams in, not
+    ;; only after the final answer lands.
     (let [spans (md/parse-inline (str (or (:content e) (:text e))))]
       (map (fn [line] {:t :line :role :assistant :kind :text
                        :text (md/spans-text line)
@@ -220,6 +223,9 @@
     :tool-call {:color (themes/color :tool) :bold true}
     :tool-result {:color (themes/color :muted) :dim true}
     :eval {:color (themes/color :muted) :dim true}
+    :thought (case kind
+               :thought-head {:color (themes/color :accent) :bold true}
+               {:color (themes/color :muted) :dim true})
     {:color (themes/color :body)}))
 
 (defn- line-prefix
@@ -231,6 +237,9 @@
      :tool-call "  → "
      :tool-result "    "
      :eval "    "
+     :thought (case kind
+                :thought-head ""
+                "  ")
      :assistant (case kind
                   :heading "▍ "
                   :quote "│ "
@@ -567,13 +576,15 @@
 
   (defn- transcript-view
   "The transcript vbox hiccup for `messages`. `thinking` is the live reasoning
-  text and `eval` the live tool output, appended as synthetic :thinking and
-  :eval entries (never persisted, cleared when the real entry lands). Pure in
-  its args, so a cached caller can reuse the same hiccup object while the
-  transcript is unchanged."
-  [messages thinking eval expanded wrap]
-  (let [grouped (cond-> (vec (group-tool-steps messages))
-                  (seq thinking) (conj {:role :thinking :text thinking})
+  text, `answer` the live answer and `eval` the live tool output, appended as
+  synthetic :thinking, :assistant and :eval entries (never persisted; a thought
+  that lands with an answer is carried on that entry instead). Pure in its args,
+  so a cached caller can reuse the same hiccup object while the transcript is
+  unchanged."
+  [messages thinking answer eval expanded wrap]
+  (let [grouped (cond-> (vec (thought/expand (group-tool-steps messages)))
+                  (seq thinking) (conj {:role :thinking :text thinking :live? true})
+                  (seq answer) (conj {:role :assistant :content answer})
                   (seq eval) (conj {:role :eval :text eval}))
         last-assistant-idx (last (keep-indexed (fn [i e] (when (= :assistant (:role e)) i)) grouped))]
     (into [:vbox {:spacing 0 :padding [1 2 1 1]}]
@@ -585,14 +596,14 @@
 (defonce ^:private transcript-key (atom nil))
 
 (defn transcript-view-cached
-  "Single-entry memo over transcript-view: keyed by [messages thinking eval
-  @expanded wrap], so an unchanged transcript returns the identical hiccup
+  "Single-entry memo over transcript-view: keyed by [messages thinking answer
+  eval @expanded wrap], so an unchanged transcript returns the identical hiccup
   object."
-  [messages thinking eval expanded wrap]
-  (let [k [messages thinking eval @expanded wrap]]
+  [messages thinking answer eval expanded wrap]
+  (let [k [messages thinking answer eval @expanded wrap]]
     (if (= @transcript-key k)
       @transcript-cache
-      (let [h (transcript-view messages thinking eval expanded wrap)]
+      (let [h (transcript-view messages thinking answer eval expanded wrap)]
         (reset! transcript-key k)
         (reset! transcript-cache h)
         h))))

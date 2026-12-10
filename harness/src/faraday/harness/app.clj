@@ -109,7 +109,7 @@
         last-err (atom nil)
         try-cfg (fn [cfg extra clear?]
                   (let [msgs (if extra (conj messages {:role "user" :content extra}) messages)]
-                    (when (and clear? on-delta) (on-delta ""))
+                    (when (and clear? on-delta) (on-delta nil))
                     (try
                       (let [cfg (cond-> (assoc cfg :tools (tools/openai-tools))
                                   on-delta (assoc :stream true))
@@ -281,7 +281,7 @@
                                       (try (session/resume stores (deref-thread thread-id))
                                            (catch Exception _ nil)))
                                     [])
-                       :busy? false :error nil :redo [] :thinking nil :eval nil})
+                       :busy? false :error nil :redo [] :thinking nil :answer nil :eval nil})
         interrupt (atom false)
         send! (fn [text]
                 (let [text (str/trim (str text))]
@@ -304,7 +304,9 @@
                                     ;; seam is a no-op off a tty, so headless and
                                     ;; web never notify)
                                     (term/notify-event! item))
-                                  turn/*on-delta* (fn [t] (turn/*on-event* (stream/thinking-chunk t)))
+                                  turn/*on-delta* (fn [d]
+                                                   (doseq [e (stream/delta-events d)]
+                                                     (turn/*on-event* e)))
                                   turn/*on-eval* (fn [line]
                                                    (when line
                                                      (turn/*on-event* (stream/text-chunk line))))]
@@ -336,7 +338,7 @@
                                                              :else nil)))))))}
 
                                      state es)
-                        (swap! state assoc :thinking nil :eval nil))
+                        (swap! state assoc :thinking nil :answer nil :eval nil))
                         ;; learn-from-hangup: a faulted/stalled turn distills one
                         ;; lesson (with the operator's guidance in the transcript)
                         ;; into a standing cell, so the wall is paid for once.
@@ -1141,7 +1143,7 @@
                   (scroll-to-bottom!)
                   ((:send! sess) text)))))]
     (fn []
-      (let [{:keys [messages thinking eval busy? error]} @state
+      (let [{:keys [messages thinking answer eval busy? error]} @state
             wrap (wrap-width opts (or @cols (live-cols) 92))
             ccfg @cfg
             _ (when-not (and (identical? messages (:msgs @ctx-cache))
@@ -1196,10 +1198,10 @@
                                 (k/match? ev "home") (k/match? ev "end"))
                             (do (transcript-scroll! ev follow?) true)))}
          [:scroll {:orientation :vertical :vexpand true}
-          (render/transcript-view-cached messages thinking eval expanded wrap)]
+          (render/transcript-view-cached messages thinking answer eval expanded wrap)]
          [:hbox {:spacing 2 :margin [1 0 0 0]}
           (if busy?
-            [:spinner {:tick @tick :label (status/status-phase {:messages messages :thinking thinking}) :color (themes/color :tool)}]
+            [:spinner {:tick @tick :label (status/status-phase {:messages messages :thinking thinking :answer answer}) :color (themes/color :tool)}]
             [:label {:label "● ready" :color (themes/color :assistant) :bold true}])
           [:label {:label (str "model " (or (:model @cfg) "faraday")) :color (themes/color :muted) :dim true}]
           (let [recall-hint (when (some? @hist-idx)

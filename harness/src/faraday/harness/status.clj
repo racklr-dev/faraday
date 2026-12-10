@@ -37,13 +37,15 @@
       (if name (str name "…") "working…"))))
 
 (defn status-phase
-  "The busy indicator's label from the render state: 'thinking…' while the
-  model reasons, else the live tool's phase, else 'working…'. The last
-  tool-call entry is the current activity; :thinking (a live reasoning stream)
-  outranks it because reasoning happens between tool calls."
+  "The busy indicator's label from the render state: 'writing…' while the answer
+  streams, 'thinking…' while the model reasons, else the live tool's phase, else
+  'working…'. The answer wins when both channels are live, because a running
+  answer means the reasoning is over; :thinking outranks the last tool-call
+  because reasoning happens between tool calls."
   [state]
-  (let [{:keys [messages thinking]} state]
+  (let [{:keys [messages thinking answer]} state]
     (cond
+      (seq (str answer)) "writing…"
       (seq (str thinking)) "thinking…"
       :else
       (let [last-call (last (filter #(= :tool-call (:role %)) messages))]
