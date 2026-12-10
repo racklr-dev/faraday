@@ -109,15 +109,19 @@
             ;; env — local servers run keyless
             :context-tokens 32768}}
    :roles
-   {:default {:provider :deepseek}
-    :repair {:provider :deepseek}
-    :escalate {:provider :deepseek-pro :reasoning "high"}
-    :orchestrator {:provider :deepseek-pro :reasoning "max"}
-    :critic {:provider :deepseek}
-    :review {:provider :deepseek}
-    :summarizer {:provider :deepseek}
-    :subagent {:provider :deepseek}
-    :approval {:provider :deepseek}}
+   ;; No provider of faraday's own here: a role that names none adopts the
+   ;; operator's configuration (resolve-role). The deep rungs keep their
+   ;; reasoning rung, so an operator with one key still gets a deep answer on
+   ;; the rungs that escalate.
+   {:default {}
+    :repair {}
+    :escalate {:reasoning "high"}
+    :orchestrator {:reasoning "max"}
+    :critic {}
+    :review {}
+    :summarizer {}
+    :subagent {}
+    :approval {}}
    :agents {}
    :escalation {:max-repairs 2
                 :max-escalations 1
@@ -210,6 +214,21 @@
   (when-let [p (:provider section)]
     (if (keyword? p) p (keyword p))))
 
+(def thinker-roles
+  "The deep rungs of the ladder: they take a thinker when the operator
+  configured one, and the same model reasoning deeper when they did not — one
+  vendor and one key still buys a deep answer where it matters."
+  #{:escalate :orchestrator})
+
+(defn- configured-provider
+  "The provider a lane adopts when it names none: the operator's own
+  configuration, in the order they would expect — the :default role (what this
+  setup runs on), then the chat section (what they type into). faraday picks no
+  vendor of its own."
+  [config]
+  (or (named-provider (get-in config [:roles :default]))
+      (named-provider (:chat config))))
+
 ;; -- providers ----------------------------------------------------------------
 
 (defn resolve-provider
@@ -266,17 +285,21 @@
   with the role's own :model/:reasoning/:temperature/:agent/:system overlaid
   on its provider. A role may name an :agent, whose prompt becomes the role's
   :system and whose model/reasoning/temperature fill anything the role leaves
-  unset. Unknown role falls back to the :default role."
+  unset. A role that names no provider adopts the operator's configuration — a
+  :thinker role for the deep rungs, then the :default role, then the chat
+  section — and resolves no provider at all when nothing is configured, rather
+  than picking a vendor of faraday's own. Unknown role falls back to the
+  :default role."
   [config role opts]
   (let [role (if (keyword? role) role (keyword role))
         entry (or (get-in config [:roles role]) {})
         agent (when-let [a (:agent entry)] (resolve-agent config a opts))
-        provider-alias (or (named-provider entry) (named-provider agent))
-        _ (when (nil? provider-alias)
-            (throw (ex-info (str "role " (name role) " names no provider — set its"
-                                 " :provider in ~/.faraday/settings.json")
-                            {:role role})))
-        p (resolve-provider config provider-alias opts)]
+        provider-alias (or (named-provider entry)
+                           (named-provider agent)
+                           (when (contains? thinker-roles role)
+                             (named-provider (get-in config [:roles :thinker])))
+                           (configured-provider config))
+        p (when provider-alias (resolve-provider config provider-alias opts))]
     (merge p
            {:role role
             :model (or (:model entry) (:model agent) (:model p))
@@ -295,12 +318,8 @@
   [config name opts]
   (let [name (if (keyword? name) name (keyword name))
         entry (or (get-in config [:agents name]) {})
-        provider-alias (named-provider entry)
-        _ (when (nil? provider-alias)
-            (throw (ex-info (str "agent " (name name) " names no provider — set its"
-                                 " :provider in ~/.faraday/settings.json")
-                            {:agent name})))
-        p (resolve-provider config provider-alias opts)]
+        provider-alias (or (named-provider entry) (configured-provider config))
+        p (when provider-alias (resolve-provider config provider-alias opts))]
     (merge p
            {:name name
             :model (or (:model entry) (:model p))
@@ -363,12 +382,13 @@
   "Resolve the model-proposer's LLM config: {:base-url :api-key :model ...}.
   Backward compatible with the old ~/.faraday/settings.json llm.* shape: the
   new proposer.{provider,model,base-url} section wins, then llm.*. A proposer
-  that names no provider resolves no provider: faraday has no default."
+  that names no provider adopts the operator's configured one — the :default
+  role, then the chat section."
   [config opts]
   (let [settings (read-json-map (or (:settings-file opts) (settings-file)))
         llm (or (:llm settings) {})
         entry (or (:proposer config) {})
-        alias (named-provider entry)
+        alias (or (named-provider entry) (configured-provider config))
         p (when alias (resolve-provider config alias opts))
         llm-key (or (:api_key llm) (:api-key llm))]
     {:base-url (or (:base-url opts)
@@ -406,13 +426,13 @@
   "Resolve the chat TUI's defaults: {:base-url :api-key :model :system :wrap
   :context}. Backward compatible with the old llm.* shape:
   chat.{provider,model,system,wrap,context} wins, then llm.*. A chat section
-  that names no provider resolves no provider: faraday has no default, and the
-  chat entry says so by name before it sends anything."
+  that names no provider adopts the :default role's; with nothing configured
+  anywhere, the chat entry says so by name before it sends anything."
   [config opts]
   (let [settings (read-json-map (or (:settings-file opts) (settings-file)))
         llm (or (:llm settings) {})
         entry (or (:chat config) {})
-        alias (named-provider entry)
+        alias (or (named-provider entry) (configured-provider config))
         p (when alias (resolve-provider config alias opts))]
     {:provider alias
      :base-url (or (:base-url opts)
@@ -498,7 +518,7 @@
                                     :escalate (:max-escalations esc)
                                     1)})
                      (filter #(contains? role-config %) (:ladder esc)))
-        aliases (set (map (comp :provider second) role-config))]
+        aliases (set (keep (comp :provider second) role-config))]
     {:providers (into {}
                       (for [alias aliases]
                         [alias (provider-builder (resolve-provider config alias opts))]))

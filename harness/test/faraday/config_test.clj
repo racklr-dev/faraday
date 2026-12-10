@@ -56,7 +56,39 @@
 
 (let [cfg (loadc nf)
       r (c/resolve-role cfg :default {:settings-file nf :auth-file nf})]
-  (check "default role resolves" :deepseek (:provider r)))
+  (check "an unconfigured setup resolves no provider, not deepseek" nil (:provider r)))
+
+;; -- a role that names nothing adopts what the operator configured -------------
+(let [f (tmpfile {:providers {:srv {:base_url "http://srv:9/v1" :model "m"}}
+                  :roles {:default {:provider :srv}}})
+      cfg (c/load-config {:settings-file f :auth-file nf})
+      opts {:settings-file f :auth-file nf}]
+  (check "an undefined role adopts the configured default"
+         :srv (:provider (c/resolve-role cfg :critic opts)))
+  (check "the chat section adopts it too"
+         :srv (:provider (c/resolve-chat cfg opts)))
+  (check "the proposer adopts it too"
+         "http://srv:9/v1" (:base-url (c/resolve-proposer cfg opts)))
+  (check "a deep rung inherits the same provider"
+         :srv (:provider (c/resolve-role cfg :escalate opts)))
+  (check "and keeps its own reasoning rung" "high" (:reasoning (c/resolve-role cfg :escalate opts)))
+  (check "the orchestrator rung reasons deepest" "max" (:reasoning (c/resolve-role cfg :orchestrator opts))))
+
+;; -- a configured thinker takes the deep rungs; the fast roles stay put --------
+(let [f (tmpfile {:providers {:fast {:base_url "http://fast/v1" :model "f"}
+                              :deep {:base_url "http://deep/v1" :model "d"}}
+                  :roles {:default {:provider :fast}
+                          :thinker {:provider :deep}}})
+      cfg (c/load-config {:settings-file f :auth-file nf})
+      opts {:settings-file f :auth-file nf}]
+  (check "a fast role stays on the configured default"
+         :fast (:provider (c/resolve-role cfg :repair opts)))
+  (check "the thinker takes the escalate rung"
+         :deep (:provider (c/resolve-role cfg :escalate opts)))
+  (check "and the orchestrator rung"
+         :deep (:provider (c/resolve-role cfg :orchestrator opts)))
+  (check "the thinker keeps its configured depth"
+         "max" (:reasoning (c/resolve-role cfg :orchestrator opts))))
 
 ;; -- agent resolution ---------------------------------------------------------
 (let [f (tmpfile {:agents {:planner {:prompt "P" :provider :deepseek
