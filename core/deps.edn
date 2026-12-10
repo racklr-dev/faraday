@@ -2,11 +2,11 @@
 
  :deps {racklr-dev/jolt-admission
         {:git/url "https://github.com/racklr-dev/jolt-admission"
-         :git/sha "338c7664e9aa084030a370b29e2524f9c85c6d71"}
+         :git/sha "507c96ddcd66074e7884c9190fcd44ef0c263810"}
 
         racklr-dev/jolt-cedar
         {:git/url "https://github.com/racklr-dev/jolt-cedar"
-         :git/sha "f95e57a078e4ec9fff1e9dbd2d682b6a57f5cc71"}
+         :git/sha "c8a7bb719823c5a27abcf40c0cb286e5357679b2"}
 
         racklr-dev/faraday-ensemble
         {:local/root "../ensemble"}
