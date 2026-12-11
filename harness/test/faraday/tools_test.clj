@@ -3,7 +3,8 @@
 (ns faraday.tools-test
   (:require [faraday.harness.tools :as tools]
             [faraday.harness :as h]
-            [clojure.string :as str]))
+            [clojure.string :as str]
+            [clojure.test :refer [deftest is]]))
 
 (defn check [label expected got]
   (if (= expected got)
@@ -25,7 +26,7 @@
 (defn call [name & [args]] (tools/dispatch hd root nil name (or args {})))
 
 (check "board starts empty"
-       "stale = open/in_progress idle >= 14d (move them to done/cancelled)\nopen (0)\nin_progress (0)\nblocked (0)\ndone (0)\ncancelled (0)"
+       "stale = open/in_progress idle >= 14d (move them to backlog)\nopen (0)\nin_progress (0)\nblocked (0)\nbacklog (0)\ndone (0)\ncancelled (0)"
        (:stdout (call "board")))
 
 (def added (call "task_add" {:title "wire tools into chat" :priority "high" :scope "src"}))
@@ -182,3 +183,15 @@
   (check-true "prompt lists outline" (str/includes? tp "outline")))
 
 (println "ALL TOOLS TESTS PASSED")
+
+(deftest spawn-tool
+  "Spawn is an agent action, not a tool: the registry carries no tool named
+  spawn, so fan-out is reached through the agent's spawn action and the
+  scheduler rather than through a tool call."
+  (let [names (set (map :name tools/tool-specs))]
+    (is (not (contains? names "spawn")))
+    (is (contains? names "run_shell"))
+    (is (contains? names "run_jolt"))))
+
+(let [s (clojure.test/run-tests 'faraday.tools-test)]
+  (when-not (zero? (+ (:fail s 0) (:error s 0))) (System/exit 1)))

@@ -87,6 +87,7 @@
        :step-fn (or (:step-fn opts) (loop/manifest-agent m))
        :goal-fn goal-fn
        :task task
+       :cells (vec (or (:cells opts) []))
        :turns 0
        :transcript (if task [{:role :user :content task}] [])
        :max-turns (or (:max-turns opts) (:max-turns m) 32)

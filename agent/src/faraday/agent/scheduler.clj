@@ -91,7 +91,8 @@
         (let [siblings (get-in @(:state sched) [:children parent-id])]
           (doseq [sib siblings]
             (when (and (not= sib child-tid)
-                       (not (get-in @(:state sched) [:threads sib :terminal?])))
+                       (let [flag (some-> (get-in @(:state sched) [:threads sib]) :terminal?)]
+                         (and flag (not @flag))))
               ;; Cancel sibling: mark terminal with :cancelled status
               (let [entry (get-in @(:state sched) [:threads sib])]
                 (when entry
@@ -109,7 +110,7 @@
         (when (zero? (:remaining s))
           (deliver (:done-promise s) true)))
       ;; Early-stop: if this child is :done and early-stop? is set, cancel siblings
-      (when (= :done (get-in @(:state sched) [:threads tid :loop deref :status]))
+      (when (= :done (some-> (get-in @(:state sched) [:threads tid]) :loop deref :status))
         (early-stop-siblings! sched tid))
       (notify-parent! sched tid))))
 

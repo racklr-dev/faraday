@@ -39,3 +39,13 @@ Feature: Turn loop (transcript fold + action parsing)
     When I run the turn
     Then the turn faults with transport down
     And the turn is no longer busy
+
+    @covered-by faraday.harness.turn/egress-hint
+    @covered-by-test faraday.egress-hint-test/egress-hint-maps-denied-result-to-hitl-request
+    @covered-by-test faraday.egress-hint-test/egress-hint-passes-through-non-egress-result
+  Scenario: an egress-denied result surfaces a HITL request, not a bare error
+    Given an egress-denied result {:kind :egress-denied :domain "api.example.com" :port 443}
+    When egress-hint maps it
+    Then the result carries :hitl-request {:kind :egress :domain "api.example.com" :port 443}
+    And the error names the denied domain and port with a next step
+    And a non-egress result passes through unchanged

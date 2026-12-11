@@ -1,4 +1,4 @@
-{:paths ["src" "resources" "test" "../thread/test" "../core/test"]
+{:paths ["src" "resources" "test" "../thread/test" "../core/test" "../agent/test"]
 
  ;; lev (jlt-commons/lev) needs its C kernels + a BLAS loaded into this
  ;; process. The kernels live at ~/.config/lev/native (built by lev's `jolt
@@ -30,7 +30,7 @@
 
         jlt-commons/writ
         {:git/url "https://github.com/jlt-commons/writ"
-         :git/sha "4619c7a8144b4214072f47a5cec1f15579acabe7"}
+         :git/sha "31d70d51fd78a215adb83ab35d424f81a0a452d3"}
 
         jolt-lang/db
         {:git/url "https://github.com/jolt-lang/db"

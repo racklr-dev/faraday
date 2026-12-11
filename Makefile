@@ -31,8 +31,10 @@ triangulate: kondo
 # recall, self). Run from each module so its own deps.edn resolves.
 test: kondo
 	cd agent && $(JOLT) run test/faraday/policy_test.clj
+	cd cells && $(JOLT) run test/faraday/cells_test.clj
 	cd agent && $(JOLT) run test/faraday/mw_test.clj
 	cd agent && $(JOLT) run test/faraday/turn_test.clj
+	cd agent && $(JOLT) run test/faraday/scheduler_test.clj
 	cd agent && $(JOLT) run test/faraday/failure_test.clj
 	cd agent && $(JOLT) run test/faraday/mycelium_verdict_test.clj
 	cd agent && $(JOLT) run test/faraday/mycelium_resilience_test.clj
@@ -50,6 +52,7 @@ test: kondo
 	cd harness && $(JOLT) run test/faraday/recall_test.clj
 	cd harness && $(JOLT) run test/faraday/self_test.clj
 	cd harness && $(JOLT) run test/faraday/run_workflow_test.clj
+	cd harness && $(JOLT) run test/faraday/tools_test.clj
 	cd harness && $(JOLT) run test/faraday/llm_test.clj
 	cd harness && $(JOLT) run test/faraday/llm_unit_test.clj
 	cd harness && $(JOLT) run test/faraday/llm_anthropic_test.clj

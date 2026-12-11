@@ -4,7 +4,8 @@
 ;; including the chat's richer surface (:tool-calls batch, :repair, :fault).
 ;; Run: cd agent && jolt run test/faraday/turn_test.clj
 (ns faraday.turn-test
-  (:require [faraday.agent.turn :as turn]))
+  (:require [faraday.agent.turn :as turn]
+            [clojure.test :refer [deftest is]]))
 
 (defn check [label expected got]
   (if (= expected got)
@@ -78,3 +79,23 @@
   (check "fault carries the message" "model returned an empty response" (:fault t)))
 
 (println "ALL TURN TESTS PASSED")
+
+
+;; -- fanout scenarios from spec/fanout.feature -------------------------------
+;; The transition decisions are pure (faraday.agent.turn/interpret), so the two
+;; spawn scenarios are asserted here rather than through a live scheduler.
+
+(deftest spawn-empty-invalid
+  "An empty :children vector is a rejected spawn: :spawn-invalid, and no
+  children come back for the scheduler to mint (spec/fanout.feature)."
+  (let [t (turn/interpret {:turns 0 :max-turns 32} {:spawn {:children []}})]
+    (is (= :spawn-invalid (:t t)))
+    (is (not= :spawn (:t t)))))
+
+(deftest spawn-max-turns
+  "A spawn at the turn ceiling is the budget stopping the loop, not a fan-out:
+  :max-turns, and no children (spec/fanout.feature)."
+  (let [t (turn/interpret {:turns 32 :max-turns 32 :nudges 0}
+                          {:spawn {:children [{:task "x"}]}})]
+    (is (= :max-turns (:t t)))
+    (is (nil? (:children t)))))
