@@ -62,7 +62,13 @@
   "Open a scheduler over opts: :srv (faraday-rap server whose run-hook is
   thread-keyed, e.g. (thread/rap-hook store)), :store (faraday-thread store),
   :rt (faraday-fanout runtime), and optional :mem (faraday-memory) for durable
-  checkpoints. Returns an opaque scheduler handle."
+  checkpoints. Returns an opaque scheduler handle.
+
+  Fan-out guard opts:
+    :max-depth     (default 3) — maximum spawn nesting depth
+    :fanout-budget (default 20) — max total threads in the tree
+    :early-stop?   (default false) — cancel siblings on first :done child
+    :cells         (vector) — context cells inherited by all children"
   [opts]
   (let [srv (:srv opts) store (:store opts) rt (:rt opts)]
     (when-not srv (fail! "new-scheduler requires a :srv" {:opts opts}))
@@ -71,8 +77,28 @@
     (->Scheduler opts
                  (atom {:threads {} :order [] :remaining 0 :active 0 :peak-active 0
                         :children {} :parent {}
+                        :depth {}
+                        :spawned-count 0
+                        :seen-tasks #{}
                         :done-promise (promise)})
                  (Object.))))
+
+(defn- early-stop-siblings! [sched child-tid]
+  "When :early-stop? is set and child-tid reaches :done, cancel its siblings."
+  (when (get-in sched [:opts :early-stop?])
+    (let [parent-id (get-in @(:state sched) [:parent child-tid])]
+      (when parent-id
+        (let [siblings (get-in @(:state sched) [:children parent-id])]
+          (doseq [sib siblings]
+            (when (and (not= sib child-tid)
+                       (not (get-in @(:state sched) [:threads sib :terminal?])))
+              ;; Cancel sibling: mark terminal with :cancelled status
+              (let [entry (get-in @(:state sched) [:threads sib])]
+                (when entry
+                  (reset! (:loop entry) {:status :cancelled :thread-id sib
+                                         :outcome {:status :cancelled
+                                                   :reason "early-stop sibling"}})
+                  (mark-terminal! sched sib))))))))))
 
 (defn- mark-terminal! [sched tid]
   (let [flag (some-> (get-in @(:state sched) [:threads tid]) :terminal?)]
@@ -82,6 +108,9 @@
       (let [s @(:state sched)]
         (when (zero? (:remaining s))
           (deliver (:done-promise s) true)))
+      ;; Early-stop: if this child is :done and early-stop? is set, cancel siblings
+      (when (= :done (get-in @(:state sched) [:threads tid :loop deref :status]))
+        (early-stop-siblings! sched tid))
       (notify-parent! sched tid))))
 
 (defn- notify-parent! [sched child-tid]
@@ -123,7 +152,37 @@
   (let [parent-tid (:thread-id parent-loop)
         pm (:manifest parent-loop)
         pstep (:step-fn parent-loop)
-        pgoal (:goal-fn parent-loop)]
+        pgoal (:goal-fn parent-loop)
+        max-depth (or (get-in sched [:opts :max-depth]) 3)
+        fanout-budget (or (get-in sched [:opts :fanout-budget]) 20)
+        inherited-cells (get-in sched [:opts :cells])
+        ;; Compute parent depth
+        parent-depth (get-in @(:state sched) [:depth parent-tid] 0)
+        child-depth (inc parent-depth)
+        ;; Check depth limit
+        _ (when (>= child-depth max-depth)
+            (throw (ex-info "spawn depth exceeded" {:depth child-depth :max-depth max-depth})))
+        ;; Check budget
+        current-count (:spawned-count @(:state sched))
+        _ (when (>= (+ current-count (count children)) fanout-budget)
+            (throw (ex-info "fanout budget exceeded" {:current current-count :requested (count children) :budget fanout-budget})))
+        ;; Dedup tasks by content hash
+        unique-children (let [seen (:seen-tasks @(:state sched))]
+                         (loop [chs children seen seen acc []]
+                           (if (seq chs)
+                             (let [c (first chs)
+                                   task-hash (hash (:task c))]
+                               (if (contains? seen task-hash)
+                                 (recur (rest chs) seen acc)
+                                 (recur (rest chs) (conj seen task-hash) (conj acc c))))
+                             acc)))
+        ;; Update state with new depth, count, and seen tasks
+        _ (swap! (:state sched)
+                 (fn [s]
+                   (-> s
+                       (update :depth assoc parent-tid child-depth)
+                       (update :spawned-count + (count unique-children))
+                       (update :seen-tasks into (map #(hash (:task %)) unique-children)))))]
     (mapv (fn [child]
             (let [manifest (or (:manifest child) pm)
                   ;; A child with its own (or an inherited :script) manifest gets
@@ -149,16 +208,18 @@
                 :spec (or (:spec child) manifest)
                 :step-fn step-fn
                 :goal-fn goal-fn
-                :parent-id parent-tid})))
-          children)))
+                :parent-id parent-tid
+                :cells inherited-cells})))
+          unique-children)))
 
-(defn- launch-thread! [sched {:keys [manifest task parent-id spec step-fn goal-fn]}]
+(defn- launch-thread! [sched {:keys [manifest task parent-id spec step-fn goal-fn cells]}]
   (let [rt (:rt (:opts sched))
         msg (fanout/spawn rt parent-id (or spec manifest) nil)
         tid (:thread-id msg)
         l (y/start! (cond-> {:manifest manifest :thread-id tid :task task}
                       (some? step-fn) (assoc :step-fn step-fn)
-                      (not= ::absent goal-fn) (assoc :goal-fn goal-fn)))
+                      (not= ::absent goal-fn) (assoc :goal-fn goal-fn)
+                      (seq cells) (assoc :cells cells)))
         l2 (y/step! (deps sched) l)]
     (swap! (:state sched)
            (fn [s]
@@ -288,5 +349,7 @@
   [sched]
   (reset! (:state sched)
           {:threads {} :order [] :remaining 0 :active 0 :peak-active 0
-           :children {} :parent {} :done-promise (promise)})
+           :children {} :parent {}
+           :depth {} :spawned-count 0 :seen-tasks #{}
+           :done-promise (promise)})
   nil)
