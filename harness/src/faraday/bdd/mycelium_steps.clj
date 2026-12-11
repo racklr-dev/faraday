@@ -13,7 +13,7 @@
             [clojure.string :as str]
             [faraday.mycelium :as myc]
             [faraday.mycelium-gate :as gate]
-            [jolt.gherkin :as g]))
+            [tbd :as g]))
 
 (def assert! g/assert!)
 

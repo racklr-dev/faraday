@@ -4,7 +4,7 @@ Feature: The shell guard allows read-only cat/head pipelines
   and must be allowed; refusing them blocks legitimate inspection work.
   The guard must still refuse genuinely dangerous uses (whole-file cat,
   shell redirection to files, etc.). The piped commands live in quoted step
-  text (not an Examples table) because jolt.gherkin's table rows split on the
+  text (not an Examples table) because tbd's table rows split on the
   same `|` the commands contain.
 
   @covered-by-test faraday.harness.exec-test/guard-allows-cat-piped-to-head
@@ -31,7 +31,7 @@ Feature: The shell guard allows read-only cat/head pipelines
   @covered-by-test faraday.harness.exec-test/guard-allows-find-piped-to-head
   Scenario: Read-only find piped to head is allowed
     Given a policy context
-    When the agent runs "find ~/.m2 ~/.gitlibs /nix/store -path '*jolt*gherkin*' 2>/dev/null | head"
+    When the agent runs "find ~/.m2 ~/.gitlibs /nix/store -path '*tbd*' 2>/dev/null | head"
     Then run_shell is allowed
     And the command executes
 

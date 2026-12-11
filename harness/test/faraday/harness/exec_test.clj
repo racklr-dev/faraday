@@ -26,7 +26,7 @@
     (is (nil? (verdict argv)) (str "should allow: " (pr-str argv)))))
 
 (deftest guard-allows-find-piped-to-head
-  (is (nil? (verdict ["find" "~/.m2" "~/.gitlibs" "/nix/store" "-path" "*jolt*gherkin*" "2>/dev/null" "|" "head"]))))
+  (is (nil? (verdict ["find" "~/.m2" "~/.gitlibs" "/nix/store" "-path" "*tbd*" "2>/dev/null" "|" "head"]))))
 
 (deftest guard-allows-sh-c-read-only-pipeline
   (is (nil? (verdict ["sh" "-c" "cd /home/jm/projects/jolt/faraday && cat deps.edn | head -60"]))))

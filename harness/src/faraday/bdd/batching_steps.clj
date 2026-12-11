@@ -8,7 +8,7 @@
   (:require [clojure.string :as str]
             [faraday.harness.prompt :as prompt]
             [faraday.harness.llm :as llm]
-            [jolt.gherkin :as g]))
+            [tbd :as g]))
 
 (def assert! g/assert!)
 

@@ -24,9 +24,9 @@
         racklr-dev/jolt-markdown
         {:local/root "../../jolt-markdown"}
 
-        racklr-dev/jolt-gherkin
-        {:git/url "https://github.com/racklr-dev/jolt-gherkin"
-         :git/sha "d218c8f07ec2ce4af1d8aada5b85ececf51b3c67"}
+        racklr-dev/tbd
+        {:git/url "https://github.com/racklr-dev/tbd"
+         :git/sha "aa84e11b17299ba4d8b3048e94a1a7374bd7fd5d"}
 
         jlt-commons/writ
         {:git/url "https://github.com/jlt-commons/writ"

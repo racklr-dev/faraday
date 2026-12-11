@@ -10,7 +10,7 @@
             [faraday.harness.config :as cfg]
             [faraday.harness.llm :as llm]
             [faraday.harness.models :as lm]
-            [jolt.gherkin :as g]))
+            [tbd :as g]))
 
 (def assert! g/assert!)
 

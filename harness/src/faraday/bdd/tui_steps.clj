@@ -4,11 +4,11 @@
 ;; components + filename, ellipsis-prefixed when truncated; short paths intact)
 ;; and tool-call-line (tool + shortened path + verbatim status/exit/line-count).
 ;; Hermetic: no terminal. The Scenario Outlines' Examples use `/` paths (no `|`,
-;; so jolt.gherkin's table parser keeps them whole).
+;; so tbd's table parser keeps them whole).
 (ns faraday.bdd.tui-steps
   (:require [clojure.string :as str]
             [faraday.tui :as tui]
-            [jolt.gherkin :as g]))
+            [tbd :as g]))
 
 (def assert! g/assert!)
 

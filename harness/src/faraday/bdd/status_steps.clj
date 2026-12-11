@@ -6,7 +6,7 @@
 (ns faraday.bdd.status-steps
   (:require [clojure.edn :as edn]
             [faraday.harness.status :as st]
-            [jolt.gherkin :as g]))
+            [tbd :as g]))
 
 (def assert! g/assert!)
 

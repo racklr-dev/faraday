@@ -9,7 +9,7 @@
   (:require [clojure.java.io :as io]
             [clojure.string :as str]
             [faraday.harness.tools :as tools]
-            [jolt.gherkin :as g]))
+            [tbd :as g]))
 
 (def assert! g/assert!)
 

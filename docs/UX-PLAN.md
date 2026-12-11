@@ -48,7 +48,7 @@ Each component = fork widget/namespace + faraday sheet/wiring + BDD feature + te
 
 ## 5. Phase 4: triangulation + soak (ongoing)
 
-1. BDD feature per component (jolt-gherkin, `make spec`); pure fns get unit tests (the convergence/rescue pattern: spec + deftest + application path).
+1. BDD feature per component (tbd, `make spec`); pure fns get unit tests (the convergence/rescue pattern: spec + deftest + application path).
 2. Operator soak: daily driving; every UX flaw found gets a feature before a fix.
 3. Failure injection: TUI faults never garble the live screen (the 402-stack-trace lesson); faults surface as notices, like nodecode's `with-slash-notice`.
 

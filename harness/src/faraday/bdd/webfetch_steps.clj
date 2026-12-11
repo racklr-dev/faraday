@@ -6,7 +6,7 @@
 (ns faraday.bdd.webfetch-steps
   (:require [clojure.string :as str]
             [faraday.webfetch :as wf]
-            [jolt.gherkin :as g]))
+            [tbd :as g]))
 
 (def assert! g/assert!)
 

@@ -7,7 +7,7 @@
 (ns faraday.bdd.guard-steps
   (:require [clojure.string :as str]
             [faraday.harness.guard :as guard]
-            [jolt.gherkin :as g]))
+            [tbd :as g]))
 
 (def assert! g/assert!)
 

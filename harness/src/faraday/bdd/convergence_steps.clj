@@ -6,7 +6,7 @@
 (ns faraday.bdd.convergence-steps
   (:require [clojure.string :as str]
             [faraday.harness.convergence :as cg]
-            [jolt.gherkin :as g]))
+            [tbd :as g]))
 
 (def assert! g/assert!)
 

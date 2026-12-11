@@ -25,7 +25,7 @@ check: kondo
 # and no test var may be orphaned. Fails fast (exit 3) with file:line before
 # any law or test runs — the coverage-integrity gate.
 triangulate: kondo
-	cd harness && $(JOLT) run -m jolt.gherkin.triangulate ../$(SPEC_DIR)
+	cd harness && $(JOLT) run -m tbd.triangulate ../$(SPEC_DIR)
 
 # The unit/integration tests (the hermetic core: policy, mw, turn, chat,
 # recall, self). Run from each module so its own deps.edn resolves.

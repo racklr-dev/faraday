@@ -35,7 +35,7 @@
             [faraday.harness.scan :as scan]
             [faraday.harness.shutdown :as sd]
             [faraday.harness.cli :as cli]
-            [jolt.gherkin :as g]
+            [tbd :as g]
             [jolt.sandbox :as sb]
             [jolt.sandbox.status :as sstatus]
             [faraday.harness.app :as app]
@@ -848,7 +848,7 @@
    [#"^Then the command list includes serve$"
     (fn [] (assert! (some #(= "serve" (:name %)) cli/commands) "serve is not a documented command"))]])
 
-;; Gherkin's And inherits the prior keyword, but jolt.gherkin keeps the keyword
+;; Gherkin's And inherits the prior keyword, but tbd keeps the keyword
 ;; literal in the step text — so each step-def regex is widened to accept any
 ;; keyword (Given/When/Then/And) and match on the phrase alone.
 (defn- any-kw [s]

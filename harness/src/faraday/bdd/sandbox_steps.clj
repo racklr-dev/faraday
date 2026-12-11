@@ -8,7 +8,7 @@
             [clojure.string :as str]
             [faraday.harness.config :as config]
             [faraday.harness.sandbox-memory :as sm]
-            [jolt.gherkin :as g]))
+            [tbd :as g]))
 
 (def assert! g/assert!)
 

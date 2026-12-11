@@ -1,12 +1,12 @@
 ;; faraday.bdd.check — run everything the .feature files name: triangulation
 ;; (every @covered-by-test/@covered-by-writ tag must resolve, and no orphan
 ;; test var may be untagged), then writ laws (@covered-by-writ) and clojure.test
-;; vars (@covered-by-test). Thin -main over jolt.gherkin.check/check!; exits 3
+;; vars (@covered-by-test). Thin -main over tbd.check/check!; exits 3
 ;; on triangulation failure, 1 on a law/test failure.
 ;;   Run: make check
 (ns faraday.bdd.check
   (:require [clojure.string :as str]
-            [jolt.gherkin.check :as check]))
+            [tbd.check :as check]))
 
 (defn -main [& [dir]]
   (let [r (check/check! (or dir "spec"))

@@ -7,7 +7,7 @@
 (ns faraday.bdd.terminal-steps
   (:require [faraday.harness.stream :as stream]
             [faraday.harness.terminal :as term]
-            [jolt.gherkin :as g]))
+            [tbd :as g]))
 
 (def assert! g/assert!)
 
