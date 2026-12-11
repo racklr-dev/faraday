@@ -35,6 +35,7 @@ which feature, and which test files still lack a feature (the gap backlog).
 | batching.feature | harness/test/faraday/batching_test.clj |
 | headless.feature | harness/test/faraday/headless_test.clj |
 | console_m0_board_leaf.feature | harness/test/faraday/harness/cycle_test.clj |
+| console_m1_test_harness.feature | console/test/faraday/handler_test.clj (door section), console/test/faraday/session_test.clj, harness/test/faraday/harness/console_session_test.clj |
 
 ## Gap backlog (test files with no feature yet)
 
@@ -66,7 +67,9 @@ Grouped by subsystem, in rough value order. Each is a candidate `spec/<name>.fea
   sandbox_functional_test.clj.
 
 ### Console / TUI (cosmetic — console.feature is already @stub)
-- console/test/faraday/{handler,tabs,edn_chain}_test.clj — proven by console.feature
+- console/test/faraday/{handler,session}_test.clj — proven by
+  console_m1_test_harness.feature (the door; wired into make test).
+- console/test/faraday/{tabs,edn_chain}_test.clj — proven by console.feature
   (the dashboard/board scenarios; wired into make test).
 - harness/test/faraday/{console,dialog,footer,themes}_test.clj,
   tui_{commands,dialog,fold_copy,polish,run_spawn_fork,scroll_follow,settings,sheets}_test.clj.

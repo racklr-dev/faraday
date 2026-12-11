@@ -9,10 +9,20 @@
             [jolt.datastar.html :as h]
             [faraday.board :as board]
             [faraday.board.runtime :as rt]
-            [faraday.board.views.glimmer :as views.glimmer]))
+            [faraday.board.views.glimmer :as views.glimmer]
+            [faraday.board.session :as bs]
+            [faraday.console.session :as sess]))
 
 (defonce runtime (atom nil))
+(defonce session-atom (atom nil))
 (defonce datastar-js (delay (slurp (io/resource "datastar.js"))))
+
+(defn seed-session!
+  "Seed the console's session: a fresh random UUID flows into the tab-id and
+  the CSRF token. main calls this at startup; the hermetic handler tests reset
+  session-atom directly to a deterministic session."
+  []
+  (reset! session-atom (bs/seed-session (java.util.UUID/randomUUID))))
 
 (defn- query-params [req]
   (let [qs (or (:query-string req) "")]
@@ -79,7 +89,8 @@ footer{padding:8px 16px;font-size:11px;color:#8b949e}
      [:title "jolt dashboard"]
      [:style css]
      [:script {:src "/assets/datastar.js" :type "module"}]]
-    [:body (ds/init-opts {:signals {:view "overview"}})
+    [:body (ds/init-opts {:signals {:view "overview"}
+                          :anti-forgery-token (:csrf-token @session-atom)})
      (views.glimmer/live-region b)]]))
 
 (defn wants-edn?
@@ -91,7 +102,12 @@ footer{padding:8px 16px;font-size:11px;color:#8b949e}
       (= "edn" (get (query-params req) :namespace))))
 
 (defn handler [req]
-  (if (:jolt.datastar/sse-request req)
+  (let [door (sess/door-check @session-atom req)]
+    (if-not (= :allow door)
+      {:status 403
+       :headers {"Content-Type" "text/plain; charset=utf-8"}
+       :body (str "denied " (name (:deny door)))}
+      (if (:jolt.datastar/sse-request req)
     {:status 200 :body (if (wants-edn? req)
                          (de/hiccup->edn (views.glimmer/live-region @board/board))
                          (h/html (views.glimmer/live-region @board/board)))}
@@ -148,4 +164,9 @@ footer{padding:8px 16px;font-size:11px;color:#8b949e}
 
       {:status 404
        :headers {"Content-Type" "text/plain; charset=utf-8"}
-       :body "not found"})))
+       :body "not found"}
+        )
+      )
+    )
+  )
+)

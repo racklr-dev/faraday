@@ -49,6 +49,7 @@
     (let [runtime (rt/open-runtime! {:on-run board/record-run!
                                      :on-fault board/record-fault!})]
     (reset! handler/runtime runtime)
+    (handler/seed-session!)
     (board/seed-config! runtime)
     (board/sample! runtime)
     (start-demo! runtime 2500)

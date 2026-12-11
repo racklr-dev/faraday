@@ -27,8 +27,10 @@
     (map? x) (mapcat walk-tags (vals x))
     :else nil))
 
+(handler/seed-session!)
 (let [body (:body (handler/handler {:jolt.datastar/sse-request true
-                                    :headers {"accept" "application/edn"}
+                                    :headers {"accept" "application/edn"
+                                              "host" "127.0.0.1"}
                                     :query-string ""}))
       elems ((:decode-elements codec/edn) body)]
   (check "edn chain decodes to one root element" 1 (count elems))
