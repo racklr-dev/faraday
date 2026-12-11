@@ -8,6 +8,7 @@
 ;; tests). Scenario state rides a shared atom, like hyperjay's loom/warp atom.
 (ns faraday.bdd.steps
   (:require [clojure.string :as str]
+            [clojure.data.json :as json]
             [faraday.policy :as policy]
             [faraday.ensemble :as ensemble]
             [faraday.ensemble.egress :as egress]
@@ -433,6 +434,8 @@
                     "no fold summary in the built messages"))]
    [#"^Given the model content (.+)$"
     (fn [content] (swap! ctx assoc :content (read-string content)) true)]
+   [#"^Given the model content is the JSON tool-call (.+)$"
+    (fn [content] (swap! ctx assoc :content content) true)]
    [#"^When I parse the action$"
     (fn [] (swap! ctx assoc :action (turn/parse-action (:content @ctx))) true)]
    [#"^Then the action is (.+)$"

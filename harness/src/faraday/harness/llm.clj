@@ -568,6 +568,29 @@
       (when-let [m (re-find #"(?s)\{.*\}" content)] m)
       content))
 
+(defn- json->action
+  "Parse a JSON object with string keys into the canonical action. Reasoning
+  models (qwen et al) sometimes emit tool calls as JSON rather than EDN, and
+  edn/read-string rejects the colon; this reads it with the JSON reader,
+  keywordizes the keys, and normalizes through the same action contract as the
+  EDN path. Returns nil when `s` is not a JSON object or is not an action."
+  [s]
+  (let [t (str/trim (str s))]
+    (when (.startsWith t "{")
+      (try (when-let [m (json/read-str t :key-fn keyword)]
+             (when (map? m) (normalize-action m)))
+           (catch Exception _ nil)))))
+
+(defn- edn-or-json-action
+  "The EDN action in `s`, falling back to a JSON object with string keys (the
+  shape reasoning models emit tool calls in, which edn/read-string rejects on
+  the colon). Throws the EDN reader's error when neither yields an action, so
+  the caller repairs/escalates past it as before."
+  [s]
+  (try (normalize-action (edn/read-string s))
+       (catch Exception e
+         (or (json->action s) (throw e)))))
+
 (defn content->action
   "Parse an assistant content string into a canonical action map. Accepts, in
   order: DeepSeek DSML (<｜DSML｜invoke ...>) or OpenAI-style XML
@@ -587,7 +610,7 @@
               (if (= 1 (count calls))
                 {:tool-call (first calls)}
                 {:tool-calls calls}))))
-        (normalize-action (edn/read-string (extract-edn content))))))
+        (edn-or-json-action (extract-edn content)))))
 
 (defn request->messages
   "Turn a model-agent provider request {:role :context :guidance :system} into

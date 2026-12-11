@@ -17,6 +17,13 @@ Feature: Turn loop (transcript fold + action parsing)
     When I parse the action
     Then the action is {:done "ok"}
 
+    @covered-by faraday.harness.turn/parse-action
+  Scenario: parse-action reads a JSON tool-call with string keys
+    Given a fresh policy context
+    Given the model content is the JSON tool-call {"tool-call": {"name": "board", "args": {}}}
+    When I parse the action
+    Then the action is {:tool-call {:name "board" :args {}}}
+
     @covered-by faraday.harness.turn/run-turn!
   Scenario: an empty model reply is a fault, not an empty answer
     Given a fresh policy context

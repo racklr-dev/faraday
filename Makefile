@@ -51,6 +51,7 @@ test: kondo
 	cd harness && $(JOLT) run test/faraday/self_test.clj
 	cd harness && $(JOLT) run test/faraday/run_workflow_test.clj
 	cd harness && $(JOLT) run test/faraday/llm_test.clj
+	cd harness && $(JOLT) run test/faraday/llm_unit_test.clj
 	cd harness && $(JOLT) run test/faraday/llm_anthropic_test.clj
 	cd harness && $(JOLT) run test/faraday/models_test.clj
 	cd harness && $(JOLT) run test/faraday/convergence_test.clj

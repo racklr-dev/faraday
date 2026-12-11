@@ -9,6 +9,7 @@
 (ns faraday.llm-unit-test
   (:require [clojure.test :refer [deftest is testing run-tests]]
             [clojure.string :as str]
+            [clojure.data.json :as json]
             [faraday.harness.llm :as llm]))
 
 (def empty-acc {:content "" :reasoning "" :tool-calls {} :usage nil :finish_reason nil})
@@ -133,6 +134,17 @@
   (testing "DSML invoke markup"
     (is (= {:tool-call {:name "run_shell" :args {:argv ["ls"]}}}
            (llm/content->action "<｜DSML｜invoke name=\"run_shell\"><parameter name=\"argv\">[\"ls\"]</parameter></｜DSML｜invoke>"))))
+  (testing "JSON tool-call with string keys (reasoning-model shape)"
+    (is (= {:tool-call {:name "run_shell" :args {:argv ["bash" "-c" "ls"]}}}
+           (llm/content->action (json/write-str {:tool-call {:name "run_shell"
+                                                             :args {:argv ["bash" "-c" "ls"]}}})))))
+  (testing "JSON done"
+    (is (= {:done "the answer"}
+           (llm/content->action (json/write-str {:done "the answer"})))))
+  (testing "JSON tool_calls batch"
+    (is (= {:tool-calls [{:name "read_file" :args {:path "x.clj"}}]}
+           (llm/content->action (json/write-str {:tool_calls [{:name "read_file"
+                                                              :args {:path "x.clj"}}]})))))
   (testing "blank content throws"
     (is (thrown? clojure.lang.ExceptionInfo (llm/content->action "")))
     (is (thrown? clojure.lang.ExceptionInfo (llm/content->action "   ")))))
@@ -204,7 +216,7 @@
 ;; -- runner ------------------------------------------------------------------
 
 (defn -main [& _]
-  (let [r (run-tests 'jolt.test.llm-unit)]
+  (let [r (run-tests 'faraday.llm-unit-test)]
     (System/exit (if (and (zero? (:fail r)) (zero? (:error r))) 0 1))))
 
 (-main)

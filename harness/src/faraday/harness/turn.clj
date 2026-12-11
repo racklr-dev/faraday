@@ -152,7 +152,7 @@
   [content]
   (boolean
    (and (string? content)
-        (re-find #"(?i):tool[-_]calls?|<\s*/?\s*(?:｜DSML｜\s*)?(?:invoke|parameter)\b|｜DSML｜|\{\s*:(?:run_|read_file|edit_file|write_file|list_tools|board|task_|scope_|hook_|cell|loop_|pool_|vm_)"
+        (re-find #"(?i):tool[-_]calls?|<\s*/?\s*(?:｜DSML｜\s*)?(?:invoke|parameter)\b|｜DSML｜|\{\s*:(?:run_|read_file|edit_file|write_file|list_tools|board|task_|scope_|hook_|cell|loop_|pool_|vm_)|\x22(?:tool[-_]calls?|tool)\x22\s*:"
                  (str content)))))
 
 (defn- normalize-chat-action
