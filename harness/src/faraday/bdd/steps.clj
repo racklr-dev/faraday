@@ -432,10 +432,10 @@
    [#"^Then the folded summary names the dropped entry count$"
     (fn [] (assert! (str/includes? (str (:messages @ctx)) "so far")
                     "no fold summary in the built messages"))]
-   [#"^Given the model content (.+)$"
-    (fn [content] (swap! ctx assoc :content (read-string content)) true)]
    [#"^Given the model content is the JSON tool-call (.+)$"
     (fn [content] (swap! ctx assoc :content content) true)]
+   [#"^Given the model content (.+)$"
+    (fn [content] (swap! ctx assoc :content (read-string content)) true)]
    [#"^When I parse the action$"
     (fn [] (swap! ctx assoc :action (turn/parse-action (:content @ctx))) true)]
    [#"^Then the action is (.+)$"
