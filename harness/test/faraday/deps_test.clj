@@ -8,7 +8,9 @@
 ;; lifecycle, beb0065 the selection region, 0c2b93d the frame lane, 5035b1b the
 ;; mouse-tracking fold, 5d758c6 the jolt 0.8.34 min-version floor, 553446c the
 ;; frame-lines :lines-thunk fix (pointer selection counted the uncalled :lines
-;; fn on a mouse click otherwise). bad5225 predates terminal.clj: the copy path
+;; fn on a mouse click otherwise), fe9b0c8 control-at? (a pointer-selection
+;; handler must not claim a plain press over a control or fold-header clicks
+;; die) plus the terminal tab-title work. bad5225 predates terminal.clj: the copy path
 ;; only resolved through a stale ~/.jolt/aot-cache entry, and a clean classpath
 ;; would fail. Red-first: this fails until the pin is bumped.
 ;; Bump discipline: when a pin bump is deliberate (new fork components), update
@@ -35,7 +37,7 @@
 (let [deps (read-string (slurp "deps.edn"))
       sha (get-in deps [:deps 'racklr-dev/glimmer-tui :git/sha])]
   (check "the glimmer-tui pin carries the terminal-protocol surface"
-         "553446c70853585509aad49e8eb5986b7cb7b1af"
+         "fe9b0c8bf77ec72678e84528f281e4296050e725"
          sha)
   ;; Phase 1.1: the console lifecycle no longer prints ?1049 by hand — the fork
   ;; owns entering and leaving the alternate screen — so the pin must carry the
@@ -59,6 +61,11 @@
   (check "the pinned glimmer-tui exposes the frame-lane surface"
          true
          (boolean (resolve 'glimmer-tui.core/frame-lines)))
+  ;; Phase 2: control-at? -- the hit-test a pointer-selection handler needs so a
+  ;; claim does not swallow clicks on controls (fold headers, buttons).
+  (check "the pinned glimmer-tui exposes the control-at? surface"
+         true
+         (boolean (resolve 'glimmer-tui.core/control-at?)))
   ;; Phase 1.2: the runtime mouse-tracking fold — the native-copy escape hatch.
   (check "the pinned glimmer-tui exposes the mouse-tracking fold"
          true

@@ -21,27 +21,47 @@
   "Drive the selection state machine from one decoded mouse event. The IO seams
   are injectable so the gesture ladder is testable headlessly: `sel-atom` holds
   the selection, `frame-lines` answers the composed frame, `copy!` writes the
-  clipboard, `now` is the clock the double-click window rides.
+  clipboard, `now` is the clock the double-click window rides, and `control-at?`
+  reports whether a cell is a focusable control the loop's click! owns.
 
   A left-button press anchors the mark and arms the drag — a second press on the
   same cell within the fork's double-click window selects the word under it — a
   motion extends the mark, and a release ends the drag and copies whatever is
   marked. Returns whether the event was claimed: the loop skips its own handling
-  of a claimed event, so a claimed press is a mark, not a focus click."
+  of a claimed event. A press over dead space is claimed and anchors the mark;
+  a plain press over a control is left to the loop's click!, so selection never
+  swallows a control click."
   ([event sel-atom frame-lines copy! now]
+   (handle-mouse! event sel-atom frame-lines copy! now tui/control-at?))
+  ([event sel-atom frame-lines copy! now control-at?]
    (when (left-button? event)
      (let [{:keys [x y action motion]} event
            lines (frame-lines)]
        (cond
+         ;; A plain left press over a focusable control is the loop's: click!
+         ;; focuses and activates it. Claiming it here would swallow clicks on
+         ;; buttons and fold headers (tool-run expansion), so selection starts
+         ;; only over dead space.
          (and (= action :press) (not motion))
-         (do (swap! sel-atom sel/press x y (now) lines) true)
+         (if (control-at? x y)
+           false
+           (do (swap! sel-atom
+                      (fn [s] (assoc (sel/press s x y (now) lines) :gesture? true)))
+               true))
+         ;; A drag or release belongs to selection only while a gesture this
+         ;; handler started is live (:gesture?). A press over a control left no
+         ;; gesture, so these stay unclaimed and cannot re-copy a stale mark.
          motion
-         (do (swap! sel-atom sel/drag-to x y) true)
+         (if (:gesture? @sel-atom)
+           (do (swap! sel-atom sel/drag-to x y) true)
+           false)
          (= action :release)
-         (do (let [text (sel/selected-text @sel-atom lines)]
-               (when (seq text) (copy! text)))
-             (swap! sel-atom sel/release)
-             true)
+         (if (:gesture? @sel-atom)
+           (do (let [text (sel/selected-text @sel-atom lines)]
+                 (when (seq text) (copy! text)))
+               (swap! sel-atom (fn [s] (assoc (sel/release s) :gesture? false)))
+               true)
+           false)
          :else false)))))
 
 (defn selection-handler

@@ -98,4 +98,31 @@
        [true false]
        [(mouse/toggle-mouse-fold!) (mouse/toggle-mouse-fold!)])
 
+;; -- a press over a control is the loop's, not selection's ----------------------
+;; The fold headers (tool-run expansion) and buttons are focusable controls; the
+;; loop's click! activates them. A selection handler that claimed every press
+;; would swallow those clicks. With a control-at? seam that reports the cell as a
+;; control, a plain press is left unclaimed; over dead space it still anchors.
+(let [r (rig)
+      drive-control (fn [event] (mouse/handle-mouse! event (:sel r)
+                          (constantly lines) (fn [x] (swap! (:copied r) conj x))
+                          (fn [] 0) (constantly true)))]
+  (check "a press over a control is not claimed" false (drive-control (press 6 0)))
+  (check "a control press leaves no mark" nil @(:sel r))
+  ;; drag/release after an unclaimed control press: no gesture, so they stay
+  ;; unclaimed and cannot re-copy a stale mark.
+  (check "a drag after a control press is not claimed" false (drive-control (drag 16 0)))
+  (check "a release after a control press is not claimed" false (drive-control (release 16 0)))
+  (check "a control press copies nothing" [] @(:copied r)))
+
+;; Dead space still anchors (control-at? false), so selection works there.
+(let [r (rig)
+      drive-dead (fn [event] (mouse/handle-mouse! event (:sel r)
+                    (constantly lines) (fn [x] (swap! (:copied r) conj x))
+                    (fn [] 0) (constantly false)))]
+  (check "a press over dead space is claimed" true (drive-dead (press 6 0)))
+  (check "dead-space drag copies on release"
+         ["quick brown"]
+         (do (drive-dead (drag 16 0)) (drive-dead (release 16 0)) @(:copied r))))
+
 (println "ALL PASS mouse_test")
