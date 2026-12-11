@@ -9,7 +9,8 @@
             [glimmer-tui.core]
             [faraday.board :as board]
             [faraday.board.runtime :as rt]
-            [faraday.board.views.glimmer :as gv]))
+            [faraday.board.views.glimmer :as gv]
+            [faraday.board.routes :as br]))
 
 (defn run!
   "Open the console stack (KVM-lazy) and draw the board in the terminal."
@@ -18,7 +19,7 @@
     (board/seed-config! runtime)
     (board/sample! runtime)
     (board/start-sampler! runtime 500)
-    (let [view (r/atom "overview")]
+    (let [view (r/atom (name br/default-page))]
       ;; The console lives on the terminal's alternate screen — glimmer-tui owns
       ;; the save/restore (Phase 1.1) — and leaves mouse reporting off so native
       ;; selection/clipboard work.

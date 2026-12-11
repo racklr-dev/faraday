@@ -11,7 +11,8 @@
             [faraday.board.runtime :as rt]
             [faraday.board.views.glimmer :as views.glimmer]
             [faraday.board.session :as bs]
-            [faraday.console.session :as sess]))
+            [faraday.console.session :as sess]
+            [faraday.console.routes :as cr]))
 
 (defonce runtime (atom nil))
 (defonce session-atom (atom nil))
@@ -80,7 +81,7 @@ footer{padding:8px 16px;font-size:11px;color:#8b949e}
 .color-bright-cyan{color:#79c0ff}
 .color-bright-red{color:#f85149}")
 
-(defn- page [b]
+(defn- page [b view]
   (h/html
    [:html
     [:head
@@ -89,7 +90,7 @@ footer{padding:8px 16px;font-size:11px;color:#8b949e}
      [:title "jolt dashboard"]
      [:style css]
      [:script {:src "/assets/datastar.js" :type "module"}]]
-    [:body (ds/init-opts {:signals {:view "overview"}
+    [:body (ds/init-opts {:signals {:view view}
                           :anti-forgery-token (:csrf-token @session-atom)})
      (views.glimmer/live-region b)]]))
 
@@ -111,13 +112,13 @@ footer{padding:8px 16px;font-size:11px;color:#8b949e}
     {:status 200 :body (if (wants-edn? req)
                          (de/hiccup->edn (views.glimmer/live-region @board/board))
                          (h/html (views.glimmer/live-region @board/board)))}
-    (case (:uri req)
+    (case (cr/dispatch-uri req)
       "/"
       {:status 200
        :headers {"Content-Type" (if (wants-edn? req) "application/edn; charset=utf-8" "text/html; charset=utf-8")}
        :body (if (wants-edn? req)
                (de/hiccup->edn (views.glimmer/live-region @board/board))
-               (page @board/board))}
+               (page @board/board (cr/initial-view req)))}
 
       "/assets/datastar.js"
       {:status 200

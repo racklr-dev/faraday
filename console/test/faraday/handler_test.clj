@@ -80,4 +80,22 @@
   (check-true "page seeds the anti-forgery token"
               (str/includes? (:body r) csrf)))
 
+;; -- M2 (nc-2859): a deep link seeds the page's $view signal ------------------
+;; the page seeds :view from the deep-linked tab, so the browser tab opens on
+;; the linked tab; a bare load lands on the default (board); ?view= also works.
+(let [r (handler/handler {:uri "/chats" :headers host})]
+  (check "deep link /chats -> 200" 200 (:status r))
+  (check-true "deep link seeds the chats view"
+              (str/includes? (:body r) "&quot;view&quot;: &quot;chats&quot;")))
+
+(let [r (handler/handler {:uri "/" :headers host})]
+  (check "bare load -> 200" 200 (:status r))
+  (check-true "bare load seeds the default board view"
+              (str/includes? (:body r) "&quot;view&quot;: &quot;board&quot;")))
+
+(let [r (handler/handler {:uri "/" :headers host :query-string "view=runs"})]
+  (check "?view=runs -> 200" 200 (:status r))
+  (check-true "?view= runs seeds the runs view"
+              (str/includes? (:body r) "&quot;view&quot;: &quot;runs&quot;")))
+
 (println "ALL CONSOLE HANDLER TESTS PASSED")

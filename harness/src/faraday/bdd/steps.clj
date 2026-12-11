@@ -820,7 +820,7 @@
                  "the chat surface rendered no transcript scroll area")))]
    [#"^Then the dashboard shows the board$"
     (fn []
-      (let [component (fn [] (gv/app @cboard/board (atom "overview")))
+      (let [component (fn [] (gv/app @cboard/board (atom "board")))
             tree (mount-tui! component)]
         (assert! (some? (find-tag :button tree))
                  "the dashboard rendered no board tabs")))]

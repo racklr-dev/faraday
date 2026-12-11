@@ -1,17 +1,28 @@
 ;; faraday.board.views.glimmer — the dashboard in glimmer-widget vocabulary
-;; for the terminal client. One section per browser tab; two entry points share
+;; for the terminal client. One section per console tab; two entry points share
 ;; them: app (direct glimmer-tui, :view ratom) and live-region (datastar EDN,
 ;; $view-gated).
+;;
+;; M2 (nc-2859): the navigation is the typed route table (faraday.board.routes)
+;; — one table, both surfaces. nav-items, app's dispatch, and live-region's
+;; dispatch all derive from routes/routes, so the browser tab bar and the
+;; terminal nav can never drift. The six tabs carry the sections the console
+;; had: the nine former views fold into them (board subsumes the control-plane
+;; dashboard; chats is the conversation surface; runs/sandboxes/cells keep their
+;; sections; settings is new), so the lockstep canary pins route pages == view
+;; keys == sections.
 (ns faraday.board.views.glimmer
-  (:require [clojure.string :as str]
-            [glimmer-tui.keys :as keys]))
+  (:require [glimmer-tui.keys :as keys]
+            [faraday.board.routes :as routes]))
 
 (defn- run-line [r]
   (str "  " (:agent r) "  " (:tool r) "  "
        (subs (str (:argv r)) 0 (min 52 (count (str (:argv r)))))
        "  → " (:status r)))
 
-(defn overview-section [b]
+;; ---- section builders (the console's content, unchanged in substance) --------
+
+(defn- overview-block [b]
   (let [{:keys [plane pool runs gate faults]} b]
     [:vbox {:spacing 0}
      [:label {:label (str " plane   cpu " (get-in plane [:used :cpu]) "/" (get-in plane [:budget :cpu])
@@ -23,74 +34,14 @@
      (when-let [f (first faults)]
        [:label {:label (str " fault   " (:agent f) "  " (:error f)) :color :bright-red}])]))
 
-(defn runs-section [b]
-  (let [runs (:runs b)]
-    [:frame {:label " runs " :border :rounded :vexpand true :margin [0 1]}
-     [:scroll {:orientation :vertical :vexpand true}
-      (into [:vbox {:spacing 0}]
-            (if (empty? runs)
-              [[:label {:label "(no runs yet)" :dim true}]]
-              (mapv (fn [r] [:label {:label (run-line r)}]) runs)))]]))
-
-(defn agents-section [b]
+(defn- agents-block [b]
   (let [agents (set (map :owner (:runs b)))]
-    [:vbox {:spacing 0}
-     (into [:vbox {:spacing 0}]
-           (if (empty? agents)
-             [[:label {:label "(no agents yet)" :dim true}]]
-             (mapv (fn [a] [:label {:label (str "  " a) :bold true}]) agents)))]))
+    (into [:vbox {:spacing 0}]
+          (if (empty? agents)
+            [[:label {:label "(no agents yet)" :dim true}]]
+            (mapv (fn [a] [:label {:label (str "  " a) :bold true}]) agents)))))
 
-(defn threads-section [b]
-  (let [calls (:calls b)
-        grouped (group-by :thread-id calls)
-        detail (:thread-detail b)
-        msg-line (fn [m]
-                   (let [p (pr-str (or (:payload m) ""))]
-                     (str "  " (or (:kind m) "") " " (subs p 0 (min 60 (count p))))))]
-    [:vbox {:spacing 0}
-     (into [:vbox {:spacing 0}]
-           (if (empty? grouped)
-             [[:label {:label "(no threads yet)" :dim true}]]
-             (mapv (fn [[tid rs]]
-                     [:label {:label (str "  " tid "  (" (count rs) ")  " (:agent (first rs)))}])
-                   grouped)))
-     (when detail
-       [:frame {:label (str " thread " (:thread-id detail) " ") :border :rounded :vexpand true :margin [0 1]}
-        [:scroll {:orientation :vertical :vexpand true}
-         (into [:vbox {:spacing 0}]
-               (mapv (fn [m] [:label {:label (msg-line m)}]) (:msgs detail)))]])]))
-
-(defn- workflow-line [w]
-  (str "  " (:name w)
-       "  [" (:workflow-id w) "]"
-       "  " (name (or (:status w) :unknown))
-       (when (:cell w) (str "  cell=" (name (:cell w))))
-       "  turns=" (or (:turns w) 0)
-       (when-let [cs (seq (:open-circuits w))]
-         (str "  open=" (str/join "," (map name cs))))
-       (when-let [d (:last-decision w)]
-         (str "  " (name (or (:verdict d) :fail)) "@" (name (or (:cell d) :?))))))
-
-(defn workflows-section [b]
-  (let [ws (:workflows b)]
-    [:frame {:label " workflows " :border :rounded :vexpand true :margin [0 1]}
-     [:scroll {:orientation :vertical :vexpand true}
-      (into [:vbox {:spacing 0}]
-            (if (empty? ws)
-              [[:label {:label "(no workflows yet)" :dim true}]]
-              (mapv (fn [w] [:label {:label (workflow-line w)}]) ws)))]]))
-
-(defn vms-section [b]
-  (let [pool (:pool b)]
-    [:vbox {:spacing 0}
-     [:label {:label (str " pool: warm " (:warm pool) " / total " (:total pool)
-                          "   snapshots " (:snapshots pool))}]
-     (into [:vbox {:spacing 0}]
-           (if (empty? (:sandboxes pool))
-             [[:label {:label "(no sandboxes)" :dim true}]]
-             (mapv (fn [s] [:label {:label (str "  " (:id s) "  " (:state s))}]) (:sandboxes pool))))]))
-
-(defn gate-section [b]
+(defn- gate-block [b]
   (let [gate (:gate b)]
     [:frame {:label " gate decisions " :border :rounded :vexpand true :margin [0 1]}
      [:scroll {:orientation :vertical :vexpand true}
@@ -101,7 +52,7 @@
                                                  "  " (:resource g) "  → " (:decision g))}])
                     gate)))]]))
 
-(defn policy-section [b]
+(defn- policy-block [b]
   (let [ps (:policies b)]
     [:frame {:label " cedar policies " :border :rounded :vexpand true :margin [0 1]}
      [:scroll {:orientation :vertical :vexpand true}
@@ -110,15 +61,14 @@
               [[:label {:label "(no policies)" :dim true}]]
               (mapv (fn [p] [:label {:label (str "  " (subs p 0 (min 64 (count p))))}]) ps)))]]))
 
-(defn egress-section [b]
+(defn- egress-block [b]
   (let [es (:egress b)]
-    [:vbox {:spacing 0}
-     (into [:vbox {:spacing 0}]
-           (if (empty? es)
-             [[:label {:label "(no egress configs)" :dim true}]]
-             (mapv (fn [e] [:label {:label (str "  " (:egress-id e) "  (default " (or (:default e) "deny") ")")}]) es)))]))
+    (into [:vbox {:spacing 0}]
+          (if (empty? es)
+            [[:label {:label "(no egress configs)" :dim true}]]
+            (mapv (fn [e] [:label {:label (str "  " (:egress-id e) "  (default " (or (:default e) "deny") ")")}]) es)))))
 
-(defn bench-section [b]
+(defn- bench-block [b]
   (let [bench (:bench b)]
     [:vbox {:spacing 0}
      (if bench
@@ -126,24 +76,117 @@
                             "  — " (count (or (:waves bench) [])) " waves")}]
        [:label {:label "(no benchmark results yet)" :dim true}])]))
 
-;; ---- the single view table: key + nav label + section fn -------------------
-;; One source of truth for every tab surface. nav-items (the tab buttons +
-;; cycle-view), app's dispatch, and live-region's dispatch all derive from it,
-;; so the three can never drift — a view listed here that lacks a section fn
-;; won't compile, and the lockstep canary (tabs_test.clj) pins the key set.
+;; ---- the six tab sections ----------------------------------------------------
+
+(defn chats-section
+  "The conversation surface: thread groups and the open thread's messages. M3
+  (chat.clj) drives a live transcript here; today it lists the board's threads."
+  [b]
+  (let [calls (:calls b)
+        grouped (group-by :thread-id calls)
+        detail (:thread-detail b)
+        msg-line (fn [m]
+                   (let [p (pr-str (or (:payload m) ""))]
+                     (str "  " (or (:kind m) "") " " (subs p 0 (min 60 (count p))))))]
+    [:vbox {:spacing 0}
+     (into [:vbox {:spacing 0}]
+           (if (empty? grouped)
+             [[:label {:label "(no chats yet)" :dim true}]]
+             (mapv (fn [[tid rs]]
+                     [:label {:label (str "  " tid "  (" (count rs) ")  " (:agent (first rs)))}])
+                   grouped)))
+     (when detail
+       [:frame {:label (str " chat " (:thread-id detail) " ") :border :rounded :vexpand true :margin [0 1]}
+        [:scroll {:orientation :vertical :vexpand true}
+         (into [:vbox {:spacing 0}]
+               (mapv (fn [m] [:label {:label (msg-line m)}]) (:msgs detail)))]])]))
+
+(defn runs-section
+  "The run timeline: one line per recorded run."
+  [b]
+  (let [runs (:runs b)]
+    [:frame {:label " runs " :border :rounded :vexpand true :margin [0 1]}
+     [:scroll {:orientation :vertical :vexpand true}
+      (into [:vbox {:spacing 0}]
+            (if (empty? runs)
+              [[:label {:label "(no runs yet)" :dim true}]]
+              (mapv (fn [r] [:label {:label (run-line r)}]) runs)))]]))
+
+(defn sandboxes-section
+  "The sandbox pool: warm/total/snapshot counts and each sandbox's state."
+  [b]
+  (let [pool (:pool b)]
+    [:vbox {:spacing 0}
+     [:label {:label (str " pool: warm " (:warm pool) " / total " (:total pool)
+                          "   snapshots " (:snapshots pool))}]
+     (into [:vbox {:spacing 0}]
+           (if (empty? (:sandboxes pool))
+             [[:label {:label "(no sandboxes)" :dim true}]]
+             (mapv (fn [s] [:label {:label (str "  " (:id s) "  " (:state s))}]) (:sandboxes pool))))]))
+
+(defn cells-section
+  "The cells surface: the workflows the board carries (each workflow names its
+  cell). M8 (the marketplace) replaces this with browse/install/enable."
+  [b]
+  (let [ws (:workflows b)]
+    [:frame {:label " cells " :border :rounded :vexpand true :margin [0 1]}
+     [:scroll {:orientation :vertical :vexpand true}
+      (into [:vbox {:spacing 0}]
+            (if (empty? ws)
+              [[:label {:label "(no cells yet)" :dim true}]]
+              (mapv (fn [w]
+                      [:label {:label (str "  " (:name w) "  [" (:workflow-id w) "]  "
+                                           (name (or (:status w) :unknown))
+                                           (when (:cell w) (str "  cell=" (name (:cell w)))))}])
+                    ws)))]]))
+
+(defn board-section
+  "The control-plane board: the overview dashboard folded with the gate, policy,
+  egress, bench and agents the console used to keep as separate tabs — one
+  scrollable board, problems first."
+  [b]
+  [:frame {:label " board " :border :rounded :vexpand true :margin [0 1]}
+   [:scroll {:orientation :vertical :vexpand true}
+    [:vbox {:spacing 0}
+     (overview-block b)
+     (agents-block b)
+     (gate-block b)
+     (policy-block b)
+     (egress-block b)
+     (bench-block b)]]])
+
+(defn settings-section
+  "The console's settings: the runtime image, the default egress, and the last
+  board notice. Read-only today; M4/M5 grow the editable composer + control
+  plane here."
+  [b]
+  [:vbox {:spacing 0}
+   [:label {:label (str " image      " (or (:image b) "(none)"))}]
+   [:label {:label (str " egress     " (let [d (first (filter :default (:egress b)))]
+                                          (or (:egress-id d) "(deny by default)")))}]
+   [:label {:label (str " notice     " (or (:notice b) "(none)"))}]])
+
+;; ---- the single view table: derived from the typed route table ---------------
+;; One source of truth for every tab surface. The sections map keys each route
+;; page to its section fn; views/nav-items derive from routes/routes, so the tab
+;; bar renders from the route table and the three surfaces cannot drift.
+(def sections
+  {:chats     chats-section
+   :runs      runs-section
+   :sandboxes sandboxes-section
+   :cells     cells-section
+   :board     board-section
+   :settings  settings-section})
+
 (def views
-  [["overview" "Overview" overview-section]
-   ["runs" "Runs" runs-section]
-   ["agents" "Agents" agents-section]
-   ["threads" "Threads" threads-section]
-   ["workflows" "Workflows" workflows-section]
-   ["vms" "VMs" vms-section]
-   ["policy" "Policy" policy-section]
-   ["egress" "Egress" egress-section]
-   ["bench" "Bench" bench-section]])
+  "The view table: [view-key nav-label section-fn] per route tab, in nav order.
+  The view key is the route page's name; the label is the route's tab caption."
+  (mapv (fn [r]
+          [(name (:page r)) (:label r) (get sections (:page r))])
+        routes/routes))
 
 (def nav-items (mapv (fn [[k label _]] [k label]) views))
-(def ^:private sections (into {} (map (fn [[k _ f]] [k f]) views)))
+(def ^:private section-fns (into {} (map (fn [[k _ f]] [k f]) views)))
 
 (defn cycle-view
   "The view one step `dir` (+1 next, -1 prev) from `current`, cycling the nav.
@@ -169,7 +212,7 @@
    [:hbox {:spacing 1 :margin [0 1]}
     (for [[k label] nav-items]
       [:button {:label label :on-click #(reset! view k)}])]
-   (if-let [f (get sections @view)]
+   (if-let [f (get section-fns @view)]
      (f b)
      [:label {:label "unknown view"}])])
 
@@ -182,4 +225,4 @@
     (for [[k label] nav-items]
       [:button {:label label :data-on:click (str "$view = '" k "'")}])]
    (for [[k _] nav-items]
-     (with-meta ((get sections k) b) {:data-show (str "$view == '" k "'")}))])
+     (with-meta ((get section-fns k) b) {:data-show (str "$view == '" k "'")}))])

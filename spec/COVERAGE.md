@@ -36,6 +36,7 @@ which feature, and which test files still lack a feature (the gap backlog).
 | headless.feature | harness/test/faraday/headless_test.clj |
 | console_m0_board_leaf.feature | harness/test/faraday/harness/cycle_test.clj |
 | console_m1_test_harness.feature | console/test/faraday/handler_test.clj (door section), console/test/faraday/session_test.clj, harness/test/faraday/harness/console_session_test.clj |
+| console_m2_navigation.feature | console/test/faraday/tabs_test.clj (route-table lockstep), console/test/faraday/handler_test.clj (deep-link $view seeding), harness/test/faraday/harness/console_routes_test.clj |
 
 ## Gap backlog (test files with no feature yet)
 
