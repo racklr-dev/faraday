@@ -499,6 +499,7 @@
         settings-path (or (:settings-file opts) (config/settings-file))
         hist-idx (r/atom nil)
         tick (r/atom 0)
+        last-title (atom nil)
         _ (tui/every! 100
                       (fn []
                         (when (:busy? @state) (swap! tick inc))
@@ -522,6 +523,12 @@
                             ;; message retries the model fresh
                             (swap! breaker assoc :failures 0 :open? false))
                           (reset! was-busy? busy?))
+                        ;; the tab title tracks the agent the way dirge does:
+                        ;; the phase in dirge's grammar, emitted only when it
+                        ;; changes; console.clj resets it on exit
+                        (reset! last-title
+                                (term/set-tab-title! @last-title
+                                                     (status/terminal-title @state @dialog)))
                         (when (and @pending? (not (:busy? @state)))
                           (reset! pending? false)
                           (let [text (str/trim (str @draft))]

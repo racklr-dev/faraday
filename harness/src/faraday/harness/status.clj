@@ -9,8 +9,10 @@
   Redirecting the agent is NOT a status concern and is NOT a new command: the
   operator already steers by typing while the agent works (which interrupts the
   turn and stages the message) or presses esc (immediate stop + stage). A
-  separate /interrupt would add nothing over those. Kept pure (no host interop)
-  so the labels are testable and spec-able."
+  separate /interrupt would add nothing over those. The same derivation feeds
+  the terminal tab title (terminal-title), which tracks the agent in dirge's
+  grammar. Kept pure (no host interop) so the labels are testable and
+  spec-able."
   {:owner "allen-munsch" :license "EPL-2.0"})
 
 (defn tool-phase
@@ -52,3 +54,26 @@
         (if last-call
           (tool-phase (:name last-call) (:args last-call))
           "working…")))))
+
+(defn terminal-title
+  "The terminal tab title for the chat's state, in dirge's grammar: a solid
+  bullet while the session is idle ('● faraday') or the answer streams
+  ('responding') or the model reasons ('thinking'), a hollow bullet plus the
+  live tool's phase while a tool runs (else 'working'), and a cross when the
+  operator is needed - an open confirm dialog ('needs input') outranks a
+  faulted turn ('ERROR'). The phase text is the status derivation above, so
+  the tab says what the spinner says. Pure; the shell emits it only when it
+  changes (faraday.harness.terminal/set-tab-title!) and resets it on exit."
+  ([state] (terminal-title state nil))
+  ([state dialog]
+   (let [{:keys [busy? error thinking answer messages]} state]
+     (cond
+       (= :confirm (:kind dialog)) "✗ faraday: needs input"
+       error                       "✗ faraday: ERROR"
+       (seq (str answer))          "● faraday: responding"
+       (seq (str thinking))        "● faraday: thinking"
+       busy?                       (let [last-call (last (filter #(= :tool-call (:role %)) messages))]
+                                     (if last-call
+                                       (str "◌ faraday: " (tool-phase (:name last-call) (:args last-call)))
+                                       "◌ faraday: working"))
+       :else                       "● faraday"))))

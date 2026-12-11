@@ -7,6 +7,7 @@
   (:refer-clojure :exclude [run!])
   (:require [glimmer.core :as ui]
             [glimmer-tui.core]
+            [glimmer-tui.terminal :as term]
             [faraday.console.board :as board]
             [faraday.console.runtime :as crt]
             [faraday.harness.app :as app]
@@ -39,4 +40,7 @@
         (ui/run (app/chat-app chat-opts) :title "faraday" :mouse? true
                 :on-mouse (mouse/selection-handler))
         (finally
+          ;; release the tab title back to the shell's own, the way dirge does:
+          ;; nothing the TUI set is left behind on exit
+          (term/reset-title!)
           (stop-sampler))))))

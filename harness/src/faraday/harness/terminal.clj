@@ -1,5 +1,6 @@
 (ns faraday.harness.terminal
-  "Terminal-protocol wiring for the TUI: desktop notifications at turn end.
+  "Terminal-protocol wiring for the TUI: desktop notifications at turn end and
+  the tab title that tracks the agent's phase.
   A long agent turn is invisible unless the operator watches the screen; the
   terminal-protocol surface (glimmer-tui.terminal, carried by the fork pin) raises
   desktop notifications. faraday decides WHICH events earn one: the answer or the
@@ -47,3 +48,15 @@
   ([event notify-fn]
    (when-let [body (notify-text event)]
      (notify-fn (notify-title event) body))))
+
+(defn set-tab-title!
+  "Emit the terminal tab title when it differs from the title last emitted, and
+  return the title to remember for the next call: the tab tracks the agent's
+  phase (faraday.harness.status/terminal-title) without re-emitting the escape
+  on every tick, the way dirge does. The set-fn seam defaults to
+  glimmer-tui.terminal/set-title!, itself a no-op off a tty (headless and web
+  never set it). The decision of WHICH title is pure: status/terminal-title."
+  ([last title] (set-tab-title! last title term/set-title!))
+  ([last title set-fn]
+   (when (not= last title) (set-fn title))
+   title))

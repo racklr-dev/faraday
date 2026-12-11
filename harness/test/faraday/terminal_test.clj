@@ -51,4 +51,15 @@
          [["faraday: answer ready" "the fix is in"] ["faraday: turn failed" "boom"]]
          @seen))
 
+;; -- set-tab-title! (the emit-on-change seam) ----------------------------------
+(let [seen (atom [])
+      fake (fn [t] (swap! seen conj t))]
+  (check "the first title is emitted" "● faraday"
+         (term/set-tab-title! nil "● faraday" fake))
+  (check "an unchanged title is not re-emitted" "● faraday"
+         (term/set-tab-title! "● faraday" "● faraday" fake))
+  (check "a changed title is emitted" "◌ faraday: working"
+         (term/set-tab-title! "● faraday" "◌ faraday: working" fake))
+  (check "only the changes reached the seam" ["● faraday" "◌ faraday: working"] @seen))
+
 (println "ALL PASS terminal_test")

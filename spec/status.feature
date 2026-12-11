@@ -42,3 +42,39 @@ Feature: The status line shows what the agent is doing
     Given a render state answering "Hi there" with no thinking
     When I derive the status phase
     Then the status phase is "writing…"
+
+    @covered-by faraday.harness.status/terminal-title
+  Scenario: an idle tab reads as a bare bullet
+    Given an idle render state
+    When I derive the tab title
+    Then the tab title is "● faraday"
+
+    @covered-by faraday.harness.status/terminal-title
+  Scenario: thinking and answering name the phase
+    Given a render state thinking "reasoning…"
+    When I derive the tab title
+    Then the tab title is "● faraday: thinking"
+    Given a render state answering "Hi there"
+    When I derive the tab title
+    Then the tab title is "● faraday: responding"
+
+    @covered-by faraday.harness.status/terminal-title
+  Scenario: a live tool names what it reads
+    Given a render state with a live read_file of "harness/turn.clj"
+    When I derive the tab title
+    Then the tab title is "◌ faraday: reading harness/turn.clj…"
+
+    @covered-by faraday.harness.status/terminal-title
+  Scenario: busy with no tool call is working
+    Given a busy render state with only a user message
+    When I derive the tab title
+    Then the tab title is "◌ faraday: working"
+
+    @covered-by faraday.harness.status/terminal-title
+  Scenario: a fault and an open confirm take the tab
+    Given a render state with an error "boom"
+    When I derive the tab title
+    Then the tab title is "✗ faraday: ERROR"
+    Given an open confirm dialog over "delete all tasks?"
+    When I derive the tab title
+    Then the tab title is "✗ faraday: needs input"

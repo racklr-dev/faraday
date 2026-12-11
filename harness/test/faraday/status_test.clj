@@ -51,4 +51,28 @@
        (st/status-phase {:messages [{:role :user :content "go"}]}))
 (check "empty state is working" "working…" (st/status-phase {}))
 
+;; -- terminal-title: the tab title, in dirge's grammar -----------------------
+(check "idle is a bare solid bullet" "● faraday"
+       (st/terminal-title {:busy? false :messages []}))
+(check "a finished turn with old tool calls is idle again" "● faraday"
+       (st/terminal-title {:busy? false
+                           :messages [{:role :tool-call :name "read_file" :args {:path "x.clj"}}]}))
+(check "thinking names the phase" "● faraday: thinking"
+       (st/terminal-title {:busy? true :thinking "reasoning…"}))
+(check "a streaming answer responds" "● faraday: responding"
+       (st/terminal-title {:busy? true :answer "Hi" :thinking "reasoning…"}))
+(check "a live tool names what it reads" "◌ faraday: reading harness/turn.clj…"
+       (st/terminal-title {:busy? true
+                           :messages [{:role :tool-call :name "read_file" :args {:path "harness/turn.clj"}}]}))
+(check "busy with no tool call is working" "◌ faraday: working"
+       (st/terminal-title {:busy? true :messages [{:role :user :content "go"}]}))
+(check "a faulted turn is an error" "✗ faraday: ERROR"
+       (st/terminal-title {:busy? false :error "boom"}))
+(check "an open confirm dialog needs input" "✗ faraday: needs input"
+       (st/terminal-title {:busy? true} {:kind :confirm :message "sure?"}))
+(check "needs input outranks a fault" "✗ faraday: needs input"
+       (st/terminal-title {:busy? false :error "boom"} {:kind :confirm :message "sure?"}))
+(check "a non-confirm dialog does not hijack the title" "● faraday: thinking"
+       (st/terminal-title {:busy? true :thinking "r"} {:kind :sheet :title "help"}))
+
 (println "ALL PASS status_test")
