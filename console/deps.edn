@@ -23,6 +23,11 @@
         racklr-dev/faraday-agent
         {:local/root "../agent"}
 
+        ;; the board domain leaf (M0, nc-24FF): the console UI shell consumes
+        ;; the board model/runtime/views; the leaf knows nothing of the console.
+        racklr-dev/faraday-board
+        {:local/root "../board"}
+
         jolt-lang/glimmer-tui
         {:local/root "../../glimmer-tui"}}
 

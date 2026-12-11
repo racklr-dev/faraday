@@ -1,5 +1,5 @@
 @covered-by faraday.harness.app
-@covered-by faraday.console.views.glimmer
+@covered-by faraday.board.views.glimmer
 Feature: Console (the terminal TUI)
   The chat surface and the dashboard render their state in the terminal. These
   are rendering behaviors, but glimmer-tui renders to an in-memory buffer
@@ -11,7 +11,7 @@ Feature: Console (the terminal TUI)
     Given a fresh policy context
     Then the chat surface shows the transcript
 
-    @covered-by faraday.console.views.glimmer/app
+    @covered-by faraday.board.views.glimmer/app
   Scenario: the dashboard shows the board
     Given a fresh policy context
     Then the dashboard shows the board

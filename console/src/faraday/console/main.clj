@@ -3,9 +3,9 @@
 ;; every view has live data, and serve the Datastar UI over ring-chez-adapter.
 (ns faraday.console.main
   (:require [jolt.datastar.core :as ds]
-            [faraday.console.board :as board]
+            [faraday.board :as board]
             [faraday.console.handler :as handler]
-            [faraday.console.runtime :as rt]
+            [faraday.board.runtime :as rt]
             [faraday.console.tui :as tui]
             [ring-chez.adapter :as adapter]
             [ring-chez.middleware.gzip :as gzip]))

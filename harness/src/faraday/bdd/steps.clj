@@ -45,8 +45,8 @@
             [glimmer-tui.core :as tui]
             [glimmer-tui.screen :as scr]
             [glimmer-tui.widget :as w]
-            [faraday.console.views.glimmer :as gv]
-            [faraday.console.board :as cboard]
+            [faraday.board.views.glimmer :as gv]
+            [faraday.board :as cboard]
             [faraday.bdd.llm-steps :as llm-steps]
             [faraday.bdd.models-steps :as models-steps]
             [faraday.bdd.guard-steps :as guard-steps]
@@ -64,6 +64,7 @@
             [faraday.bdd.sandbox-steps :as sandbox-steps]
             [faraday.bdd.fanout-steps :as fanout-steps]
             [faraday.bdd.harness-steps :as harness-steps]
+            [faraday.bdd.cycle-steps :as cycle-steps]
             [faraday.bdd.roadmap-steps :as roadmap-steps]))
 
 (def pending! g/pending!)
@@ -858,4 +859,4 @@
   (str/replace s #"^\^(Given|When|Then) " "^(?:Given|When|Then|And) "))
 
 (def defs
-  (mapv (fn [[pat f]] [(re-pattern (any-kw (str pat))) f]) (reduce into raw-defs [llm-steps/defs models-steps/defs guard-steps/defs webfetch-steps/defs grep-steps/defs ensemble-steps/defs tui-steps/defs mycelium-steps/defs convergence-steps/defs status-steps/defs thought-steps/defs batching-steps/defs headless-steps/defs sandbox-steps/defs terminal-steps/defs fanout-steps/defs harness-steps/defs roadmap-steps/defs])))
+  (mapv (fn [[pat f]] [(re-pattern (any-kw (str pat))) f]) (reduce into raw-defs [llm-steps/defs models-steps/defs guard-steps/defs webfetch-steps/defs grep-steps/defs ensemble-steps/defs tui-steps/defs mycelium-steps/defs convergence-steps/defs status-steps/defs thought-steps/defs batching-steps/defs headless-steps/defs sandbox-steps/defs terminal-steps/defs fanout-steps/defs harness-steps/defs cycle-steps/defs roadmap-steps/defs])))

@@ -2,7 +2,7 @@
 ;; + libkrun 2.0): plane + pool stats, gate decisions, runs through the RAP
 ;; run-hook (default plane exec = in-guest ssh exec), calls, threads,
 ;; policies, egress, and the actions submit-run!, cancel!, dry-run.
-(ns faraday.console.runtime
+(ns faraday.board.runtime
   (:require [clojure.string :as str]
             [faraday.core :as plane]
             [faraday.ensemble :as fe]

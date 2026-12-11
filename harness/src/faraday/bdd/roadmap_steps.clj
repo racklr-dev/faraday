@@ -1,5 +1,5 @@
 ;; faraday.bdd.roadmap-steps — declared TDD stubs (tbd/pending!) for the
-;; scenarios whose @covered-by module does not exist yet: the console M0-M6
+;; scenarios whose @covered-by module does not exist yet: the console M1-M6
 ;; ports, the fleet M-a..M-d routes, the cell loader / registry / marketplace /
 ;; shareable extraction, and the home bundle. Each step names the module that
 ;; would implement it, so `make spec` reports them as stubbed rather than
@@ -44,12 +44,6 @@
    [#"^When a cell is installed enabled checked and updated$" (stub "faraday.console.marketplace")]
    [#"^Then the Default-updated compare flow resolves Keep mine or Take new$"
     (stub "faraday.console.marketplace")]
-
-   ;; ---- console M0: the board leaf ----
-   [#"^Given the console and harness modules on the classpath$" (stub "faraday.console.board")]
-   [#"^When the board runtime is required from the new leaf module$" (stub "faraday.console.board")]
-   [#"^Then no harness ns requires a console ns and no console ns requires a harness ns$"
-    (stub "faraday.console.board")]
 
    ;; ---- console M1: the test harness + door checks ----
    [#"^Given a console handler with no session seeded$" (stub "faraday.console.handler")]

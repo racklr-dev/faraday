@@ -7,9 +7,9 @@
   (:require [glimmer.core :as ui]
             [glimmer.ratom :as r]
             [glimmer-tui.core]
-            [faraday.console.board :as board]
-            [faraday.console.runtime :as rt]
-            [faraday.console.views.glimmer :as gv]))
+            [faraday.board :as board]
+            [faraday.board.runtime :as rt]
+            [faraday.board.views.glimmer :as gv]))
 
 (defn run!
   "Open the console stack (KVM-lazy) and draw the board in the terminal."

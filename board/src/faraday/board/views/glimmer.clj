@@ -1,8 +1,8 @@
-;; faraday.console.views.glimmer — the dashboard in glimmer-widget vocabulary
+;; faraday.board.views.glimmer — the dashboard in glimmer-widget vocabulary
 ;; for the terminal client. One section per browser tab; two entry points share
 ;; them: app (direct glimmer-tui, :view ratom) and live-region (datastar EDN,
 ;; $view-gated).
-(ns faraday.console.views.glimmer
+(ns faraday.board.views.glimmer
   (:require [clojure.string :as str]
             [glimmer-tui.keys :as keys]))
 

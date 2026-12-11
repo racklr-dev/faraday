@@ -2,11 +2,11 @@
 ;; control-plane model. wrap-datastar subscribes each SSE connection to the
 ;; cells its last render dereffed, so a swap! here pushes the change to every
 ;; open tab (batched per tick).
-(ns faraday.console.board
+(ns faraday.board
   (:require [clojure.edn :as edn]
             [clojure.string :as str]
             [glimmer.ratom :as ratom]
-            [faraday.console.runtime :as rt]))
+            [faraday.board.runtime :as rt]))
 
 (def board
   (ratom/atom {:heartbeat 0

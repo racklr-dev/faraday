@@ -7,9 +7,9 @@
             [jolt.datastar.core :as ds]
             [jolt.datastar.edn :as de]
             [jolt.datastar.html :as h]
-            [faraday.console.board :as board]
-            [faraday.console.runtime :as rt]
-            [faraday.console.views.glimmer :as views.glimmer]))
+            [faraday.board :as board]
+            [faraday.board.runtime :as rt]
+            [faraday.board.views.glimmer :as views.glimmer]))
 
 (defonce runtime (atom nil))
 (defonce datastar-js (delay (slurp (io/resource "datastar.js"))))

@@ -81,8 +81,8 @@
         {:git/url "https://github.com/racklr-dev/jolt-pty"
          :git/sha "566a48652ca14b459b6a128e674c2400ba1e96c2"}
 
-        racklr-dev/faraday-console
-        {:local/root "../console"}
+        racklr-dev/faraday-board
+        {:local/root "../board"}
 
         racklr-dev/faraday-mycelium
         {:local/root "../mycelium"}}}

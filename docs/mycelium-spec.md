@@ -361,9 +361,9 @@ repair step when a cell fails schema — the payload of the HITL egress gate
 
 ### UC10 — Workflow as a first-class console observable
 Land mycelium into the *read-model* the console already is, not into a new UI.
-The console is one glimmer ratom (`faraday.console.board/board`) sampled by
+The console is one glimmer ratom (`faraday.board/board`) sampled by
 `sample!` (read adapters `plane-stats`/`pool-stats`/`list-calls`/`list-sandboxes`/
-`history` in `console/runtime.clj`) and pushed by `record-run!`/`record-fault!`
+`history` in `board/runtime.clj`) and pushed by `record-run!`/`record-fault!`
 (run-hook callbacks); two renderers share one view vocabulary over it
 (`views.clj` = Datastar/HTML, `views/glimmer.clj` = glimmer-tui; same `nav-items`
 + one section per tab). A workflow joins that model the same way a run does:

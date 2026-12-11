@@ -8,8 +8,8 @@
   (:require [glimmer.core :as ui]
             [glimmer-tui.core]
             [glimmer-tui.terminal :as term]
-            [faraday.console.board :as board]
-            [faraday.console.runtime :as crt]
+            [faraday.board :as board]
+            [faraday.board.runtime :as crt]
             [faraday.harness.app :as app]
             [faraday.harness.mouse :as mouse]
             [clojure.string :as str]))

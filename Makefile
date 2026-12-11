@@ -1,7 +1,7 @@
 JOLT ?= /home/jm/.local/bin/jolt
 KONDO ?= /home/jm/.local/bin/clj-kondo
 SPEC_DIR := spec
-MODULES := core rap agent ensemble fanout ledger memo memory thread harness console calculus contracts
+MODULES := core rap agent ensemble fanout ledger memo memory thread harness console calculus contracts board
 
 .PHONY: spec check triangulate test ci deps clean kondo
 
@@ -67,6 +67,11 @@ test: kondo
 	cd harness && $(JOLT) run test/faraday/ensemble_test.clj
 	cd harness && $(JOLT) run test/faraday/sandbox_memory_test.clj
 	cd harness && $(JOLT) run test/faraday/deps_test.clj
+	cd harness && $(JOLT) run test/faraday/harness/cycle_test.clj
+	cd harness && $(JOLT) run test/faraday/console_test.clj
+	cd console && $(JOLT) run test/faraday/tabs_test.clj
+	cd console && $(JOLT) run test/faraday/handler_test.clj
+	cd console && $(JOLT) run test/faraday/edn_chain_test.clj
 	cd harness && $(JOLT) run test/faraday/mouse_test.clj
 	cd harness && $(JOLT) run test/faraday/mouse_integration_test.clj
 	cd harness && $(JOLT) run test/faraday/themes_test.clj

@@ -1,0 +1,15 @@
+{:paths ["src"]
+
+ ;; the board domain leaf: model (ratom) + sampler, plane runtime stack, and the
+ ;; view projections. Depends only on other leaves - neither faraday.harness nor
+ ;; faraday.console may require it back the other way (M0, nc-24FF).
+ :deps {racklr-dev/faraday-core
+        {:local/root "../core"}
+
+        racklr-dev/faraday-agent
+        {:local/root "../agent"}
+
+        ;; glimmer-tui brings jolt-lang/glimmer (the reactive core: ratom) and
+        ;; the widget vocabulary the view projections speak.
+        racklr-dev/glimmer-tui
+        {:local/root "../../glimmer-tui"}}}
