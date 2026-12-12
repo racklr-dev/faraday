@@ -36,6 +36,7 @@
             [faraday.harness.theme-picker :as theme-picker]
             [faraday.harness.tools :as tools]
             [faraday.harness.turn :as turn]
+            [faraday.harness.views :as views]
             [faraday.harness.cells :as cells]
             [faraday.harness.self :as self]
             [faraday.harness.loop :as loop]
@@ -1304,45 +1305,17 @@
                                 (k/match? ev "pgup") (k/match? ev "pgdn")
                                 (k/match? ev "home") (k/match? ev "end"))
                             (do (transcript-scroll! ev follow?) true)))}
-         [:scroll {:orientation :vertical :vexpand true}
-          (if (empty? messages)
-            [:splash {:frame (splash/frame-at @splash-ms)
-                      :welcome? true
-                      ;; the full terminal width: the widget centres the strike in
-                      ;; whatever rect it is given, so a narrower request would put
-                      ;; the word left of the screen's own centre
-                      :width-request (or @cols 92)
-                      :height-request (max splash/ch (- (or (live-rows) 24) 6))}]
-            (render/transcript-view-cached messages thinking answer eval expanded wrap))]
-         [:hbox {:spacing 2 :margin [1 0 0 0]}
-          (if busy?
-            [:spinner {:tick @tick :label (status/status-phase {:messages messages :thinking thinking :answer answer}) :color (themes/color :tool)}]
-            ;; the boot sequence renders here, not on the terminal: while the
-            ;; sandbox warms the indicator cycles "○ <boot-stage>", and only
-            ;; once the guest is up does it settle to "● ready".
-            (let [bs (some-> (:boot-state opts) deref)]
-              (cond
-                (and bs (not (:done? bs)))
-                [:spinner {:tick @tick
-                           :label (if-let [e (:error bs)]
-                                    (str "○ boot failed — " e)
-                                    (str "○ boot " (or (:stage bs) "starting") "…"))
-                           :color (themes/color (if (:error bs) :danger :tool))}]
-                :else
-                [:label {:label "● ready" :color (themes/color :assistant) :bold true}])))
-          [:label {:label (str "model " (or (:model @cfg) "faraday")) :color (themes/color :muted) :dim true}]
-          (let [recall-hint (when (some? @hist-idx)
-                              (str "recall " (inc @hist-idx) "/" (count (user-texts))
-                                   " · ctrl+n newer · ctrl+p older"))
-                pending-hint (when @pending?
-                               "staged — edit or clear to cancel")
-                follow-hint (when-not @follow?
-                              "scrolled up — Home top · End/pgdn re-follow")]
-            [:label {:label (or @toast @copied recall-hint pending-hint follow-hint
-                                "ctrl+c quit · / command · ctrl+x copy · ctrl+p/n recall · ↑/↓ scroll")
-                     :color (if (or @toast @copied recall-hint pending-hint follow-hint) (themes/color :assistant) (themes/color :muted))
-                     :dim (not (or @toast @copied recall-hint pending-hint follow-hint))
-                     :halign :end :hexpand true}])]
+         (views/transcript-area {:messages messages :thinking thinking
+                                 :answer answer :eval eval :expanded expanded
+                                 :wrap wrap :splash-frame (splash/frame-at @splash-ms)
+                                 :cols @cols :rows (live-rows)})
+         (views/status-bar {:busy? busy? :tick @tick
+                            :messages messages :thinking thinking :answer answer
+                            :boot (some-> (:boot-state opts) deref)
+                            :model (:model @cfg)
+                            :hist-idx @hist-idx :user-count (count (user-texts))
+                            :pending? @pending? :follow? @follow?
+                            :toast @toast :copied @copied})
          (when error
            [:label {:label (str "⚠ " error) :color (themes/color :danger)}])
          (when (:open? @picker)
@@ -1369,47 +1342,13 @@
                :max-rows 12 :width 64
                :on-close close-dialog!
                :on-key dialog-key!})))
-         [:hbox {:bg (themes/color :composer) :hexpand true :spacing 1
-                 :margin [1 0 1 0] :padding [0 1]}
-          [:label {:label "›" :color (themes/color :accent) :bold true}]
-          ;; The entry is always focused (:autofocus) and a focused glimmer-tui
-          ;; entry paints reverse video, so pre-invert its colours: reverse then
-          ;; resolves back to light-on-composer instead of a white input bar.
-          ;; :composer wraps and grows to five rows, then follows its tail; :entry is
-          ;; a single-line field that scrolls the beginning off the left.
-          ;; glimmer-tui measures bottom-up and never tells a widget the width it
-          ;; was given, so the row count is computed from this width request — the
-          ;; live terminal less the prompt glyph and the status dot.
-          [:composer {:text @draft
-                   :placeholder (if busy? "Type to steer" "Ready")
-                   :width-request (max 20 (- (or @cols 92) 4))
-                   :hexpand true :autofocus true
-                   :color (themes/color :composer) :bg (themes/color :body)
-                   :on-change (fn [t]
-                                (reset! draft t)
-                                (if (cmd/completing? t)
-                                  (swap! picker #(cmd/picker-step t % :open))
-                                  (swap! picker assoc :open? false)))
-                   ;; ctrl+arrow travels a whole word, the way every terminal does.
-                   ;; glimmer-tui binds word motion to alt+b/alt+f alone, and a
-                   ;; ctrl-modified arrow matches nothing there: match-one? asks that
-                   ;; the event's mods be exactly the spec's, so "right" never takes
-                   ;; ctrl+right and the field just declines the key. Bind it here.
-                   ;; merge-bindings REPLACES an action's spec rather than adding to
-                   ;; it, so alt+b/alt+f stay listed alongside.
-                   :keys (merge {:backward-word ["alt+b" "ctrl+left"]
-                                 :forward-word  ["alt+f" "ctrl+right"]}
-                                (when-not @follow?
-                                  {:cursor-start ["ctrl+a"] :cursor-end ["ctrl+e"]}))
-                   :on-activate send!}]
-          [:label {:label (if busy? "●" "○")
-                   :color (if busy? (themes/color :tool) (themes/color :muted))
-                   :bold true}]]
-         [:hbox {:bg (themes/color :chrome-bar) :hexpand true :spacing 2 :padding [0 1]}
-          [:label {:label (render/footer-readout {:branch branch
-                                           :thread-id @thread-ref
-                                           :cwd cwd
-                                           :usage @usage
-                                           :ctx ctx-est
-                                           :model (:model ccfg)})
-                   :color (themes/color :chrome) :hexpand true}]]]))))
+         (views/composer-row {:draft @draft :busy? busy? :cols @cols :follow? @follow?
+                              :on-change (fn [t]
+                                           (reset! draft t)
+                                           (if (cmd/completing? t)
+                                             (swap! picker #(cmd/picker-step t % :open))
+                                             (swap! picker assoc :open? false)))
+                              :on-activate send!})
+         (views/footer-bar {:branch branch :thread-id @thread-ref :cwd cwd
+                            :usage @usage :ctx ctx-est :model (:model ccfg)})
+]))))

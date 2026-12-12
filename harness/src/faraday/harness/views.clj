@@ -1,0 +1,119 @@
+(ns faraday.harness.views
+  "Composable view components for the harness TUI.
+
+  Each public function is a pure view of one region of the window: it takes the
+  state that region needs as a props map and returns the hiccup widget for that
+  region. faraday.harness.app dereferences its atoms once and composes these
+  into the full window, so a region can be restyled or re-arranged here without
+  reaching into the rest of the tree - the view layer of the model/view/update
+  split the harness TUI is being moved onto."
+  (:require [faraday.harness.render :as render]
+            [faraday.harness.splash :as splash]
+            [faraday.harness.status :as status]
+            [faraday.themes :as themes]))
+
+(defn transcript-area
+  "The scrolling transcript region. With no messages yet it shows the splash;
+  otherwise the cached transcript view. Props: messages thinking answer eval
+  expanded wrap splash-frame cols rows."
+  [{:keys [messages thinking answer eval expanded wrap splash-frame cols rows]}]
+  [:scroll {:orientation :vertical :vexpand true}
+   (if (empty? messages)
+     [:splash {:frame splash-frame
+               :welcome? true
+               ;; the full terminal width: the widget centres the strike in
+               ;; whatever rect it is given, so a narrower request would put
+               ;; the word left of the screen's own centre
+               :width-request (or cols 92)
+               :height-request (max splash/ch (- (or rows 24) 6))}]
+     (render/transcript-view-cached messages thinking answer eval expanded wrap))])
+
+(defn status-bar
+  "The status row above the composer: a spinner while a turn runs, or the boot
+  indicator while the sandbox warms, then the model readout and the hint/toast
+  label. Props: busy? tick messages thinking answer boot model hist-idx
+  user-count pending? follow? toast copied."
+  [{:keys [busy? tick messages thinking answer boot model hist-idx user-count
+           pending? follow? toast copied]}]
+  [:hbox {:spacing 2 :margin [1 0 0 0]}
+   (if busy?
+     [:spinner {:tick tick
+                :label (status/status-phase {:messages messages
+                                             :thinking thinking
+                                             :answer answer})
+                :color (themes/color :tool)}]
+     ;; the boot sequence renders here, not on the terminal: while the sandbox
+     ;; warms the indicator cycles the boot stage, and only once the guest is up
+     ;; does it settle to ready.
+     (cond
+       (and boot (not (:done? boot)))
+       [:spinner {:tick tick
+                  :label (if-let [e (:error boot)]
+                           (str "○ boot failed — " e)
+                           (str "○ boot " (or (:stage boot) "starting") "…"))
+                  :color (themes/color (if (:error boot) :danger :tool))}]
+       :else
+       [:label {:label "● ready" :color (themes/color :assistant) :bold true}]))
+   [:label {:label (str "model " (or model "faraday"))
+            :color (themes/color :muted) :dim true}]
+   (let [recall-hint (when (some? hist-idx)
+                       (str "recall " (inc hist-idx) "/" user-count
+                            " · ctrl+n newer · ctrl+p older"))
+         pending-hint (when pending? "staged — edit or clear to cancel")
+         follow-hint (when-not follow? "scrolled up — Home top · End/pgdn re-follow")
+         active (or toast copied recall-hint pending-hint follow-hint)]
+     [:label {:label (or active
+                         "ctrl+c quit · / command · ctrl+x copy · ctrl+p/n recall · ↑/↓ scroll")
+              :color (if active (themes/color :assistant) (themes/color :muted))
+              :dim (not active)
+              :halign :end :hexpand true}])])
+
+(defn composer-row
+  "The input row: prompt glyph, the entry, and the busy dot. Props: draft busy?
+  cols follow? on-change on-activate."
+  [{:keys [draft busy? cols follow? on-change on-activate]}]
+  [:hbox {:bg (themes/color :composer) :hexpand true :spacing 1
+          :margin [1 0 1 0] :padding [0 1]}
+   [:label {:label "›" :color (themes/color :accent) :bold true}]
+   ;; The entry is always focused and a focused glimmer-tui entry paints reverse
+   ;; video, so pre-invert its colours: reverse then resolves back to
+   ;; light-on-composer instead of a white input bar. :composer wraps and grows
+   ;; to five rows, then follows its tail; :entry is a single-line field that
+   ;; scrolls the beginning off the left. glimmer-tui measures bottom-up and
+   ;; never tells a widget the width it was given, so the row count is computed
+   ;; from this width request - the live terminal less the prompt glyph and the
+   ;; status dot.
+   [:composer {:text draft
+               :placeholder (if busy? "Type to steer" "Ready")
+               :width-request (max 20 (- (or cols 92) 4))
+               :hexpand true :autofocus true
+               :color (themes/color :composer) :bg (themes/color :body)
+               :on-change on-change
+               ;; ctrl+arrow travels a whole word, the way every terminal does.
+               ;; glimmer-tui binds word motion to alt+b/alt+f alone, and a
+               ;; ctrl-modified arrow matches nothing there: match-one? asks that
+               ;; the event's mods be exactly the spec's, so right never takes
+               ;; ctrl+right and the field just declines the key. Bind it here.
+               ;; merge-bindings REPLACES an action's spec rather than adding to
+               ;; it, so alt+b/alt+f stay listed alongside.
+               :keys (merge {:backward-word ["alt+b" "ctrl+left"]
+                             :forward-word  ["alt+f" "ctrl+right"]}
+                            (when-not follow?
+                              {:cursor-start ["ctrl+a"] :cursor-end ["ctrl+e"]}))
+               :on-activate on-activate}]
+   [:label {:label (if busy? "●" "○")
+            :color (if busy? (themes/color :tool) (themes/color :muted))
+            :bold true}]])
+
+(defn footer-bar
+  "The bottom chrome bar: the single-line readout of branch, thread, cwd, usage,
+  context and model. Props: branch thread-id cwd usage ctx model."
+  [{:keys [branch thread-id cwd usage ctx model]}]
+  [:hbox {:bg (themes/color :chrome-bar) :hexpand true :spacing 2 :padding [0 1]}
+   [:label {:label (render/footer-readout {:branch branch
+                                           :thread-id thread-id
+                                           :cwd cwd
+                                           :usage usage
+                                           :ctx ctx
+                                           :model model})
+            :color (themes/color :chrome) :hexpand true}]])
