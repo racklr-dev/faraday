@@ -26,10 +26,10 @@
           (tree-seq coll? seq hiccup)))
 
 ;; -- the route table is the single source: pages, nav order, default ----------
-(check "the route table carries the six tabs"
-       [:chats :runs :sandboxes :cells :board :settings]
+(check "the route table carries the seven tabs"
+       [:chats :runs :sandboxes :cells :workflows :board :settings]
        (mapv :page br/routes))
-(check "every route path is unique" 6 (count (set (map :path br/routes))))
+(check "every route path is unique" 7 (count (set (map :path br/routes))))
 (check "the default page is in the table" true (boolean (br/resolve-route br/default-page)))
 
 ;; -- every route page maps to a view, and the tab bar renders from the table --

@@ -6,11 +6,11 @@
 ;; M2 (nc-2859): the navigation is the typed route table (faraday.board.routes)
 ;; — one table, both surfaces. nav-items, app's dispatch, and live-region's
 ;; dispatch all derive from routes/routes, so the browser tab bar and the
-;; terminal nav can never drift. The six tabs carry the sections the console
+;; terminal nav can never drift. The seven tabs carry the sections the console
 ;; had: the nine former views fold into them (board subsumes the control-plane
 ;; dashboard; chats is the conversation surface; runs/sandboxes/cells keep their
-;; sections; settings is new), so the lockstep canary pins route pages == view
-;; keys == sections.
+;; sections; workflows is the workloads surface over §10's workflow-view; settings
+;; is new), so the lockstep canary pins route pages == view keys == sections.
 (ns faraday.board.views.glimmer
   (:require [clojure.string :as str]
             [glimmer-tui.keys :as keys]
@@ -155,21 +155,45 @@
              [[:label {:label "(no sandboxes)" :dim true}]]
              (mapv (fn [s] [:label {:label (str "  " (:id s) "  " (:state s))}]) (:sandboxes pool))))]))
 
-(defn cells-section
-  "The cells surface: the workflows the board carries (each workflow names its
-  cell). M8 (the marketplace) replaces this with browse/install/enable."
+(defn workflow-line [w]
+  (str "  " (:name w) "  [" (:workflow-id w) "]  " (name (or (:status w) :unknown))
+       (when (:cell w) (str "  cell=" (name (:cell w))))
+       (when (:turns w) (str "  turns=" (:turns w)))
+       (when (seq (:open-circuits w))
+         (str "  OPEN " (str/join "," (map name (:open-circuits w)))))))
+
+(defn workflows-section
+  "The workloads surface: one row per tracked workflow. The manifest is the DAG,
+  the run is the instance, and a row is where that instance stands — its status,
+  the cell executing, the turns taken, and any per-cell breaker left open.
+
+  This renders §10 Board View's workflow-view: the same declared shape both
+  surfaces read, so the browser tab and the terminal nav cannot show different
+  facts. The read model is faraday.mycelium/workflow-state->board, already
+  writ-proven; the actions (start/stop/retry/schedule) land here as commands."
   [b]
   (let [ws (:workflows b)]
-    [:frame {:label " cells " :border :rounded :vexpand true :margin [0 1]}
+    [:frame {:label " workflows " :border :rounded :vexpand true :margin [0 1]}
      [:scroll {:orientation :vertical :vexpand true}
       (into [:vbox {:spacing 0}]
             (if (empty? ws)
-              [[:label {:label "(no cells yet)" :dim true}]]
-              (mapv (fn [w]
-                      [:label {:label (str "  " (:name w) "  [" (:workflow-id w) "]  "
-                                           (name (or (:status w) :unknown))
-                                           (when (:cell w) (str "  cell=" (name (:cell w)))))}])
-                    ws)))]]))
+              [[:label {:label "(no workflows tracked — faraday agent starts one)" :dim true}]]
+              (mapv (fn [w] [:label {:label (workflow-line w)}]) ws)))]]))
+
+(defn cells-section
+  "The cells surface: the installed cells and what they provide. Workflows moved
+  to their own tab — they are workloads, not cells — so this is the marketplace's
+  seat, and M8 brings browse/install/enable over faraday.cells."
+  [b]
+  (let [cs (:cells b)]
+    [:frame {:label " cells " :border :rounded :vexpand true :margin [0 1]}
+     [:scroll {:orientation :vertical :vexpand true}
+      (into [:vbox {:spacing 0}]
+            (if (empty? cs)
+              [[:label {:label "(no cells installed — faraday cells install <name>)" :dim true}]]
+              (mapv (fn [c]
+                      [:label {:label (str "  " (:name c) "  " (or (:version c) ""))}])
+                    cs)))]]))
 
 (defn board-section
   "The control-plane board: the overview dashboard folded with the gate, policy,
@@ -206,6 +230,7 @@
    :runs      runs-section
    :sandboxes sandboxes-section
    :cells     cells-section
+   :workflows workflows-section
    :board     board-section
    :settings  settings-section})
 

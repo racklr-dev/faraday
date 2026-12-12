@@ -70,8 +70,8 @@
         (assert! (some? resolved) "a route string resolved to no entry")
         (assert! (= :chats (:page resolved))
                  (str "the resolved entry is not the chats tab: " (pr-str resolved)))
-        (assert! (= #{:chats :runs :sandboxes :cells :board :settings} pages)
-                 (str "the route table does not cover the six tabs: " (pr-str pages)))
+        (assert! (= #{:chats :runs :sandboxes :cells :workflows :board :settings} pages)
+                 (str "the route table does not cover the seven tabs: " (pr-str pages)))
         true))]
 
    [#"^Given a sessionStorage route memory$"

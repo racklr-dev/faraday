@@ -21,9 +21,9 @@
 
 (graph resolve-route {})
 
-;; the table is exactly the six tabs, in nav order, each a typed entry
-(law the-table-is-the-six-tabs
-  (= [:chats :runs :sandboxes :cells :board :settings]
+;; the table is exactly the seven tabs, in nav order, each a typed entry
+(law the-table-is-the-seven-tabs
+  (= [:chats :runs :sandboxes :cells :workflows :board :settings]
      (mapv :page br/routes)))
 
 (law every-entry-carries-a-label-and-a-path

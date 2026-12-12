@@ -1,6 +1,6 @@
 ;; faraday.harness.console-routes-test — pin M2 (nc-2859): the typed route
-;; table over the six console tabs. Every route page maps to a view the tab bar
-;; renders; the table is exactly the six tabs in nav order; a deep link, the
+;; table over the seven console tabs. Every route page maps to a view the tab bar
+;; renders; the table is exactly the seven tabs in nav order; a deep link, the
 ;; route memory, and the default all resolve to a typed entry; a removed tab is
 ;; never resurrected. The handler-level proof (the tab bar renders from the
 ;; table, a deep link seeds the page's $view) is
@@ -11,9 +11,9 @@
             [faraday.board.views.glimmer :as gv]))
 
 (deftest every-route-page-maps-to-a-view
-  (is (= [:chats :runs :sandboxes :cells :board :settings]
+  (is (= [:chats :runs :sandboxes :cells :workflows :board :settings]
          (mapv :page br/routes))
-      "the route table is exactly the six console tabs")
+      "the route table is exactly the seven console tabs")
   (is (= (set (map name (map :page br/routes)))
          (set (map first gv/views)))
       "every route page maps to a view the tab bar renders")

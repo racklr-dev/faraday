@@ -15,7 +15,7 @@
                :plane {:budget {:cpu 4 :mem-mb 4096}
                        :used {:cpu 0 :mem-mb 0} :granted 0 :waiting 0}
                :pool {:warm 0 :total 0 :snapshots 0 :sandboxes []}
-               :gate [] :runs [] :calls [] :workflows [] :faults []
+               :gate [] :runs [] :calls [] :workflows [] :cells [] :faults []
                :policies [] :egress [] :image "" :notice nil
                :dry-result nil :thread-detail nil :bench nil
                :chats (chat/new-store)

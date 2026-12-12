@@ -23,6 +23,7 @@
    {:page :runs      :label "Runs"      :path "/runs"}
    {:page :sandboxes :label "Sandboxes" :path "/sandboxes"}
    {:page :cells     :label "Cells"     :path "/cells"}
+   {:page :workflows :label "Workflows" :path "/workflows"}
    {:page :board     :label "Board"     :path "/board"}
    {:page :settings  :label "Settings"  :path "/settings"}])
 
