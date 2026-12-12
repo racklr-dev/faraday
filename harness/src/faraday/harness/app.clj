@@ -272,6 +272,18 @@
                   (= :ok (:status result))))
            (partition 2 1 entries)))))
 
+(defn active-goal
+  "The :goal-fn for run-turn!: the task-done-goal for task-id, armed only when
+  entries do not already show that task moved to done. A task completed in an
+  earlier turn must not arm the judge for a later one - it would rule :goal-met
+  before the first step and force-final every unrelated instruction (the
+  5a1854e3 refusals). No task-id, or an already-done task, means there is no
+  goal to track: the turn works normally."
+  [task-id entries]
+  (when task-id
+    (let [g (task-done-goal task-id)]
+      (when-not (g {:entries entries}) g))))
+
 (defn chat-session
   "A headless chat: owns the transcript and drives the tool loop. Returns
   {:state (ratom {:messages :busy? :error}) :send! (fn text)
@@ -315,7 +327,7 @@
                           (turn/run-turn! {:call call :rescue-call rescue-call :exec exec :system system
                                       :max-turns max-turns :max-stall max-stall
                                       :interrupt interrupt
-                                      :goal-fn (when task-id (task-done-goal task-id))
+                                      :goal-fn (active-goal task-id es)
                                       :thread-id (deref-thread thread-id)
                                       :crash-dir (some-> stores :dir)
                                       :on-compress! (fn [_] (reset! compressed? true))

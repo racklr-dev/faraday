@@ -208,6 +208,16 @@
   (check "task-done-goal: successful done counts" true (goal {:entries done}))
   (check "task-done-goal: claim alone does not count" false (goal {:entries claimed})))
 
+;; -- active-goal (a task already done must not arm the judge on later turns) ---
+(let [tid "faraday-04ba793a4af7"
+      done    [{:role :tool-call :name "task_set_status" :args {:id tid :status "done"}}
+               {:role :tool-result :name "task_set_status" :status :ok :exit 0 :text ""}]
+      claimed [{:role :tool-call :name "task_set_status" :args {:id tid :status "in_progress"}}
+               {:role :tool-result :name "task_set_status" :status :ok :exit 0 :text ""}]]
+  (check "active-goal: an open task arms the goal judge" true (boolean (app/active-goal tid claimed)))
+  (check "active-goal: an already-done task does not arm the judge" nil (app/active-goal tid done))
+  (check "active-goal: no task-id means no goal to track" nil (app/active-goal nil done)))
+
 ;; -- guard claim/done result pairing ------------------------------------------
 (check "guard: refused claim does not mark claimed"
        false
