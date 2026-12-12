@@ -30,7 +30,7 @@
 
         jlt-commons/writ
         {:git/url "https://github.com/jlt-commons/writ"
-         :git/sha "31d70d51fd78a215adb83ab35d424f81a0a452d3"}
+         :git/sha "c3f5a6328504288e2282cda76ccdb652a0b7644c"}
 
         jolt-lang/db
         {:git/url "https://github.com/jolt-lang/db"
