@@ -30,7 +30,8 @@
    [:policy-set "examples/policy-set.json"]
    [:stream-event "examples/stream-event.json"]
    [:transcript-entry "examples/transcript-entry.json"]
-   [:loop-manifest-v2 "examples/loop-manifest-v2.json"]])
+   [:loop-manifest-v2 "examples/loop-manifest-v2.json"]
+   [:board "examples/board.json"]])
 
 ;; -- canonical examples round-trip decode -> encode --------------------------
 (doseq [[contract file] examples]
@@ -107,7 +108,8 @@
 (let [names (set (map name (keys (c/contracts))))]
   (doseq [n ["thread-message" "sandbox-request" "tool-invocation" "tool-result"
              "egress-contract" "budget-permit" "policy-set"
-             "stream-event" "transcript-entry" "loop-manifest-v2"]]
+             "stream-event" "transcript-entry" "loop-manifest-v2"
+             "plane-view" "sandbox-view" "call-view" "workflow-view" "board"]]
     (check-true (str "registered " n) (contains? names n))))
 
 (println "ALL CONTRACTS TESTS PASSED")

@@ -1,0 +1,17 @@
+{
+  "v": 1,
+  "plane": { "budget": { "cpu": 8, "mem-mb": 8192 }, "used": { "cpu": 2, "mem-mb": 2048 }, "granted": 3, "waiting": 1 },
+  "sandboxes": [
+    { "id": "sbx_01J8VK2Q", "image": "alpine:3.20", "state": "warm" },
+    { "id": "sbx_01J8VK2R", "image": "alpine:3.20", "state": "busy" }
+  ],
+  "calls": [
+    { "call-id": "call_01J8VK2S", "thread-id": "thr_01J8VK2Q", "name": "run_shell",
+      "display-as": "echo hi", "status": "ok", "exit-code": 0,
+      "segments": [ { "type": "text", "content": "hi" } ] }
+  ],
+  "workflows": [
+    { "workflow-id": "thr_01J8VK2T", "name": "nightly-soak", "status": "running",
+      "cell": "step", "open-circuits": [], "last-decision": null, "turns": 4 }
+  ]
+}

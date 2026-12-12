@@ -523,3 +523,58 @@
    :doc "per-cell hook lattice: cell -> position -> hooks")
   (:goal :object :required false :doc "stop condition as data (predicate spec)")
   (:soak :object :required false :doc "soak gate: {:n runs}"))
+
+;; -- the board projections ---------------------------------------------------
+;;
+;; What every surface renders. The narrow waist for a live turn is stream-event
+;; and for the persistent record transcript-entry; these are the shapes of the
+;; BOARD — the standing state a console, a TUI and a CLI all read. Declaring
+;; them is what makes two surfaces isomorphic rather than merely similar: they
+;; transform the same declared shapes, so a capability cannot exist in one
+;; surface and not the other. Each contract mirrors a projection faraday already
+;; has (faraday.core/stats, board/runtime's list-sandboxes and list-calls, and
+;; the writ-proven faraday.mycelium/workflow-state->board), so nothing here
+;; invents a field.
+
+(define-contract plane-view
+  (:budget :any :required true :doc "the plane's resource budget")
+  (:used :any :required false :doc "spent against the budget")
+  (:granted :integer :required false :doc "permits granted")
+  (:waiting :integer :required false :doc "runs queued for admission"))
+
+(define-contract sandbox-view
+  (:id :string :required true :doc "the sandbox's id")
+  (:image :string :required false :doc "the OCI image it runs")
+  (:state :string :required true :enum #{"warm" "busy"}
+   :doc "where it sits in the pool"))
+
+(define-contract call-view
+  (:call-id :string :required true :doc "the invocation's id")
+  (:thread-id :string :required false :doc "the thread that invoked it")
+  (:name :string :required false :doc "the tool's name")
+  (:display-as :string :required false :doc "how a surface names it")
+  (:status :string :required true :doc "running, ok, error or cancelled")
+  (:exit-code :integer :required false :nullable true :doc "the tool's exit code")
+  (:error :object :required false :nullable true :of :tool-error
+   :doc "failure, when it failed")
+  (:segments :array :required false :of :display-segment :doc "what the tool drew"))
+
+(define-contract workflow-view
+  (:workflow-id :string :required true :doc "the yield thread's id")
+  (:name :string :required true :doc "the manifest's name")
+  (:status :any :required false :nullable true :doc "the loop state's status")
+  (:cell :string :required false :nullable true
+   :doc "the cell executing, nil when parked")
+  (:open-circuits :array :required false :of :string
+   :doc "cells whose per-cell breaker is open")
+  (:last-decision :any :required false :nullable true
+   :doc "the most recent route verdict")
+  (:turns :integer :required false :doc "turns taken"))
+
+(define-contract board
+  :version 1
+  (:v :integer :required true :doc "always 1")
+  (:plane :object :required true :of :plane-view :doc "budget admission state")
+  (:sandboxes :array :required true :of :sandbox-view :doc "the warm pool")
+  (:calls :array :required true :of :call-view :doc "recent invocations")
+  (:workflows :array :required true :of :workflow-view :doc "tracked workflows"))

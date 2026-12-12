@@ -35,6 +35,7 @@ file owns the bytes between libraries.
 | 7. Stream Event | faraday-agent, faraday-harness | faraday-console, faraday-agent, faraday-harness | yes |
 | 8. Transcript Entry | faraday-agent, faraday-harness | faraday-agent, faraday-harness, faraday-calculus | yes |
 | 9. Loop Manifest v2 | faraday-agent | faraday-harness, faraday-agent | yes |
+| 10. Board View | faraday-core, faraday-board | faraday-console, faraday-harness (tui), faraday CLI | yes |
 
 Deferred contracts are the optional security seams: they are pinned now so the
 MVP libraries can accept them as hooks later, but nothing in the MVP path is
@@ -408,6 +409,52 @@ gate is `blocking`. So `todo` (verdicts `pass nudge`) is registered `blocking`
 to make `nudge` → re-enter, `open-issues` (`pass nudge block`) `blocking` to
 make `block` → hard stop, and `critic` (`pass fail nudge`) defaults to
 `advisory` unless the operator opts a concrete check into `blocking`.
+
+---
+
+## 10. Board View
+
+The standing state every surface renders: a console over SSE, a TUI, and the
+CLI all read the same declared shapes, so a capability cannot exist in one
+surface and not another. The narrow waist for a *live turn* is §7 Stream Event
+and for the *persistent record* §8 Transcript Entry; this is the board — the
+state that is true right now, projected from the plane.
+
+Each member mirrors a projection faraday already has: `faraday.core/stats` for
+the plane, `faraday.board.runtime`'s `list-sandboxes` and `list-calls`, and the
+writ-proven `faraday.mycelium/workflow-state->board`. Nothing here invents a
+field.
+
+```json
+{
+  "v": 1,
+  "plane": { "budget": {"cpu": 8}, "used": {"cpu": 2}, "granted": 3, "waiting": 1 },
+  "sandboxes": [ { "id": "sbx_1", "image": "alpine:3.20", "state": "warm" } ],
+  "calls": [ { "call-id": "call_1", "thread-id": "thr_1", "name": "run_shell",
+              "display-as": "echo hi", "status": "ok", "exit-code": 0,
+              "segments": [ { "type": "text", "content": "hi" } ] } ],
+  "workflows": [ { "workflow-id": "thr_2", "name": "nightly-soak",
+                  "status": "running", "cell": "step", "open-circuits": [],
+                  "last-decision": null, "turns": 4 } ]
+}
+```
+
+| member | type | req | meaning |
+|---|---|---|---|
+| `v` | int | yes | always 1 |
+| `plane` | object | yes | `plane-view`: budget admission state |
+| `sandboxes` | [object] | yes | `sandbox-view`: the warm pool |
+| `calls` | [object] | yes | `call-view`: recent invocations |
+| `workflows` | [object] | yes | `workflow-view`: tracked workflows |
+
+`call-view.segments` is the declared `display-segment`, so a tool's output renders the same
+way on every surface. `workflow-view` is one row per tracked workflow: the
+manifest is the DAG, the run is the instance, and `open-circuits` names the
+cells whose breaker is open.
+
+Invariants: a surface renders this and nothing else — no surface derives its own
+shape from the plane. A field a surface needs but this does not carry is a
+ccontract change, not a local workaround.
 
 ---
 
