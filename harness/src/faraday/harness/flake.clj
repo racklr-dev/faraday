@@ -5,7 +5,7 @@
 ;; against". jolt-microvm resolves it against the sandbox workspace, and faraday
 ;; sets that workspace to the directory the operator ran faraday from. So run
 ;; from a folder holding no flake.nix, `nix print-dev-env` fails before the VM
-;; ever boots — the guest never starts, the warm dies, and chat exits.
+;; ever boots — the warm dies and chat exits at it.
 ;;
 ;; A relative ref therefore gets rewritten to name the flake it meant: the
 ;; nearest flake.nix at or above that directory, else faraday's own repo root,
@@ -13,9 +13,13 @@
 ;; absolute or remote ref (path:/…, github:…, /abs) already says where it lives
 ;; and passes through untouched, and when no flake.nix is reachable the ref is
 ;; left alone so the resolver's own error stays the honest one.
+;;
+;; The rules a ref follows live in faraday.harness.flake-plan, which is pure and
+;; writ checked; this namespace is the walking half — the filesystem.
 (ns faraday.harness.flake
   (:require [clojure.java.io :as io]
-            [clojure.string :as str]))
+            [clojure.string :as str]
+            [faraday.harness.flake-plan :as plan]))
 
 (defn nearest-flake-dir
   "The nearest directory at or above `dir` holding a flake.nix, else nil. Nix
@@ -36,20 +40,6 @@
   (when-let [d (not-empty (System/getenv "FARADAY_HARNESS_DIR"))]
     (str/replace-first d #"/harness/?$" "")))
 
-(defn- relative?
-  "True for a ref that names its flake by path — it starts with `.` (.#default,
-  .#foo, ./sub, ./sub#out). Nix resolves those against its cwd, which is why
-  they are the ones that break outside a project."
-  [ref]
-  (str/starts-with? ref "."))
-
-(defn- split-output
-  "Split a ref at its first #: [flake-part output]. `.#default` is [\".\"
-  \"default\"]; a ref with no # has no output of its own."
-  [ref]
-  (let [i (str/index-of ref "#")]
-    (if i [(subs ref 0 i) (subs ref (inc i))] [ref nil])))
-
 (defn absolute-flake-ref
   "The ref to hand the sandbox. A relative one becomes `path:<dir>#<output>`
   pointed at the nearest flake.nix at or above `cwd`, or at `root` (faraday's
@@ -57,14 +47,12 @@
   exactly as it went in."
   [ref cwd root]
   (let [r (str/trim (str (or ref "")))]
-    (if-not (relative? r)
+    (if-not (plan/relative? r)
       r
-      (let [[head out] (split-output r)
+      (let [[head _] (plan/split-output r)
             base (.getCanonicalPath (io/file (str cwd) head))
             dir (or (nearest-flake-dir base)
                     (when (and (not-empty root)
                                (.isFile (io/file (str root) "flake.nix")))
                       root))]
-        (if dir
-          (str "path:" dir (when (not-empty out) (str "#" out)))
-          r)))))
+        (plan/rewrite-ref r dir)))))
