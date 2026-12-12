@@ -14,6 +14,7 @@
             [faraday.harness.tools :as tools]
             [faraday.webfetch :as wf]
             [faraday.harness.cells :as cells]
+            [faraday.cells.loader :as cell-loader]
             [faraday.harness.loop :as loop]
             [faraday.harness.image :as image]
             [faraday.harness.llm :as llm]
@@ -120,6 +121,14 @@
   (let [flags (chat-flags args)
         exec-mode (or (:exec flags) "sandbox")
         _ (when (= "sandbox" exec-mode) (exec/sandbox-preflight!))
+        ;; the cell loader: the store's enabled cells' :provides register into
+        ;; the runtime here — the one place the chat's tools are wired. A cell
+        ;; that fails to load degrades inside boot-load! (logged + skipped);
+        ;; this catch keeps even a store-read failure from crashing boot.
+        _ (try (cell-loader/boot-load!)
+               (catch Exception e
+                 (binding [*out* *err*]
+                   (println "⚠ faraday: cell loader —" (ex-message e)))))
         full-cfg (config/load-config {})
         sandbox-cfg (config/resolve-sandbox full-cfg)
         mounts (merge-mounts (default-mounts)
@@ -298,8 +307,9 @@
                  (= "skills" name) (tools/skills-tool)
                  (= "run_workflow" name) (tools/run-workflow args)
 
-                 ;; a loaded skill tool, else the static dispatch
+                 ;; a loaded skill tool, then a loaded cell tool, else the static dispatch
                  :else (or (tools/skill-exec name args)
+                           (tools/cell-exec name args)
                            (tools/dispatch @hd proj-root @pool-ref name args))))
         opts (cond-> {:exec exec :session @stores :thread-id thread-id
                       :cwd root :proj-root proj-root :harness hd :board board

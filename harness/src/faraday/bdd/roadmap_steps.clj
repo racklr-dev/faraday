@@ -1,6 +1,6 @@
 ;; faraday.bdd.roadmap-steps — declared TDD stubs (tbd/pending!) for the
 ;; scenarios whose @covered-by module does not exist yet: the console M1-M6
-;; ports, the fleet M-a..M-d routes, the cell loader / registry / marketplace /
+;; ports, the fleet M-a..M-d routes, the cell registry / marketplace /
 ;; shareable extraction, and the home bundle. Each step names the module that
 ;; would implement it, so `make spec` reports them as stubbed rather than
 ;; undefined: the gate stays green while the gap stays visible, and turning a
@@ -17,16 +17,6 @@
    [#"^Given the extracted cell published at a pinned sha$" (stub "faraday.cells.shareable")]
    [#"^When a fresh store installs it from the index$" (stub "faraday.cells.shareable")]
    [#"^Then the loader registers the cell's tools$" (stub "faraday.cells.loader")]
-
-   ;; ---- cells: the loader ----
-   [#"^Given an installed and enabled demo cell$" (stub "faraday.cells.loader")]
-   [#"^When the harness boots and loads cells$" (stub "faraday.cells.loader")]
-   [#"^Then the cell's tool appears in list_tools$" (stub "faraday.cells.loader")]
-   [#"^Given a cell that is installed but disabled$" (stub "faraday.cells.loader")]
-   [#"^When the harness boots$" (stub "faraday.cells.loader")]
-   [#"^Then the disabled cell's tool is absent from list_tools$" (stub "faraday.cells.loader")]
-   [#"^Given a cell whose provides throw at load$" (stub "faraday.cells.loader")]
-   [#"^Then boot logs and skips the cell and does not crash$" (stub "faraday.cells.loader")]
 
    ;; ---- cells: the registry (M7b) ----
    [#"^Given the cell registry's pure seams$" (stub "faraday.cells.registry")]

@@ -42,6 +42,7 @@ which feature, and which test files still lack a feature (the gap backlog).
 | console_m5_control_plane.feature | harness/test/faraday/harness/console_control_plane_test.clj (surface proofs), console/test/faraday/control_plane_test.clj (handler reads), harness/test/faraday/console_control_plane_spec.clj (writ) |
 | console_m6_checkpoints_export.feature | harness/test/faraday/harness/console_export_test.clj (bundle/checkpoint proofs), console/test/faraday/export_test.clj (handler round-trip), harness/test/faraday/console_export_spec.clj (writ) |
 | cells_m7b_registry.feature | harness/test/faraday/harness/cells_registry_test.clj (pure-seam proofs), cells/test/faraday/cells_test.clj (impure registry round-trips), harness/test/faraday/cells_registry_spec.clj (writ) |
+| cells_loader_provides.feature | cells/test/faraday/cells_step_test.clj (loader boot proofs), harness/test/faraday/cells_loader_spec.clj (writ) |
 
 ## Gap backlog (test files with no feature yet)
 

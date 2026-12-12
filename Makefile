@@ -32,6 +32,7 @@ triangulate: kondo
 test: kondo
 	cd agent && $(JOLT) run test/faraday/policy_test.clj
 	cd cells && $(JOLT) run test/faraday/cells_test.clj
+	cd cells && $(JOLT) run test/faraday/cells_step_test.clj
 	cd harness && $(JOLT) run test/faraday/harness/cells_registry_test.clj
 	cd agent && $(JOLT) run test/faraday/mw_test.clj
 	cd agent && $(JOLT) run test/faraday/turn_test.clj

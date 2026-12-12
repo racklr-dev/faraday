@@ -8,6 +8,7 @@
   (:require [faraday.harness :as h]
             [faraday.harness.scan :as scan]
             [faraday.harness.skill :as skill]
+            [faraday.cells.loader :as cell-loader]
             [faraday.ensemble :as ensemble]
             [faraday.mycelium :as fm]
             [mycelium.core :as myc]
@@ -521,16 +522,36 @@
   []
   (mapv #(select-keys % [:name :desc :args :parameters]) (skill/skill-tools)))
 
-(defn all-tool-specs
-  "The static tool-specs plus any loaded skill tools."
+(defn cell-tool-specs
+  "The loaded cell tools as tool-spec maps (name/desc/args/parameters) — the
+  tools faraday.cells.loader registered from the store's enabled cells at
+  boot."
   []
-  (vec (concat tool-specs (skill-tool-specs))))
+  (cell-loader/cell-tool-specs))
+
+(defn all-tool-specs
+  "The static tool-specs plus any loaded skill and cell tools."
+  []
+  (vec (concat tool-specs (skill-tool-specs) (cell-tool-specs))))
 
 (defn skill-exec
   "Run a loaded skill tool by name: (name args) -> the run_shell result shape."
   [name args]
   (when-let [t (skill/skill-tool name)]
     (assoc ((:exec t) args) :progress? true)))
+
+(defn cell-exec
+  "Run a loaded cell tool by name: (name args) -> the run_shell result shape,
+  or nil when the name is not a loaded cell tool (so chat's dispatch falls
+  through). A cell tool's own value is rendered as stdout; a throw becomes an
+  error result, never a crash of the turn."
+  [name args]
+  (when-let [t (cell-loader/cell-tool name)]
+    (try
+      (assoc (ok (pr-str ((:exec t) args))) :progress? true)
+      (catch Exception e
+        (assoc (err (str "cell tool " name " failed: " (ex-message e)))
+               :progress? true)))))
 
 (defn load-skill-tool
   "load_skill: load a .skills/*.clj file, registering its tools + hooks into the
