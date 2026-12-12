@@ -1,7 +1,7 @@
 {:paths ["src"]
  :deps {racklr-dev/jolt-sandbox
         {:git/url "https://github.com/racklr-dev/jolt-sandbox"
-         :git/sha "9585495c23463131e6f78f059f320d1900d5710f"}
+         :git/sha "c66568c33463d3d59a6a7b3d6777b54843de0025"}
 
         io.github.jlt-commons/ensemble
         {:git/url "https://github.com/jlt-commons/ensemble"
