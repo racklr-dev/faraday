@@ -45,6 +45,7 @@ which feature, and which test files still lack a feature (the gap backlog).
 | cells_loader_provides.feature | cells/test/faraday/cells_step_test.clj (loader boot proofs), harness/test/faraday/cells_loader_spec.clj (writ) |
 | cells_marketplace_index.feature | harness/test/faraday/cells_marketplace_spec.clj (writ: the pure seed), cells/test/faraday/cells_marketplace_step_test.clj (seed index, hub browse/check-update, install round-trip proofs) |
 | cells_first_shareable.feature | harness/test/faraday/cells_shareable_spec.clj (writ: the pure seam), cells/test/faraday/cells_shareable_step_test.clj (hermetic build -> install -> load proofs) |
+| cells_m8_marketplace_surface.feature | harness/test/faraday/cells_surface_spec.clj (writ: the pure seam), cells/test/faraday/cells_surface_step_test.clj (compare-flow and round-trip proofs) |
 
 ## Gap backlog (test files with no feature yet)
 

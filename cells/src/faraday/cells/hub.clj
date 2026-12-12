@@ -14,7 +14,8 @@ faraday.cells.install; check-update compares installed pins against the index
             [clojure.string :as str]
             [faraday.cells :as cells]
             [faraday.cells.install :as install]
-            [faraday.cells.registry :as registry]))
+            [faraday.cells.registry :as registry]
+            [faraday.cells.surface :as surface]))
 
 (def default-hub-home
   "Where hub sources and caches live: ~/.faraday/hub."
@@ -55,12 +56,12 @@ entries."
   [idx]
   (when-let [p (first (registry/index-problems idx))]
     (throw (ex-info (case (:problem p)
-                     :not-a-map "hub index needs :format 1"
-                     :bad-format "hub index needs :format 1"
-                     :bad-cells "hub index needs a :cells vector"
-                     :bad-entry "hub entry needs :name :git :commit"
-                     "hub index invalid")
-                   (:data p))))
+                      :not-a-map "hub index needs :format 1"
+                      :bad-format "hub index needs :format 1"
+                      :bad-cells "hub index needs a :cells vector"
+                      :bad-entry "hub entry needs :name :git :commit"
+                      "hub index invalid")
+                    (:data p))))
   (:cells idx))
 
 (defn- read-index-text
@@ -136,5 +137,101 @@ fetch fails), merge entries by name (later sources win), sorted by name."
                :version (:version c)
                :pinned (:sha c)
                :available (:commit e)
-               :update? (registry/update-decision (:sha c) (:commit e))})))))
-)
+               :update? (registry/update-decision (:sha c) (:commit e))}))))))
+
+;; ---- the Default-updated compare flow ---------------------------------------------------
+;; The nodecode pattern: the default moved underneath a locally changed cell,
+;; and the operator resolves Keep mine (the local text stands, the pin stays)
+;; or Take new (the working tree's changes are discarded, the cell moves to
+;; the index's commit). The classification is faraday.cells.surface's - total,
+;; writ-proven; this side gathers the texts off the real clone and applies the
+;; resolution.
+
+(defn- repo-paths
+  "Repo-relative tracked paths under a marker's cell root (the whole repo when
+the cell carries no :path), path-sorted."
+  [dir mk]
+  (let [all (->> (cells/git! dir "ls-files")
+                 str/split-lines
+                 (remove str/blank?)
+                 sort)]
+    (if-let [p (:path mk)]
+      (vec (filter #(str/starts-with? % (str p "/")) all))
+      all)))
+
+(defn- show-text
+  "The text of a repo-relative path at a commit (git show), nil when the
+commit does not carry the path."
+  [dir commit path]
+  (try (cells/git! dir "show" (str commit ":" path))
+       (catch Exception _ nil)))
+
+(defn- working-text
+  "The working tree's text for a repo-relative path, nil when the file is
+absent (deleted locally). Trimmed like git show's output, so the two sides of
+the compare read fair."
+  [dir path]
+  (let [f (io/file dir path)]
+    (when (.isFile f)
+      (try (str/trim (slurp f)) (catch Exception _ nil)))))
+
+(defn compare!
+  "The Default-updated compare flow for one installed cell: fetch the cell's
+remote (degrading when it is unreachable - the available commit may already be
+local), gather each tracked file's old default text (at the pin), local text
+(the working tree) and new default text (at the index's available commit), and
+classify the cell with faraday.cells.surface's comparison-state. Returns
+{:name :pinned :available :state :files [{:path :default :local :new}]}. Throws
+when the cell is not installed, carries no git pin, or the index holds no entry
+for it."
+  ([name] (compare! name default-hub-home cells/default-store-root))
+  ([name hub-home store-root]
+   (let [dir (cells/cell-dir store-root name)
+         mk (cells/read-marker dir)
+         commit (:commit mk)]
+     (when-not (:git mk)
+       (throw (ex-info "compare! needs a git-installed cell"
+                       {:name name :marker mk})))
+     (let [index (into {} (map (juxt :name identity) (browse hub-home)))
+           available (:commit (get index name))]
+       (when-not available
+         (throw (ex-info "compare! needs an index entry for the cell"
+                         {:name name})))
+       (try (cells/git! dir "fetch" "--quiet" "origin")
+            (catch Exception _ nil))
+       (let [files (mapv (fn [p] {:path p
+                                  :default (show-text dir commit p)
+                                  :local (working-text dir p)
+                                  :new (show-text dir available p)})
+                         (repo-paths dir mk))]
+         {:name name
+          :pinned commit
+          :available available
+          :state (surface/comparison-state {:pinned commit
+                                            :available available
+                                            :files files})
+          :files files})))))
+
+(defn resolve-update!
+  "Apply one cell's compare resolution. :keep-mine leaves the cell at its pin
+with its local text standing; :take-new discards the working tree's tracked-
+file changes and moves the cell to the available commit through
+faraday.cells.install's update! (re-checked, marker refreshed). An invalid
+resolution throws over faraday.cells.surface's resolution-problems. Returns
+the decision map {:action :stay|:checkout :commit c}. Untracked files are
+never touched - the compare flow judges tracked text only."
+  ([name resolution]
+   (resolve-update! name resolution default-hub-home cells/default-store-root))
+  ([name resolution hub-home store-root]
+   (when-let [p (first (surface/resolution-problems resolution))]
+     (throw (ex-info "resolve-update! needs :keep-mine or :take-new" (:data p))))
+   (let [cmp (compare! name hub-home store-root)
+         d (surface/resolve-update {:resolution resolution
+                                    :pinned (:pinned cmp)
+                                    :available (:available cmp)})]
+     (when (= :checkout (:action d))
+       (cells/git! (cells/cell-dir store-root name) "checkout" "--" ".")
+       (install/update! {:name name
+                         :commit (:commit d)
+                         :store-root store-root}))
+     d)))

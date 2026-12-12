@@ -18,12 +18,6 @@
    [#"^When a manifest is validated and a slug is built$" (stub "faraday.cells.registry")]
    [#"^Then the writ laws hold over generated manifests and slugs$" (stub "faraday.cells.registry")]
 
-   ;; ---- cells: the marketplace (index + console surface, M8) ----
-   [#"^Given the cells tab in the console$" (stub "faraday.console.marketplace")]
-   [#"^When a cell is installed enabled checked and updated$" (stub "faraday.console.marketplace")]
-   [#"^Then the Default-updated compare flow resolves Keep mine or Take new$"
-    (stub "faraday.console.marketplace")]
-
    ;; ---- console M1: the test harness + door checks ----
    [#"^Given a console handler with no session seeded$" (stub "faraday.console.handler")]
    [#"^When a request arrives at a protected route$" (stub "faraday.console.handler")]
