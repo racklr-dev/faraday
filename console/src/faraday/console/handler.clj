@@ -14,7 +14,8 @@
             [faraday.console.session :as sess]
             [faraday.console.routes :as cr]
             [faraday.console.chat :as chat]
-            [faraday.console.composer :as composer]))
+            [faraday.console.composer :as composer]
+            [faraday.console.control-plane :as cp]))
 
 (defonce runtime (atom nil))
 (defonce session-atom (atom nil))
@@ -179,6 +180,15 @@ footer{padding:8px 16px;font-size:11px;color:#8b949e}
 
       "/composer/approve"
       (do (composer/approve! req) {:status 204})
+
+      "/api/runs"
+      (merge {:status 200} (cp/respond (cp/read-surface "/api/runs")))
+
+      "/api/sandboxes"
+      (merge {:status 200} (cp/respond (cp/read-surface "/api/sandboxes")))
+
+      "/api/settings"
+      (merge {:status 200} (cp/respond (cp/read-surface "/api/settings")))
 
       {:status 404
        :headers {"Content-Type" "text/plain; charset=utf-8"}

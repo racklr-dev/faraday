@@ -17,6 +17,7 @@
             [faraday.board.routes :as br]
             [faraday.board.chat :as chat]
             [faraday.board.composer :as composer]
+            [faraday.board.control-plane :as cp]
             [tbd :as g]))
 
 (def assert! g/assert!)
@@ -181,6 +182,41 @@
                  (str "the approval did not settle: " (pr-str (:approval c))))
         (assert! (= "draft text" (:draft c))
                  "settling the approval did not keep the draft")
+        true))]
+
+   ;; ---- M5: the control-plane expansion (nc-6973) ------------------------------
+   ;; the control-plane leaf (faraday.board.control-plane): the steps shape the
+   ;; three read surfaces off a board-shaped map, the way the console adapter
+   ;; does - runs, sandboxes, settings - so the scenario holds on the harness
+   ;; classpath without faraday.console.
+   [#"^Given the control-plane surface$"
+    (fn []
+      (reset! ctx {:board {:runs [{:agent "alice" :tool "run_shell" :argv "ls" :status "ok"}]
+                           :pool {:warm 1 :total 2 :snapshots 0
+                                  :sandboxes [{:id "sb1" :state "warm"}]}
+                           :image "alpine:3.20"
+                           :egress [{:egress-id "egr_clean" :default true}
+                                    {:egress-id "egr_bad"}]
+                           :notice nil}})
+      true)]
+
+   [#"^When the runs sandboxes and settings endpoints are read$"
+    (fn []
+      (swap! ctx assoc :surface (cp/surface (:board @ctx)))
+      true)]
+
+   [#"^Then each returns the harness data the web app needs$"
+    (fn []
+      (let [{:keys [surface]} @ctx]
+        (assert! (= {:count 1 :runs [{:agent "alice" :tool "run_shell" :argv "ls" :status "ok"}]}
+                    (:runs surface))
+                 (str "the runs surface did not shape: " (pr-str (:runs surface))))
+        (assert! (= {:warm 1 :total 2 :snapshots 0 :sandboxes [{:id "sb1" :state "warm"}]}
+                    (:sandboxes surface))
+                 (str "the sandboxes surface did not shape: " (pr-str (:sandboxes surface))))
+        (assert! (= {:image "alpine:3.20" :egress "egr_clean" :notice nil}
+                    (:settings surface))
+                 (str "the settings surface did not shape: " (pr-str (:settings surface))))
         true))]])
 
 (def defs raw-defs)
