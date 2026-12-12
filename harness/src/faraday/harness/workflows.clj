@@ -18,21 +18,16 @@
 ;; a callback, so the board's track-workflow! is one caller among several and a
 ;; test can pass a fake.
 (ns faraday.harness.workflows
-  (:require [mycelium.core :as myc]))
+  (:require [mycelium.core :as myc]
+            [faraday.mycelium.store :as store]))
 
 ;; -- the manifest ------------------------------------------------------------
 
-(defn manifest?
-  "A mycelium manifest (D5): :cells maps refs to registered cell ids, :pipeline
-  is a non-empty vector of those refs, and its first entry is :start — the cell
-  a run enters at. Total: anything else is false, so a malformed manifest is
-  refused here rather than failing inside mycelium."
-  [m]
-  (and (map? m)
-       (map? (:cells m)) (seq (:cells m))
-       (vector? (:pipeline m)) (seq (:pipeline m))
-       (= :start (first (:pipeline m)))
-       (every? (fn [r] (contains? (:cells m) r)) (:pipeline m))))
+(def manifest?
+  "A mycelium manifest (D5). faraday.mycelium.store owns the definition — the
+  store and the runner must agree on what one is — and this re-exports it so the
+  runner's callers keep one name."
+  store/manifest?)
 
 ;; -- the run, read the way mycelium reads it ---------------------------------
 

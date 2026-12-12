@@ -8,14 +8,15 @@
             [glimmer.ratom :as ratom]
             [faraday.board.chat :as chat]
             [faraday.board.composer :as composer]
-            [faraday.board.runtime :as rt]))
+            [faraday.board.runtime :as rt]
+            [faraday.mycelium.store :as ws]))
 
 (def board
   (ratom/atom {:heartbeat 0
                :plane {:budget {:cpu 4 :mem-mb 4096}
                        :used {:cpu 0 :mem-mb 0} :granted 0 :waiting 0}
                :pool {:warm 0 :total 0 :snapshots 0 :sandboxes []}
-               :gate [] :runs [] :calls [] :workflows [] :cells [] :faults []
+               :gate [] :runs [] :calls [] :workflows [] :cells [] :workflow-defs [] :faults []
                :policies [] :egress [] :image "" :notice nil
                :dry-result nil :thread-detail nil :bench nil
                :chats (chat/new-store)
@@ -41,6 +42,9 @@
          :pool (assoc (rt/pool-stats runtime) :sandboxes (rt/list-sandboxes runtime))
          :calls (rt/list-calls runtime)
          :workflows (rt/list-workflows runtime)
+         ;; the store's definitions, so the Workflows view has workflows to
+         ;; manage and not only runs of them
+         :workflow-defs (ws/list-workflows)
          :bench (read-bench!)))
 
 (defn seed-config!

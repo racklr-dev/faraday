@@ -155,30 +155,55 @@
              [[:label {:label "(no sandboxes)" :dim true}]]
              (mapv (fn [s] [:label {:label (str "  " (:id s) "  " (:state s))}]) (:sandboxes pool))))]))
 
-(defn workflow-line [w]
-  (str "  " (:name w) "  [" (:workflow-id w) "]  " (name (or (:status w) :unknown))
-       (when (:cell w) (str "  cell=" (name (:cell w))))
-       (when (:turns w) (str "  turns=" (:turns w)))
-       (when (seq (:open-circuits w))
-         (str "  OPEN " (str/join "," (map name (:open-circuits w)))))))
+(defn dag-line
+  "A workflow's graph as one line: the pipeline's refs in order, each shown as
+  the cell it names. The manifest IS the DAG, so this is the graph — not a
+  description of it."
+  [w]
+  (let [m (:workflow (:manifest w))]
+    (when (and (map? m) (seq (:pipeline m)))
+      (str/join " → " (map (fn [r] (name (get-in m [:cells r])))
+                           (:pipeline m))))))
+
+(defn workflow-panel
+  "One managed workflow: its id, whether it is paused, whether it will actually
+  run, its DAG, and the runs recorded against it. This is the Workflows view's
+  unit — the list Airflow shows, with the graph attached, so an operator can see
+  what a workflow does without opening a second screen."
+  [w runs]
+  (let [id (:id w)
+        mine (filter #(= id (:workflow-id %)) runs)
+        last (peek (vec mine))]
+    [:frame {:label (str " " (:name w) " ") :border :rounded :margin [0 1]}
+     [:vbox {:spacing 0}
+      [:label {:label (str "  id " id
+                           (when (:paused? w) "   PAUSED")
+                           (when-not (:valid? w) "   (not a runnable manifest)"))}]
+      (when-let [g (dag-line w)]
+        [:label {:label (str "  dag  " g) :dim true}])
+      (if (empty? mine)
+        [:label {:label "  (no runs)" :dim true}]
+        [:label {:label (str "  runs " (count mine)
+                              (when last
+                                (str "   last " (name (or (:status last) :unknown))
+                                     " on " (or (:cell last) "?")
+                                     "  turns " (:turns last))))}])]]))
 
 (defn workflows-section
-  "The workloads surface: one row per tracked workflow. The manifest is the DAG,
-  the run is the instance, and a row is where that instance stands — its status,
-  the cell executing, the turns taken, and any per-cell breaker left open.
-
-  This renders §10 Board View's workflow-view: the same declared shape both
-  surfaces read, so the browser tab and the terminal nav cannot show different
-  facts. The read model is faraday.mycelium/workflow-state->board, already
-  writ-proven; the actions (start/stop/retry/schedule) land here as commands."
+  "The workloads view: every workflow in the store, its graph, and its runs —
+  the management surface, not a log. Definitions come from the workflow store
+  (faraday.harness.workflow-store) and runs from §10's workflow-view, projected
+  by faraday.mycelium/workflow-state->board, so both surfaces render the same
+  declared shapes."
   [b]
-  (let [ws (:workflows b)]
+  (let [defs (:workflow-defs b)
+        runs (vec (:workflows b))]
     [:frame {:label " workflows " :border :rounded :vexpand true :margin [0 1]}
      [:scroll {:orientation :vertical :vexpand true}
       (into [:vbox {:spacing 0}]
-            (if (empty? ws)
-              [[:label {:label "(no workflows tracked — faraday agent starts one)" :dim true}]]
-              (mapv (fn [w] [:label {:label (workflow-line w)}]) ws)))]]))
+            (if (empty? defs)
+              [[:label {:label "(no workflows in the store — faraday workflow save <id> adds one)" :dim true}]]
+              (mapv (fn [w] (workflow-panel w runs)) defs)))]]))
 
 (defn cells-section
   "The cells surface: the installed cells and what they provide. Workflows moved
