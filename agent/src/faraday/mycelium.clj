@@ -86,7 +86,8 @@
   :pass (vacuous true), empty :or -> :fail (vacuous false). Inputs are verdicts
   (a keyword in `verdicts`, or a {:verdict kw} map), normalized by `kw`. Total."
   [op xs]
-  (let [kw (fn [v]
+  (let [xs (if (sequential? xs) xs [])
+        kw (fn [v]
              (cond
                (keyword? v) (if (contains? verdicts v) v :fail)
                (map? v)     (let [k (keyword (:verdict v))]
@@ -167,7 +168,7 @@
                   :else acc))
               acc))
           {:result-key nil :verdict :fail :reason nil}
-          edges))
+          (if (sequential? edges) edges [])))
 
 ;; -- per-cell resilience ladder (UC4) -----------------------------------------
 ;; Reuse faraday.agent.model's escalation ladder (repair -> escalate ->
@@ -252,17 +253,21 @@
   opens the circuit -> :break (else :escalate, a recorded failure under the
   threshold). Returns {:action kw :breaker {:failures n :open? b}}."
   [{:keys [failures open?]} err-type remaining-attempts breaker-threshold]
-  (let [failures (or failures 0)
-        open? (boolean open?)]
+  (let [num (fn [x] (if (number? x) x 0))
+        failures (num failures)
+        open? (boolean open?)
+        attempts (num remaining-attempts)]
     (cond
       open? {:action :circuit-open :breaker {:failures failures :open? true}}
 
-      (and (retryable-error? err-type) (pos? remaining-attempts))
+      (and (retryable-error? err-type) (pos? attempts))
       {:action :retry :breaker {:failures failures :open? false}}
 
       :else
       (let [n (inc failures)
-            open? (>= n breaker-threshold)]
+            ;; a threshold that is not a number never opens the circuit: a
+            ;; malformed ladder escalates rather than silently breaking the cell.
+            open? (and (number? breaker-threshold) (>= n breaker-threshold))]
         {:action (if open? :break :escalate)
          :breaker {:failures n :open? open?}}))))
 
@@ -284,7 +289,8 @@
   a join node's members have distinct names (validated upstream), so the
   name-keyed fold is order-independent."
   [outcomes]
-  (let [name-of   (fn [i o] (if (map? o) (or (:name o) i) i))
+  (let [outcomes (if (sequential? outcomes) outcomes [])
+        name-of   (fn [i o] (if (map? o) (or (:name o) i) i))
         status-of (fn [o] (if (and (map? o) (= :error (:status o))) :error :ok))
         value-of  (fn [o] (if (map? o) (:result o) o))
         error-of  (fn [o] (if (map? o) (:error o) nil))
@@ -308,6 +314,30 @@
 ;; {:id cell-id :schema schema-form :requires [...]}. A cell used by 2+ routes
 ;; with 2+ DISTINCT schemas is a conflict.
 
+(defn- manifest-map
+  "Coerce arbitrary input to a {route manifest} map: a map passes through, a
+  sequential keeps its pairwise entries (non-pair elements dropped), and
+  anything else is empty. Total."
+  [x]
+  (cond
+    (map? x) x
+    (sequential? x) (into {} (keep (fn [e] (when (sequential? e) [(first e) (second e)])) x))
+    :else {}))
+
+(defn- manifest-cells
+  "A manifest's :cells as a map: the :cells value when it is a map, else empty.
+  A non-map manifest has no cells. Total."
+  [manifest]
+  (let [c (when (map? manifest) (:cells manifest))]
+    (if (map? c) c {})))
+
+(defn- manifest-requires
+  "A cell-def's :requires as a collection: the value when it is a sequential,
+  map or set, else empty. Total."
+  [cell-def]
+  (let [r (when (map? cell-def) (:requires cell-def))]
+    (if (or (sequential? r) (map? r) (set? r)) r [])))
+
 (defn schema-conflicts
   "UC7 — pure schema-conflict detection over a route->manifest map. Each
   manifest's :cells is {cell-name cell-def} where cell-def is {:id cell-id
@@ -318,8 +348,9 @@
   schema value (a cell typed in one route and bare in another is a conflict),
   and empty/absent fields are empty."
   [route-manifest-map]
-  (let [entries (->> (for [[route manifest] route-manifest-map
-                           [_ cell-def] (:cells manifest)
+  (let [route-manifest-map (manifest-map route-manifest-map)
+        entries (->> (for [[route manifest] route-manifest-map
+                           [_ cell-def] (manifest-cells manifest)
                            :let [cid (:id cell-def)]
                            :when (some? cid)]
                        {:cell-id cid :route route :schema (:schema cell-def)})
@@ -342,9 +373,10 @@
   schema-conflicts is (schema-conflicts route-manifest-map). Total: a cell-def
   without :id is skipped, a nil/absent :requires is empty."
   [route-manifest-map]
-  (let [routes (into {}
+  (let [route-manifest-map (manifest-map route-manifest-map)
+        routes (into {}
                      (for [[route manifest] route-manifest-map]
-                       [route (set (keep :id (vals (:cells manifest))))]))
+                       [route (set (keep :id (vals (manifest-cells manifest))))]))
         cell-routes (reduce (fn [acc [route cids]]
                               (reduce (fn [a cid] (update a cid (fnil conj #{}) route))
                                       acc cids))
@@ -355,9 +387,9 @@
                                 cell-routes))
         resources-needed (reduce (fn [acc [_ manifest]]
                                    (reduce (fn [a [_ cell-def]]
-                                             (into a (or (:requires cell-def) [])))
+                                             (into a (manifest-requires cell-def)))
                                            acc
-                                           (:cells manifest)))
+                                           (manifest-cells manifest)))
                                  #{}
                                  route-manifest-map)]
     {:routes           routes
@@ -421,7 +453,7 @@
    live workflow state map (the manifest re-attached). Total: a nil stored map
    hydrates to just {:manifest manifest}."
   [stored manifest]
-  (assoc (or stored {}) :manifest manifest))
+  (assoc (if (map? stored) stored {}) :manifest manifest))
 
 ;; -- UC10: the workflow as a first-class console observable ------------------
 ;; mycelium lands in the read-model the console already IS (one glimmer board

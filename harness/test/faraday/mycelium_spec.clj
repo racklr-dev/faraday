@@ -16,7 +16,7 @@
 
 (spec faraday.mycelium {:require :tested})
 
-(ann route [(Map Any Any) (Vec Any) -> Any])
+(ann route [Data (Vec Any) -> ResultKey])
 (ann eval-predicate [Any Any -> Any])
 (ann eval-verdict [Any Any -> Any])
 (ann coerce-verdict [Any -> Any])
@@ -43,9 +43,9 @@
 (refine ResultKey [k Any] (or (keyword? k) (nil? k)))
 
 ;; route takes (data, edges) to a result-key (keyword or nil).
-(graph route
-  {:states {:data (Map Any Any), :result-key ResultKey}
-   :edges  {:data {[route (Vec Any)] #{:result-key}}}})
+(refine Data (Map Any Any))
+
+(graph route {})
 
 ;; first-match wins: x=3 matches BOTH number? and pos?, so a first-vs-last
 ;; mutation is caught (returns :first, not :second).
