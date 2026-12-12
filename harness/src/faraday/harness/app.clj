@@ -1271,7 +1271,19 @@
          [:hbox {:spacing 2 :margin [1 0 0 0]}
           (if busy?
             [:spinner {:tick @tick :label (status/status-phase {:messages messages :thinking thinking :answer answer}) :color (themes/color :tool)}]
-            [:label {:label "● ready" :color (themes/color :assistant) :bold true}])
+            ;; the boot sequence renders here, not on the terminal: while the
+            ;; sandbox warms the indicator cycles "○ <boot-stage>", and only
+            ;; once the guest is up does it settle to "● ready".
+            (let [bs (some-> (:boot-state opts) deref)]
+              (cond
+                (and bs (not (:done? bs)))
+                [:spinner {:tick @tick
+                           :label (if-let [e (:error bs)]
+                                    (str "○ boot failed — " e)
+                                    (str "○ boot " (or (:stage bs) "starting") "…"))
+                           :color (themes/color (if (:error bs) :danger :tool))}]
+                :else
+                [:label {:label "● ready" :color (themes/color :assistant) :bold true}])))
           [:label {:label (str "model " (or (:model @cfg) "faraday")) :color (themes/color :muted) :dim true}]
           (let [recall-hint (when (some? @hist-idx)
                               (str "recall " (inc @hist-idx) "/" (count (user-texts))
@@ -1326,8 +1338,17 @@
                                 (if (cmd/completing? t)
                                   (swap! picker #(cmd/picker-step t % :open))
                                   (swap! picker assoc :open? false)))
-                   :keys (when-not @follow?
-                           {:cursor-start ["ctrl+a"] :cursor-end ["ctrl+e"]})
+                   ;; ctrl+arrow travels a whole word, the way every terminal does.
+                   ;; glimmer-tui binds word motion to alt+b/alt+f alone, and a
+                   ;; ctrl-modified arrow matches nothing there: match-one? asks that
+                   ;; the event's mods be exactly the spec's, so "right" never takes
+                   ;; ctrl+right and the field just declines the key. Bind it here.
+                   ;; merge-bindings REPLACES an action's spec rather than adding to
+                   ;; it, so alt+b/alt+f stay listed alongside.
+                   :keys (merge {:backward-word ["alt+b" "ctrl+left"]
+                                 :forward-word  ["alt+f" "ctrl+right"]}
+                                (when-not @follow?
+                                  {:cursor-start ["ctrl+a"] :cursor-end ["ctrl+e"]}))
                    :on-activate send!}]
           [:label {:label (if busy? "●" "○")
                    :color (if busy? (themes/color :tool) (themes/color :muted))

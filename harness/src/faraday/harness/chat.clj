@@ -11,6 +11,7 @@
             [faraday.harness.exec :as exec]
             [faraday.ensemble :as ensemble]
             [faraday.harness.session :as session]
+            [faraday.harness.flake :as flake]
             [faraday.harness.tools :as tools]
             [faraday.webfetch :as wf]
             [faraday.harness.cells :as cells]
@@ -146,11 +147,23 @@
                                                "; pass the full id (printed on exit) or its trailing short form")
                                           {}))))
                     (session/default-thread-id))
+        ;; the TUI's boot indicator: the sandbox warm runs in the background and
+        ;; streams its stages into this atom (faraday.harness.app reads
+        ;; :boot-state out of the chat opts). nil when there is no VM to warm,
+        ;; so the indicator settles straight to "● ready".
+        boot-state (atom (when (= "sandbox" exec-mode) {}))
         sandbox (when (= "sandbox" exec-mode)
                   (ensemble/sandbox-exec-factory {:workspace (System/getProperty "user.dir")
                                          :mounts mounts
                                          :packages (:apk-packages sandbox-cfg)
-                                         :nix-flake (:nix-flake sandbox-cfg)
+                                         ;; a relative ref (.#default) names the flake in the
+                                         ;; directory it is resolved against, and that directory is
+                                         ;; the workspace above — the operator's cwd. Point it at a
+                                         ;; flake that exists, or a chat started outside a project
+                                         ;; fails at warm before the VM ever boots.
+                                         :nix-flake (flake/absolute-flake-ref (:nix-flake sandbox-cfg)
+                                                                              (System/getProperty "user.dir")
+                                                                              (flake/repo-root))
                                          :egress (:egress sandbox-cfg)
                                          ;; the guest's libkrun allocation. Both are
                                          ;; boot-time settings, so nil means
@@ -158,29 +171,37 @@
                                          ;; change re-boots the VM.
                                          :memory-mib (:memory-mib sandbox-cfg)
                                          :cpus (:cpus sandbox-cfg)
-                                         ;; stream the boot stages so a slow/failed
-                                         ;; warm is visible, not a silent hang
+                                         ;; the boot stages stream into the TUI's
+                                         ;; boot indicator (:boot-state), never to
+                                         ;; the terminal: a slow/failed warm is
+                                         ;; visible in the chat surface, not a
+                                         ;; silent hang and not shell noise
                                          :on-progress (fn [stage]
-                                                        (binding [*out* *err*]
-                                                          (println "  boot " (name stage) "…")))}))
-        _ (when sandbox
-            ;; capture the guest serial console + libkrun logs so a failed
-            ;; boot is visible in ~/.cache/faraday/boot.log, not a silent hang.
-            ;; Ensure the dir exists first: the runner redirects its output to
-            ;; this path and Java's ProcessBuilder will not create the parent.
-            (let [boot-log (boot-heal/ensure-boot-log-dir!)]
-              (host/setenv! "JOLT_RUNNER_LOG" boot-log)
-              (binding [*out* *err*]
-                (println "warming sandbox VM (first boot)…")
-                (println "  (boot log: " boot-log ")"))
-              (when-let [err ((:warm! sandbox))]
-                (binding [*out* *err*]
-                  (println "⚠ faraday: could not warm the sandbox VM — " err)
-                  (when-let [tail (boot-heal/boot-log-tail boot-log 40)]
-                    (println "   --- last boot.log lines ---")
-                    (println tail))
-                  (println "   retry, or run with --exec shell to use host exec."))
-                (System/exit 1))))
+                                                        (swap! boot-state assoc
+                                                               :stage (name stage)
+                                                               :error nil))}))
+        ;; capture the guest serial console + libkrun logs so a failed boot is
+        ;; visible in ~/.cache/faraday/boot.log, not a silent hang. Ensure the
+        ;; dir exists first: the runner redirects its output to this path and
+        ;; Java's ProcessBuilder will not create the parent.
+        boot-log (when sandbox (boot-heal/ensure-boot-log-dir!))
+        _ (when boot-log (host/setenv! "JOLT_RUNNER_LOG" boot-log))
+        ;; the warm itself is deferred to the TUI (faraday.harness.app): the
+        ;; boot sequence is rendered there as it happens instead of printed here
+        ;; before the alternate screen exists.
+        warm! (when sandbox (:warm! sandbox))
+        ;; warm in the background so the TUI owns the screen: the boot stages
+        ;; stream into :boot-state and the status line cycles "○ <stage>" until
+        ;; the guest is up, then settles to "● ready". A failed warm surfaces
+        ;; its cause in the same indicator instead of exiting the process.
+        _ (when warm!
+            (future
+              (try
+                (when-let [err (warm!)]
+                  (swap! boot-state assoc :error (str err)
+                         :tail (boot-heal/boot-log-tail boot-log 40)))
+                (finally
+                  (swap! boot-state assoc :done? true)))))
         sandbox-ctx (when sandbox
                       (str "Tools run in a jolt-sandbox microVM (alpine); the workspace is mounted at its own host path, so host paths work inside"
                            (when (:nix-flake sandbox-cfg)
@@ -316,7 +337,8 @@
                       :boot-context boot-context
                       :add-egress! (when sandbox (:add-egress! sandbox))
                       :pool-info (when sandbox (:pool-info sandbox))
-                      :warm! (when sandbox (:warm! sandbox))}
+                      :warm! (when sandbox (:warm! sandbox))
+                      :boot-state boot-state}
                sandbox-ctx (assoc :sandbox-context sandbox-ctx)
                (:model flags) (assoc :model (:model flags))
                (:base-url flags) (assoc :base-url (:base-url flags))
