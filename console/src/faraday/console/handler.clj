@@ -83,7 +83,14 @@ footer{padding:8px 16px;font-size:11px;color:#8b949e}
 .button{background:#21262d;color:#c9d1d9;border:1px solid #30363d;padding:6px 12px;border-radius:6px;cursor:pointer;font-size:13px}
 .button:hover{background:#30363d}
 .color-bright-cyan{color:#79c0ff}
-.color-bright-red{color:#f85149}")
+.color-bright-red{color:#f85149}
+.wf-graph{max-width:100%;height:auto;display:block;margin:8px 0}
+.wf-node{fill:#161b22;stroke:#30363d;stroke-width:1.5}
+.wf-start{stroke:#3fb950;stroke-width:2}
+.wf-name{fill:#c9d1d9;font-size:13px;font-family:ui-monospace,SFMono-Regular,monospace}
+.wf-edge{stroke:#58a6ff;stroke-width:1.5;opacity:.7}
+.wf-label{fill:#8b949e;font-size:11px;font-family:ui-monospace,SFMono-Regular,monospace}
+.wf-panel{border:1px solid #30363d;border-radius:8px;padding:8px 12px;margin:8px 16px;background:#0d1117}")
 
 (defn- page [b view]
   (h/html

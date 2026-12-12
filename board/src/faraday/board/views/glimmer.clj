@@ -15,7 +15,8 @@
   (:require [clojure.string :as str]
             [glimmer-tui.keys :as keys]
             [faraday.board.routes :as routes]
-            [faraday.mycelium.graph :as mg]))
+            [faraday.mycelium.graph :as mg]
+            [faraday.mycelium.layout :as ml]))
 
 (defn- run-line [r]
   (str "  " (:agent r) "  " (:tool r) "  "
@@ -168,6 +169,49 @@
                (name to)))
         (:edges (mg/graph (:workflow (:manifest w))))))
 
+(defn- edge-path
+  "One edge as a cubic curve from the source's right edge to the target's left
+  edge. The control points sit half the gap apart, so a short edge still reads as
+  a curve rather than a straight line and a long one does not loop."
+  [{:keys [x1 y1 x2 y2]}]
+  (let [dx (max 40 (/ (- x2 x1) 2))]
+    (str "M " x1 " " y1 " C " (+ x1 dx) " " y1 ", " (- x2 dx) " " y2 ", " x2 " " y2)))
+
+(defn workflow-graph
+  "A workflow drawn: one card per cell, placed by rank by
+  faraday.mycelium.layout, with the dispatch labels on the edges that carry them
+  and the entry mycelium roots at marked. This is the graph mycelium runs — the
+  same edges faraday.mycelium.graph reads out of the manifest — so what an
+  operator sees is what will execute, not an illustration of it."
+  [w]
+  (let [l (ml/layout (mg/graph (:workflow (:manifest w))))]
+    [:svg {:viewBox (str "0 0 " (:width l) " " (:height l))
+           ;; the drawing's own size, so a two-cell workflow is not stretched to
+           ;; the width of the page; max-width lets a wide one scale down
+           :width (:width l) :height (:height l)
+           :class "wf-graph"
+           :preserveAspectRatio "xMinYMin meet"}
+     ;; the label is a sibling of the path, not its child: <text> inside <path>
+     ;; is not valid SVG and a browser will not draw it
+     (mapv (fn [e]
+            [:g {}
+             [:path {:d (edge-path e) :fill "none" :class "wf-edge"}]
+             (when (:label e)
+               [:text {:x (/ (+ (:x1 e) (:x2 e)) 2)
+                       :y (max 12 (- (:y1 e) 8))
+                       :text-anchor "middle"
+                       :class "wf-label"}
+                (name (:label e))])])
+           (:edges l))
+     (mapv (fn [n]
+            [:g {}
+             [:rect {:x (:x n) :y (:y n) :width ml/cell-w :height ml/cell-h
+                     :rx 8
+                     :class (if (:start? n) "wf-node wf-start" "wf-node")}]
+             [:text {:x (+ (:x n) 12) :y (+ (:y n) 27) :class "wf-name"}
+              (name (:name n))]])
+           (:nodes l))]))
+
 (defn workflow-panel
   "One managed workflow: its id, whether it is paused, whether it will actually
   run, its DAG, and the runs recorded against it. This is the Workflows view's
@@ -182,6 +226,8 @@
       [:label {:label (str "  id " id
                            (when (:paused? w) "   PAUSED")
                            (when (= :none (:form w)) "   (no graph declared)"))}]
+      (when (seq (:nodes (mg/graph (:workflow (:manifest w)))))
+        (workflow-graph w))
       (mapv (fn [l] [:label {:label l :dim true}]) (graph-lines w))
       (if (empty? mine)
         [:label {:label "  (no runs)" :dim true}]
