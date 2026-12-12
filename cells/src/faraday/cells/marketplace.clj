@@ -7,7 +7,8 @@ entry: hello, the demo cell that proves the install path end to end. Every
 published entry passes faraday.cells.registry/index-problems before it can
 land; publishing means adding an entry - see the marketplace README."
   {:author "racklr"}
-  (:require [faraday.cells.registry :as registry]))
+  (:require [faraday.cells.registry :as registry]
+            [faraday.cells.shareable :as shareable]))
 
 (def seed-entry
   "The seed index entry: hello, the demo cell, pinned at its first commit."
@@ -19,8 +20,9 @@ land; publishing means adding an entry - see the marketplace README."
    :category "demo"})
 
 (def seed-entries
-  "The seed entries, as the index ships them."
-  [seed-entry])
+  "The seed entries, as the index ships them: hello (the demo) and taskboard
+  (the first shareable cell, from faraday.cells.shareable)."
+  [seed-entry shareable/entry])
 
 (def seed-index
   "The seed index: format 1, the seed entries."

@@ -13,12 +13,7 @@
   (fn [] (g/pending! (str ns " is not implemented yet"))))
 
 (def raw-defs
-  [;; ---- cells: the shareable extraction ----
-   [#"^Given the extracted cell published at a pinned sha$" (stub "faraday.cells.shareable")]
-   [#"^When a fresh store installs it from the index$" (stub "faraday.cells.shareable")]
-   [#"^Then the loader registers the cell's tools$" (stub "faraday.cells.loader")]
-
-   ;; ---- cells: the registry (M7b) ----
+   [;; ---- cells: the registry (M7b) ----
    [#"^Given the cell registry's pure seams$" (stub "faraday.cells.registry")]
    [#"^When a manifest is validated and a slug is built$" (stub "faraday.cells.registry")]
    [#"^Then the writ laws hold over generated manifests and slugs$" (stub "faraday.cells.registry")]
