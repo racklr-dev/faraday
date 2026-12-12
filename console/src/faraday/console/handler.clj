@@ -15,7 +15,8 @@
             [faraday.console.routes :as cr]
             [faraday.console.chat :as chat]
             [faraday.console.composer :as composer]
-            [faraday.console.control-plane :as cp]))
+            [faraday.console.control-plane :as cp]
+            [faraday.console.export :as ex]))
 
 (defonce runtime (atom nil))
 (defonce session-atom (atom nil))
@@ -189,6 +190,12 @@ footer{padding:8px 16px;font-size:11px;color:#8b949e}
 
       "/api/settings"
       (merge {:status 200} (cp/respond (cp/read-surface "/api/settings")))
+
+      "/api/export/session"
+      (merge {:status 200} (ex/respond (ex/bundle "/api/export/session" req)))
+
+      "/api/export/checkpoint"
+      (merge {:status 200} (ex/respond (ex/bundle "/api/export/checkpoint" req)))
 
       {:status 404
        :headers {"Content-Type" "text/plain; charset=utf-8"}

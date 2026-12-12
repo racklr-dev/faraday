@@ -80,6 +80,8 @@ test: kondo
 	cd harness && $(JOLT) run test/faraday/harness/console_composer_test.clj
 	cd console && $(JOLT) run test/faraday/control_plane_test.clj
 	cd harness && $(JOLT) run test/faraday/harness/console_control_plane_test.clj
+	cd console && $(JOLT) run test/faraday/export_test.clj
+	cd harness && $(JOLT) run test/faraday/harness/console_export_test.clj
 	cd console && $(JOLT) run test/faraday/edn_chain_test.clj
 	cd harness && $(JOLT) run test/faraday/mouse_test.clj
 	cd harness && $(JOLT) run test/faraday/mouse_integration_test.clj

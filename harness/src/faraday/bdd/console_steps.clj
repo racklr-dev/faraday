@@ -18,6 +18,7 @@
             [faraday.board.chat :as chat]
             [faraday.board.composer :as composer]
             [faraday.board.control-plane :as cp]
+            [faraday.board.export :as export]
             [tbd :as g]))
 
 (def assert! g/assert!)
@@ -217,6 +218,34 @@
         (assert! (= {:image "alpine:3.20" :egress "egr_clean" :notice nil}
                     (:settings surface))
                  (str "the settings surface did not shape: " (pr-str (:settings surface))))
+        true))]
+
+   ;; ---- M6: checkpoints + export from the console (nc-C407) ------------------------
+   ;; the export leaf (faraday.board.export): the steps bundle the open session
+   ;; off the chat store the way the console adapter does, then re-import the
+   ;; bundle - the round-trip the acceptance pins - so the scenario holds on the
+   ;; harness classpath without faraday.console.
+   [#"^Given a session open in the console$"
+    (fn []
+      (reset! ctx {:store (-> (chat/new-store)
+                              (chat/add-chat "chat-a")
+                              (chat/send-message "chat-a" "hello world"))})
+      true)]
+
+   [#"^When an export action is triggered$"
+    (fn []
+      (swap! ctx assoc :bundle
+             (export/session-bundle (chat/chat (:store @ctx) "chat-a")))
+      true)]
+
+   [#"^Then a bundle is returned that the tests can re-import$"
+    (fn []
+      (let [{:keys [bundle]} @ctx
+            session (export/re-import bundle)]
+        (assert! (= "chat-a" (:id session))
+                 (str "the re-imported session lost its identity: " (pr-str session)))
+        (assert! (= [{:role :user :content "hello world"}] (:messages session))
+                 (str "the re-imported session lost the transcript: " (pr-str session)))
         true))]])
 
 (def defs raw-defs)
