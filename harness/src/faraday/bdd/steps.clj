@@ -68,6 +68,7 @@
             [faraday.bdd.console-steps :as console-steps]
             [faraday.bdd.cells-steps :as cells-steps]
             [faraday.bdd.loader-steps :as loader-steps]
+            [faraday.bdd.flake-steps :as flake-steps]
             [faraday.bdd.marketplace-steps :as marketplace-steps]
             [faraday.bdd.roadmap-steps :as roadmap-steps]))
 
@@ -863,4 +864,4 @@
   (str/replace s #"^\^(Given|When|Then) " "^(?:Given|When|Then|And) "))
 
 (def defs
-  (mapv (fn [[pat f]] [(re-pattern (any-kw (str pat))) f]) (reduce into raw-defs [llm-steps/defs models-steps/defs guard-steps/defs webfetch-steps/defs grep-steps/defs ensemble-steps/defs tui-steps/defs mycelium-steps/defs convergence-steps/defs status-steps/defs thought-steps/defs batching-steps/defs headless-steps/defs sandbox-steps/defs terminal-steps/defs fanout-steps/defs harness-steps/defs cycle-steps/defs console-steps/defs cells-steps/defs loader-steps/defs marketplace-steps/defs roadmap-steps/defs])))
+  (mapv (fn [[pat f]] [(re-pattern (any-kw (str pat))) f]) (reduce into raw-defs [llm-steps/defs models-steps/defs guard-steps/defs webfetch-steps/defs grep-steps/defs ensemble-steps/defs tui-steps/defs mycelium-steps/defs convergence-steps/defs status-steps/defs thought-steps/defs batching-steps/defs headless-steps/defs sandbox-steps/defs terminal-steps/defs fanout-steps/defs harness-steps/defs cycle-steps/defs console-steps/defs cells-steps/defs loader-steps/defs marketplace-steps/defs roadmap-steps/defs flake-steps/defs])))
