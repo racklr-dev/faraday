@@ -62,7 +62,13 @@
         before (text/width (subs (str v) 0 (max 0 (min i (count (str v))))))]
     (loop [rs (seq rows) r 0 used 0]
       (cond
-        (nil? rs) [(max 0 (dec (count rows))) 0]
+        (nil? rs)
+        ;; Caret is at or past the end of the last row: park it at that row's
+        ;; width, not column 0. Without this the terminal cursor sticks to the
+        ;; left edge whenever the caret is at the end of the draft — the common
+        ;; case while typing.
+        [(max 0 (dec (count rows)))
+         (text/width (last rows))]
         :else
         (let [len (max 1 (text/width (nth rs 0)))]
           (if (< before (+ used len))
@@ -97,7 +103,9 @@
          (let [focused? (= (:id n) (:focus-id ctx))
                st (:state n)
                v (str (or (:value st) ""))
-               w (:w rect)
+               ;; Use :width-request (same as :measure and :cursor) so the wrap
+               ;; width agrees across all three shape functions.
+               w (or (:width-request props) (:w rect) 20)
                rows (wrap v w)
                r (first (caret-cell v w (:cursor st)))
                [shown _] (visible rows r (:h rect))
@@ -111,9 +119,12 @@
                                  (not focused?) (assoc :underline true))))))
 
        :cursor
-       (fn [rect _props st]
+       (fn [rect props st]
+         ;; Use :width-request (same as :measure) so the caret row/col matches
+         ;; the wrapped layout, not the rect width which can differ.
          (let [v (str (or (:value st) ""))
-               [r c] (caret-cell v (:w rect) (:cursor st))]
+               w (or (:width-request props) (:w rect) 20)
+               [r c] (caret-cell v w (:cursor st))]
            [(+ (:x rect) c) (+ (:y rect) r)])))))
 
 (defn install!

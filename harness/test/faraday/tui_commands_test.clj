@@ -57,7 +57,7 @@
   (tui/frame!)
   (check "tab completes the selected command with a trailing space"
           "/help "
-          (get-in @(find-widget :entry root) [:props :text]))
+          (get-in @(find-widget :composer root) [:props :text]))
   (check "dropdown closes after completion"
           false
           (str/includes? (screen-text screen) "choose")))
@@ -75,7 +75,7 @@
   (tui/frame!)
   (let [text (screen-text screen)]
     (check "clear toast appears" true (str/includes? text "session cleared"))
-    (check "clear consumes the composer" "" (get-in @(find-widget :entry root) [:props :text]))))
+    (check "clear consumes the composer" "" (get-in @(find-widget :composer root) [:props :text]))))
 
 ;; -- /export saves the transcript as Markdown -------------------------------
 (let [target "/tmp/faraday-e.md"
@@ -91,7 +91,7 @@
            (str/includes? text "saved /tmp/faraday-e.md"))
     (check "/export consumes the composer"
            ""
-           (get-in @(find-widget :entry root) [:props :text]))
+           (get-in @(find-widget :composer root) [:props :text]))
     (check "/export writes the markdown file"
            true
            (.isFile (java.io.File. target))))
@@ -106,7 +106,7 @@
   (tui/press! {:type :escape})
   (tui/frame!)
   (check "esc closes the dropdown" false (str/includes? (screen-text screen) "choose"))
-  (check "esc leaves the draft for editing" "/" (get-in @(find-widget :entry root) [:props :text])))
+  (check "esc leaves the draft for editing" "/" (get-in @(find-widget :composer root) [:props :text])))
 
 ;; -- /board + /task bridge the harness taskboard ------------------------------
 (let [dir (str (.toAbsolutePath (java.nio.file.Files/createTempDirectory "fboard" (make-array java.nio.file.attribute.FileAttribute 0))))
@@ -122,7 +122,7 @@
       close-dialog! (fn [] (tui/press! {:type :escape}) (tui/frame!))]
   (type-line! "/task add fix the bug --priority high")
   (check "/task add flashes the new id" true (str/includes? (screen-text screen) "added faraday-"))
-  (check "/task add consumes the composer" "" (get-in @(find-widget :entry root) [:props :text]))
+  (check "/task add consumes the composer" "" (get-in @(find-widget :composer root) [:props :text]))
   (let [t (first (h/task-list hd (:id proj)))]
     (check "/task add persisted title+priority" ["fix the bug" "high"] [(:title t) (:priority t)])
     (type-line! (str "/task show " (:id t)))
@@ -181,7 +181,7 @@
            (str/includes? text "↑0 ↓0 · 0 calls"))
     (check "/cost consumes the composer"
            ""
-           (get-in @(find-widget :entry root) [:props :text]))))
+           (get-in @(find-widget :composer root) [:props :text]))))
 
 (println "ALL TUI COMMANDS TESTS PASSED")
 

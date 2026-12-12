@@ -126,7 +126,7 @@
     (check-true "chat renders the status line" (str/includes? text "model"))
     ;; the composer entry is always focused; its pair is pre-inverted so the
     ;; focus reverse resolves back to light-on-dark rather than a white bar.
-    (let [entry (first (filter #(= :entry (:tag %)) nodes))
+    (let [entry (first (filter #(= :composer (:tag %)) nodes))
           {:keys [x y]} (:rect entry)
           st (scr/style-at screen x y)]
       (check "composer entry pre-inverts fg" "#3b3937" (:fg st))

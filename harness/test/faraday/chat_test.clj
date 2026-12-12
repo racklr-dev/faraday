@@ -446,7 +446,7 @@
     (check "transcript shows the tool call" true (str/includes? text "→"))
     (check "transcript shows the final answer" true (str/includes? text "did it"))
     (check "two model calls (tool then done)" 2 (count @calls))
-    (check "draft cleared after send" "" (get-in @(find-widget :entry root) [:props :text])))
+    (check "draft cleared after send" "" (get-in @(find-widget :composer root) [:props :text])))
 
 ;; -- composer recall: ctrl+p/n walk past user prompts ------------------------
 (let [fake-call (fn [_] "{:done \"ok\"}")
@@ -454,7 +454,7 @@
       app (app/chat-app {:call fake-call :exec fake-exec :wrap 40})
       root (w/node :window {})
       screen (scr/buffer-screen 60 20)
-      entry-text (fn [] (get-in @(find-widget :entry root) [:props :text]))]
+      entry-text (fn [] (get-in @(find-widget :composer root) [:props :text]))]
   (tui/attach! root screen)
   (ui/mount root :window [app])
   (tui/frame!)
@@ -544,7 +544,7 @@
       app (app/chat-app {:call fake-call :exec fake-exec :wrap 40})
       root (w/node :window {})
       screen (scr/buffer-screen 60 20)
-      entry-text #(get-in @(find-widget :entry root) [:props :text])]
+      entry-text #(get-in @(find-widget :composer root) [:props :text])]
   (tui/attach! root screen)
   (ui/mount root :window [app])
   (tui/frame!)

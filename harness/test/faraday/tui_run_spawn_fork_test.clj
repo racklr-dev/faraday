@@ -70,7 +70,7 @@
   (wait-turn!)
   (let [text (screen-text screen)]
     (check "/fork flashes the new thread id" true (str/includes? text "forked"))
-    (check "/fork consumes the composer" "" (get-in @(find-widget :entry root) [:props :text])))
+    (check "/fork consumes the composer" "" (get-in @(find-widget :composer root) [:props :text])))
   (type-line! root "two")
   (wait-turn!)
   (check "old thread keeps only its pre-fork head"
@@ -82,7 +82,7 @@
       root (mount! screen {:cwd "/tmp" :proj-root "/tmp"})]
   (type-line! root "/run")
   (check "/run blank flashes usage" true (str/includes? (screen-text screen) "usage: /run"))
-  (check "/run blank consumes the composer" "" (get-in @(find-widget :entry root) [:props :text]))
+  (check "/run blank consumes the composer" "" (get-in @(find-widget :composer root) [:props :text]))
   (type-line! root "/run no-such-manifest.edn")
   (check "/run missing manifest reports it" true (str/includes? (screen-text screen) "no task or manifest"))
   (type-line! root "/spawn no-such.edn")

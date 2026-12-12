@@ -66,7 +66,7 @@
   (tui/frame!)
   (let [text (screen-text screen)]
     (check "esc closes the dialog" false (str/includes? text "esc close"))
-    (check "esc leaves the composer empty" "" (get-in @(find-widget :entry root) [:props :text]))))
+    (check "esc leaves the composer empty" "" (get-in @(find-widget :composer root) [:props :text]))))
 
 ;; -- staged Esc: a standing query clears before the dialog closes ---------
 ;; The first Esc backs out of a filter query instead of closing: the dialog

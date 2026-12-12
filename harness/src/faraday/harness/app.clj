@@ -26,6 +26,7 @@
             [faraday.harness.mouse :as mouse]
             [faraday.harness.session :as session]
             [faraday.harness.composer :as composer]
+            [faraday.harness.splash :as splash]
             [faraday.harness.settings :as settings]
             [faraday.harness.status :as status]
             [faraday.harness.prompt :as prompt]
@@ -50,7 +51,7 @@
             [jolt.host]))
 
 ;; the wrapping composer tag has to be registered before the tree uses it.
-(defonce ^:private _composer-installed (do (composer/install!) true))
+(defonce ^:private _composer-installed (do (composer/install!) (splash/install!) true))
 
 ;; register the dialog's zero-size :focus-sink widget once, at load
 (dialog/install!)
@@ -230,6 +231,15 @@
              (when (pos? c) c))
            (catch Throwable _ nil))
       (try (let [[_ c] (jolt.host/term-size)] c)
+           (catch Throwable _ nil))))
+
+  (defn- live-rows
+  "Live terminal rows, from the same mounted screen live-cols reads."
+  []
+  (or (try (let [[_ r] (scr/size (:screen @@#'glimmer-tui.core/app))]
+             (when (pos? r) r))
+           (catch Throwable _ nil))
+      (try (let [[_ r] (jolt.host/term-size)] r)
            (catch Throwable _ nil))))
 
   (defn- wrap-width
@@ -515,6 +525,19 @@
         settings-path (or (:settings-file opts) (config/settings-file))
         hist-idx (r/atom nil)
         tick (r/atom 0)
+        splash-t0 (atom nil)
+        splash-ms (r/atom 0)
+        _ (tui/every! 20
+                      (fn []
+                        ;; the splash plays on its own clock: the script's fastest
+                        ;; hold is 18ms, so the 100ms spinner tick would step over
+                        ;; the strike. Wall-clock elapsed keeps the timings honest
+                        ;; and stops at total-ms — the animation plays once.
+                        (when (empty? (:messages @state))
+                          (when-not @splash-t0 (reset! splash-t0 (System/nanoTime)))
+                          (let [ms (/ (- (System/nanoTime) @splash-t0) 1e6)]
+                            (when (< ms splash/total-ms)
+                              (reset! splash-ms ms))))))
         last-title (atom nil)
         _ (tui/every! 100
                       (fn []
@@ -527,7 +550,8 @@
                         ;; operator typed something.
                         (when (or (:busy? @state)
                                   (let [bs (some-> (:boot-state opts) deref)]
-                                    (and bs (not (:done? bs)))))
+                                    (and bs (not (:done? bs))))
+                                  (empty? (:messages @state)))
                           (swap! tick inc))
                         (let [c (or (live-cols) 92)]
                           (when (not= c @cols) (reset! cols c)))
@@ -1281,7 +1305,15 @@
                                 (k/match? ev "home") (k/match? ev "end"))
                             (do (transcript-scroll! ev follow?) true)))}
          [:scroll {:orientation :vertical :vexpand true}
-          (render/transcript-view-cached messages thinking answer eval expanded wrap)]
+          (if (empty? messages)
+            [:splash {:frame (splash/frame-at @splash-ms)
+                      :welcome? true
+                      ;; the full terminal width: the widget centres the strike in
+                      ;; whatever rect it is given, so a narrower request would put
+                      ;; the word left of the screen's own centre
+                      :width-request (or @cols 92)
+                      :height-request (max splash/ch (- (or (live-rows) 24) 6))}]
+            (render/transcript-view-cached messages thinking answer eval expanded wrap))]
          [:hbox {:spacing 2 :margin [1 0 0 0]}
           (if busy?
             [:spinner {:tick @tick :label (status/status-phase {:messages messages :thinking thinking :answer answer}) :color (themes/color :tool)}]
