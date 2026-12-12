@@ -43,6 +43,7 @@ which feature, and which test files still lack a feature (the gap backlog).
 | console_m6_checkpoints_export.feature | harness/test/faraday/harness/console_export_test.clj (bundle/checkpoint proofs), console/test/faraday/export_test.clj (handler round-trip), harness/test/faraday/console_export_spec.clj (writ) |
 | cells_m7b_registry.feature | harness/test/faraday/harness/cells_registry_test.clj (pure-seam proofs), cells/test/faraday/cells_test.clj (impure registry round-trips), harness/test/faraday/cells_registry_spec.clj (writ) |
 | cells_loader_provides.feature | cells/test/faraday/cells_step_test.clj (loader boot proofs), harness/test/faraday/cells_loader_spec.clj (writ) |
+| cells_marketplace_index.feature | harness/test/faraday/cells_marketplace_spec.clj (writ: the pure seed), cells/test/faraday/cells_marketplace_step_test.clj (seed index, hub browse/check-update, install round-trip proofs) |
 
 ## Gap backlog (test files with no feature yet)
 

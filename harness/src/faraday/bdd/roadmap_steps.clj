@@ -24,12 +24,6 @@
    [#"^Then the writ laws hold over generated manifests and slugs$" (stub "faraday.cells.registry")]
 
    ;; ---- cells: the marketplace (index + console surface, M8) ----
-   [#"^Given the faraday-marketplace seed index$" (stub "faraday.cells.marketplace")]
-   [#"^When hub browse runs against the index$" (stub "faraday.cells.marketplace")]
-   [#"^Then the seed entries are listed$" (stub "faraday.cells.marketplace")]
-   [#"^Given the seed index registered as a source$" (stub "faraday.cells.marketplace")]
-   [#"^When check-update runs$" (stub "faraday.cells.marketplace")]
-   [#"^Then it completes clean$" (stub "faraday.cells.marketplace")]
    [#"^Given the cells tab in the console$" (stub "faraday.console.marketplace")]
    [#"^When a cell is installed enabled checked and updated$" (stub "faraday.console.marketplace")]
    [#"^Then the Default-updated compare flow resolves Keep mine or Take new$"
