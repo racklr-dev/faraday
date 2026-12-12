@@ -25,6 +25,7 @@
             [faraday.harness.llm :as llm]
             [faraday.harness.mouse :as mouse]
             [faraday.harness.session :as session]
+            [faraday.harness.composer :as composer]
             [faraday.harness.settings :as settings]
             [faraday.harness.status :as status]
             [faraday.harness.prompt :as prompt]
@@ -47,6 +48,9 @@
             [glimmer-tui.widget :as w]
             [glimmer-tui.widgets.scroll :as scroll]
             [jolt.host]))
+
+;; the wrapping composer tag has to be registered before the tree uses it.
+(defonce ^:private _composer-installed (do (composer/install!) true))
 
 ;; register the dialog's zero-size :focus-sink widget once, at load
 (dialog/install!)
@@ -514,7 +518,17 @@
         last-title (atom nil)
         _ (tui/every! 100
                       (fn []
-                        (when (:busy? @state) (swap! tick inc))
+                        ;; the spinner animates during a turn, and the boot
+                        ;; indicator animates while the sandbox warms. Without the
+                        ;; boot half nothing repaints that line: the stages land in
+                        ;; :boot-state from the warm's background thread, and a
+                        ;; deref from another thread does not schedule a paint here,
+                        ;; so the sequence froze on "○ boot starting…" until the
+                        ;; operator typed something.
+                        (when (or (:busy? @state)
+                                  (let [bs (some-> (:boot-state opts) deref)]
+                                    (and bs (not (:done? bs)))))
+                          (swap! tick inc))
                         (let [c (or (live-cols) 92)]
                           (when (not= c @cols) (reset! cols c)))
                         (let [msgs (:messages @state)
@@ -1329,8 +1343,14 @@
           ;; The entry is always focused (:autofocus) and a focused glimmer-tui
           ;; entry paints reverse video, so pre-invert its colours: reverse then
           ;; resolves back to light-on-composer instead of a white input bar.
-          [:entry {:text @draft
+          ;; :composer wraps and grows to five rows, then follows its tail; :entry is
+          ;; a single-line field that scrolls the beginning off the left.
+          ;; glimmer-tui measures bottom-up and never tells a widget the width it
+          ;; was given, so the row count is computed from this width request — the
+          ;; live terminal less the prompt glyph and the status dot.
+          [:composer {:text @draft
                    :placeholder (if busy? "Type to steer" "Ready")
+                   :width-request (max 20 (- (or @cols 92) 4))
                    :hexpand true :autofocus true
                    :color (themes/color :composer) :bg (themes/color :body)
                    :on-change (fn [t]
