@@ -38,6 +38,7 @@ test: kondo
 	cd cells && $(JOLT) run test/faraday/cells_surface_step_test.clj
 	cd harness && $(JOLT) run test/faraday/harness/cells_registry_test.clj
 	cd harness && $(JOLT) run test/faraday/flake_test.clj
+	cd harness && $(JOLT) run test/faraday/workflows_test.clj
 	cd agent && $(JOLT) run test/faraday/mw_test.clj
 	cd agent && $(JOLT) run test/faraday/turn_test.clj
 	cd agent && $(JOLT) run test/faraday/scheduler_test.clj
