@@ -15,6 +15,7 @@
 (ns faraday.bdd.console-steps
   (:require [faraday.board.session :as bs]
             [faraday.board.routes :as br]
+            [faraday.board.chat :as chat]
             [tbd :as g]))
 
 (def assert! g/assert!)
@@ -82,6 +83,57 @@
         (assert! (= :settings (:page restored))
                  (str "the deep link did not restore the settings tab: " (pr-str restored)))
         (assert! (some? (:page memory)) "the route memory lost its page")
+        true))]
+
+   ;; ---- M3: the chat handler port (nc-D613) --------------------------------
+   ;; the flat multi-chat session leaf (faraday.board.chat): the steps drive
+   ;; the pure store the way the console adapter does - send, steer, stream -
+   ;; so the scenario holds on the harness classpath without faraday.console.
+   [#"^Given a flat multi-chat session$"
+    (fn []
+      (reset! ctx {:store (-> (chat/new-store)
+                              (chat/add-chat "chat-a")
+                              (chat/add-chat "chat-b"))})
+      true)]
+
+   [#"^When a message is sent and streamed over SSE$"
+    (fn []
+      (let [s (chat/send-message (:store @ctx) "chat-a" "hello")
+            s (chat/steer s "chat-a" "steer mid-turn")
+            s (chat/apply-event s "chat-a" {:v 1 :kind "thinking-chunk" :text "thinking"})
+            s (chat/apply-event s "chat-a" {:v 1 :kind "completion" :text "hi there"})]
+        (swap! ctx assoc :store s)
+        true))]
+
+   [#"^Then the chat round-trips with steered updates$"
+    (fn []
+      (let [c (chat/chat (:store @ctx) "chat-a")]
+        (assert! (= [{:role :user :content "hello"}
+                     {:role :assistant :content "hi there" :thinking "thinking"}]
+                    (:messages c))
+                 (str "the transcript did not round-trip: " (pr-str (:messages c))))
+        (assert! (= ["steer mid-turn"] (:steered c))
+                 "the steered update did not queue")
+        (assert! (= :done (:turn c))
+                 (str "the turn did not complete: " (pr-str (:turn c))))
+        true))]
+
+   [#"^When a steer arrives while the turn is running$"
+    (fn []
+      (let [s (chat/send-message (:store @ctx) "chat-b" "question")
+            s (chat/steer s "chat-b" "and also this")]
+        (swap! ctx assoc :store s)
+        true))]
+
+   [#"^Then the steer queues and a steer off a finished turn is a no-op$"
+    (fn []
+      (let [s (chat/apply-event (:store @ctx) "chat-b" {:v 1 :kind "completion" :text "done"})
+            s (chat/steer s "chat-b" "too late")
+            c (chat/chat s "chat-b")]
+        (assert! (= ["and also this"] (:steered c))
+                 (str "the steer did not queue into the running turn: " (pr-str (:steered c))))
+        (assert! (= :done (:turn c))
+                 (str "the completion did not end the turn: " (pr-str (:turn c))))
         true))]])
 
 (def defs raw-defs)

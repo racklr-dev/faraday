@@ -71,9 +71,11 @@ test: kondo
 	cd harness && $(JOLT) run test/faraday/console_test.clj
 	cd console && $(JOLT) run test/faraday/tabs_test.clj
 	cd console && $(JOLT) run test/faraday/handler_test.clj
+	cd console && $(JOLT) run test/faraday/chat_test.clj
 	cd console && $(JOLT) run test/faraday/session_test.clj
 	cd harness && $(JOLT) run test/faraday/harness/console_session_test.clj
 	cd harness && $(JOLT) run test/faraday/harness/console_routes_test.clj
+	cd harness && $(JOLT) run test/faraday/harness/console_chat_test.clj
 	cd console && $(JOLT) run test/faraday/edn_chain_test.clj
 	cd harness && $(JOLT) run test/faraday/mouse_test.clj
 	cd harness && $(JOLT) run test/faraday/mouse_integration_test.clj

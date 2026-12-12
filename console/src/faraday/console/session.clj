@@ -19,7 +19,7 @@
   "The state-changing endpoints: a mutation must carry the session's CSRF
   token. Reads — the page, the vendored client, the SSE stream — are open on
   loopback (the Host door still guards them)."
-  #{"/dry-run" "/cancel" "/run" "/thread"})
+  #{"/dry-run" "/cancel" "/run" "/thread" "/chat" "/chat/steer"})
 
 (defn protected-route?
   [req]

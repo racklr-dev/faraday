@@ -6,6 +6,7 @@
   (:require [clojure.edn :as edn]
             [clojure.string :as str]
             [glimmer.ratom :as ratom]
+            [faraday.board.chat :as chat]
             [faraday.board.runtime :as rt]))
 
 (def board
@@ -15,7 +16,8 @@
                :pool {:warm 0 :total 0 :snapshots 0 :sandboxes []}
                :gate [] :runs [] :calls [] :workflows [] :faults []
                :policies [] :egress [] :image "" :notice nil
-               :dry-result nil :thread-detail nil :bench nil}))
+               :dry-result nil :thread-detail nil :bench nil
+               :chats (chat/new-store)}))
 
 (def bench-path "/tmp/jolt-bench-results.edn")
 
@@ -56,6 +58,33 @@
   "Persist the selected thread + messages so the live Threads view keeps them."
   [tid msgs]
   (swap! board assoc :thread-detail {:thread-id tid :msgs msgs}))
+
+;; ---- M3 (nc-D613): the flat multi-chat session surface ----------------------
+;; The chat store rides the board ratom (:chats), so wrap-datastar streams every
+;; fold to the open tabs. Each mutator lifts the leaf's pure store fn onto the
+;; ratom; the console's chat adapter (faraday.console.chat) drives a turn through
+;; these and a call seam.
+
+(defn chat-send!
+  "Send `text` in `chat-id`: the board's chat store records the user message and
+  starts the turn."
+  [chat-id text]
+  (swap! board (fn [b] (assoc b :chats (chat/send-message (:chats b) chat-id text)))))
+
+(defn chat-apply!
+  "Fold one stream-event into `chat-id`'s render state."
+  [chat-id event]
+  (swap! board (fn [b] (assoc b :chats (chat/apply-event (:chats b) chat-id event)))))
+
+(defn chat-steer!
+  "Steer `text` into `chat-id`'s running turn."
+  [chat-id text]
+  (swap! board (fn [b] (assoc b :chats (chat/steer (:chats b) chat-id text)))))
+
+(defn chat-interrupt!
+  "Interrupt `chat-id`'s running turn."
+  [chat-id]
+  (swap! board (fn [b] (assoc b :chats (chat/interrupt (:chats b) chat-id)))))
 
 (defn- decision-for [result]
   (case (:status result)

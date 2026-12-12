@@ -12,7 +12,8 @@
 ;; sections; settings is new), so the lockstep canary pins route pages == view
 ;; keys == sections.
 (ns faraday.board.views.glimmer
-  (:require [glimmer-tui.keys :as keys]
+  (:require [clojure.string :as str]
+            [glimmer-tui.keys :as keys]
             [faraday.board.routes :as routes]))
 
 (defn- run-line [r]
@@ -78,28 +79,39 @@
 
 ;; ---- the six tab sections ----------------------------------------------------
 
-(defn chats-section
-  "The conversation surface: thread groups and the open thread's messages. M3
-  (chat.clj) drives a live transcript here; today it lists the board's threads."
-  [b]
-  (let [calls (:calls b)
-        grouped (group-by :thread-id calls)
-        detail (:thread-detail b)
-        msg-line (fn [m]
-                   (let [p (pr-str (or (:payload m) ""))]
-                     (str "  " (or (:kind m) "") " " (subs p 0 (min 60 (count p))))))]
+(defn- chat-message-line [m]
+  (let [role (name (or (:role m) "?"))
+        body (cond
+               (:content m) (str (:content m))
+               (:name m) (str (:name m) " " (pr-str (:args m)))
+               :else "")]
+    (str "  " role "  " (subs body 0 (min 80 (count body))))))
+
+(defn- chat-frame [c]
+  [:frame {:label (str " " (:id c) "  " (name (or (:turn c) :idle)) " ")
+           :border :rounded :margin [0 1]}
+   [:scroll {:orientation :vertical}
     [:vbox {:spacing 0}
-     (into [:vbox {:spacing 0}]
-           (if (empty? grouped)
-             [[:label {:label "(no chats yet)" :dim true}]]
-             (mapv (fn [[tid rs]]
-                     [:label {:label (str "  " tid "  (" (count rs) ")  " (:agent (first rs)))}])
-                   grouped)))
-     (when detail
-       [:frame {:label (str " chat " (:thread-id detail) " ") :border :rounded :vexpand true :margin [0 1]}
-        [:scroll {:orientation :vertical :vexpand true}
-         (into [:vbox {:spacing 0}]
-               (mapv (fn [m] [:label {:label (msg-line m)}]) (:msgs detail)))]])]))
+     (mapv (fn [m] [:label {:label (chat-message-line m)}]) (or (:messages c) []))
+     (when-let [t (:thinking c)] [:label {:label (str "  thinking  " t) :dim true}])
+     (when-let [a (:answer c)] [:label {:label (str "  answer  " a)}])
+     (when-let [e (:eval c)] [:label {:label (str "  eval  " e) :dim true}])
+     (when-let [s (seq (:steered c))]
+       [:label {:label (str "  steered  " (str/join ", " s)) :dim true}])]]])
+
+(defn chats-section
+  "The conversation surface (M3, nc-D613): the flat multi-chat store - one frame
+  per chat with its transcript and the live thinking/answer/eval regions. The
+  console's chat handler (faraday.console.chat) drives these through the board's
+  chat mutators; the store rides the board ratom, so wrap-datastar streams every
+  fold to the open tabs."
+  [b]
+  (let [chat-map (or (get-in b [:chats :chats]) {})
+        chats (sort-by :id (or (vals chat-map) []))]
+    [:vbox {:spacing 0}
+     (if (empty? chats)
+       [[:label {:label "(no chats yet)" :dim true}]]
+       (mapv chat-frame chats))]))
 
 (defn runs-section
   "The run timeline: one line per recorded run."
