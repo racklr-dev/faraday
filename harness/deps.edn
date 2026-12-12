@@ -84,5 +84,8 @@
         racklr-dev/faraday-board
         {:local/root "../board"}
 
+        racklr-dev/faraday-cells
+        {:local/root "../cells"}
+
         racklr-dev/faraday-mycelium
         {:local/root "../mycelium"}}}
