@@ -14,7 +14,8 @@
 (ns faraday.board.views.glimmer
   (:require [clojure.string :as str]
             [glimmer-tui.keys :as keys]
-            [faraday.board.routes :as routes]))
+            [faraday.board.routes :as routes]
+            [faraday.mycelium.graph :as mg]))
 
 (defn- run-line [r]
   (str "  " (:agent r) "  " (:tool r) "  "
@@ -155,15 +156,17 @@
              [[:label {:label "(no sandboxes)" :dim true}]]
              (mapv (fn [s] [:label {:label (str "  " (:id s) "  " (:state s))}]) (:sandboxes pool))))]))
 
-(defn dag-line
-  "A workflow's graph as one line: the pipeline's refs in order, each shown as
-  the cell it names. The manifest IS the DAG, so this is the graph — not a
-  description of it."
+(defn graph-lines
+  "A workflow's graph as one line per edge: `from --label--> to`, the label
+  omitted for an unconditional edge. faraday.mycelium.graph reads the manifest in
+  either form mycelium accepts — the :pipeline shorthand or :edges + :dispatches
+  — expanding a pipeline the way mycelium does, so this is the graph mycelium
+  runs and not a description of it."
   [w]
-  (let [m (:workflow (:manifest w))]
-    (when (and (map? m) (seq (:pipeline m)))
-      (str/join " → " (map (fn [r] (name (get-in m [:cells r])))
-                           (:pipeline m))))))
+  (mapv (fn [{:keys [from label to]}]
+          (str "  " (name from) (if label (str " --" (name label) "--> ") (str " --> "))
+               (name to)))
+        (:edges (mg/graph (:workflow (:manifest w))))))
 
 (defn workflow-panel
   "One managed workflow: its id, whether it is paused, whether it will actually
@@ -178,9 +181,8 @@
      [:vbox {:spacing 0}
       [:label {:label (str "  id " id
                            (when (:paused? w) "   PAUSED")
-                           (when-not (:valid? w) "   (not a runnable manifest)"))}]
-      (when-let [g (dag-line w)]
-        [:label {:label (str "  dag  " g) :dim true}])
+                           (when (= :none (:form w)) "   (no graph declared)"))}]
+      (mapv (fn [l] [:label {:label l :dim true}]) (graph-lines w))
       (if (empty? mine)
         [:label {:label "  (no runs)" :dim true}]
         [:label {:label (str "  runs " (count mine)

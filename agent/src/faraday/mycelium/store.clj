@@ -16,21 +16,23 @@
 (ns faraday.mycelium.store
   (:require [clojure.java.io :as io]
             [clojure.edn :as edn]
-            [clojure.string :as str]))
+            [clojure.string :as str]
+            [faraday.mycelium.graph :as graph]))
 
 ;; -- the manifest -------------------------------------------------------------
 
 (defn manifest?
-  "A mycelium manifest (D5): :cells maps refs to registered cell ids, :pipeline
-  is a non-empty vector of those refs, and its first entry is :start — the cell
-  a run enters at. Total: anything else is false, so a malformed manifest is
-  refused here rather than failing inside mycelium."
+  "Is this shaped like a mycelium manifest at all: a map with :cells, declaring
+  its graph either as the :pipeline shorthand or as :edges. That is a structural
+  reading, NOT a verdict — whether a manifest is VALID is mycelium's to decide
+  (mycelium.workflow/validate-workflow, and pre-compile before a run), and a
+  second opinion here would only ever disagree. The old version of this checked
+  for :pipeline alone, which rejected every workflow expressed in mycelium's
+  general :edges + :dispatches form."
   [m]
   (and (map? m)
        (map? (:cells m)) (seq (:cells m))
-       (vector? (:pipeline m)) (seq (:pipeline m))
-       (= :start (first (:pipeline m)))
-       (every? (fn [r] (contains? (:cells m) r)) (:pipeline m))))
+       (not= :none (graph/form m))))
 
 ;; -- the store ----------------------------------------------------------------
 
@@ -49,23 +51,33 @@
      (str (or project (System/getProperty "user.home")) "/.faraday/workflows"))))
 
 (defn- entry-of
-  "One file as a workflow entry, or nil when it does not read as EDN. :valid?
-  says whether the manifest inside will actually run, so the view can mark a
-  workflow that will not without guessing."
+  "One file as a workflow entry. A file that does not read as EDN is still an
+  entry — with :error set — rather than vanishing: a workflow the store cannot
+  read is a workflow the operator should see, not one silently dropped. (The
+  commonest cause is a manifest carrying mycelium's dispatch predicates, which
+  are functions and so are not EDN.)"
   [f root]
   (let [name (.getName ^java.io.File f)]
     (when (and (.isFile ^java.io.File f) (str/ends-with? name ".edn"))
-      (let [id (subs name 0 (- (count name) 4))]
+      (let [id (subs name 0 (- (count name) 4))
+            paused? (.exists (io/file root (str id ".off")))]
         (try
           (let [m (edn/read-string (slurp f))]
-            (when (map? m)
+            (if (map? m)
               {:id id
                :name (or (:name m) id)
                :path (.getPath ^java.io.File f)
                :manifest m
-               :paused? (.exists (io/file root (str id ".off")))
-               :valid? (manifest? (:workflow m))}))
-          (catch Throwable _ nil))))))
+               :paused? paused?
+               :form (graph/form (:workflow m))
+               :manifest? (manifest? (:workflow m))}
+              {:id id :name id :path (.getPath ^java.io.File f)
+               :paused? paused? :form :none :manifest? false
+               :error "does not read as a map"}))
+          (catch Throwable t
+            {:id id :name id :path (.getPath ^java.io.File f)
+             :paused? paused? :form :none :manifest? false
+             :error (or (ex-message t) "unreadable")}))))))
 
 (defn list-workflows
   "Every workflow in the store, sorted by id. A file that does not read as EDN

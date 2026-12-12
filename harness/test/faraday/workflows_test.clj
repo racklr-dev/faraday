@@ -16,13 +16,18 @@
 
 (deftest a-mycelium-manifest-is-recognised
   (is (wf/manifest? manifest) "the gate's pipeline is a manifest")
-  (testing "a manifest with no pipeline is not"
+  (testing "mycelium's general form is a manifest too — :edges + :dispatches,\n        which the old :pipeline-only check rejected outright"
+    (is (wf/manifest? {:id "expense-approval"
+                       :cells {:start :expense/validate :categorize :expense/categorize
+                               :notify :expense/notify}
+                       :edges {:start {:valid :categorize :default :end}
+                               :categorize {:default :notify}
+                               :notify :end}
+                       :dispatches {:start [[:valid (fn [_] true)]]}})))
+  (testing "a cell-def map stands in for a bare cell id" 
+    (is (wf/manifest? {:cells {:start {:id :math/double}} :pipeline [:start]})))
+  (testing "a manifest with no graph at all is not"
     (is (not (wf/manifest? {:cells {:start :math/double}}))))
-  (testing "a pipeline that does not enter at :start is not"
-    (is (not (wf/manifest? (assoc manifest :pipeline [:add :start])))))
-  (testing "a pipeline naming a ref :cells does not carry is not"
-    (is (not (wf/manifest? {:cells {:start :math/double}
-                            :pipeline [:start :nope]}))))
   (testing "nothing at all is not"
     (is (not (wf/manifest? nil)))
     (is (not (wf/manifest? {})))))

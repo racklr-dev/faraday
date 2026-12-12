@@ -42,6 +42,7 @@ test: kondo
 	cd agent && $(JOLT) run test/faraday/mw_test.clj
 	cd agent && $(JOLT) run test/faraday/turn_test.clj
 	cd agent && $(JOLT) run test/faraday/scheduler_test.clj
+	cd agent && $(JOLT) run test/faraday/mycelium_graph_test.clj
 	cd agent && $(JOLT) run test/faraday/failure_test.clj
 	cd agent && $(JOLT) run test/faraday/mycelium_verdict_test.clj
 	cd agent && $(JOLT) run test/faraday/mycelium_resilience_test.clj
