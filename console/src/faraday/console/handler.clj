@@ -13,7 +13,8 @@
             [faraday.board.session :as bs]
             [faraday.console.session :as sess]
             [faraday.console.routes :as cr]
-            [faraday.console.chat :as chat]))
+            [faraday.console.chat :as chat]
+            [faraday.console.composer :as composer]))
 
 (defonce runtime (atom nil))
 (defonce session-atom (atom nil))
@@ -169,6 +170,15 @@ footer{padding:8px 16px;font-size:11px;color:#8b949e}
 
       "/chat/steer"
       (do (chat/steer! req) {:status 204})
+
+      "/composer/draft"
+      (do (composer/set-draft! req) {:status 204})
+
+      "/composer/attach"
+      (do (composer/attach! req) {:status 204})
+
+      "/composer/approve"
+      (do (composer/approve! req) {:status 204})
 
       {:status 404
        :headers {"Content-Type" "text/plain; charset=utf-8"}

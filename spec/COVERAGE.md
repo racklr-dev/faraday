@@ -38,6 +38,7 @@ which feature, and which test files still lack a feature (the gap backlog).
 | console_m1_test_harness.feature | console/test/faraday/handler_test.clj (door section), console/test/faraday/session_test.clj, harness/test/faraday/harness/console_session_test.clj |
 | console_m2_navigation.feature | console/test/faraday/tabs_test.clj (route-table lockstep), console/test/faraday/handler_test.clj (deep-link $view seeding), harness/test/faraday/harness/console_routes_test.clj |
 | console_m3_chat_sessions.feature | harness/test/faraday/harness/console_chat_test.clj (fold lockstep canary + round-trip), console/test/faraday/chat_test.clj (handler round-trip), harness/test/faraday/console_chat_spec.clj (writ) |
+| console_m4_composer.feature | harness/test/faraday/harness/console_composer_test.clj (composer state proofs), console/test/faraday/composer_test.clj (handler round-trip), harness/test/faraday/console_composer_spec.clj (writ) |
 
 ## Gap backlog (test files with no feature yet)
 

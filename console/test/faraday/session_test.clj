@@ -58,7 +58,8 @@
                           :headers {"host" "127.0.0.1" "x-csrf-token" "tok"}}))
 (check-true "the action endpoints are protected"
             (every? #(sess/protected-route? {:uri %})
-                    ["/dry-run" "/cancel" "/run" "/thread" "/chat" "/chat/steer"]))
+                    ["/dry-run" "/cancel" "/run" "/thread" "/chat" "/chat/steer"
+             "/composer/draft" "/composer/attach" "/composer/approve"]))
 (check-true "reads are not protected"
             (not (sess/protected-route? {:uri "/"})))
 (let [s (bs/seed-session "adapter")]

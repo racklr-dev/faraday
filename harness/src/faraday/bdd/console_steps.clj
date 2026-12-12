@@ -16,6 +16,7 @@
   (:require [faraday.board.session :as bs]
             [faraday.board.routes :as br]
             [faraday.board.chat :as chat]
+            [faraday.board.composer :as composer]
             [tbd :as g]))
 
 (def assert! g/assert!)
@@ -134,6 +135,52 @@
                  (str "the steer did not queue into the running turn: " (pr-str (:steered c))))
         (assert! (= :done (:turn c))
                  (str "the completion did not end the turn: " (pr-str (:turn c))))
+        true))]
+
+   ;; ---- M4: the composer port (nc-BD41) -----------------------------------------
+   ;; the composer leaf (faraday.board.composer): the steps drive the pure
+   ;; store the way the console adapter does - draft, attach, request - so the
+   ;; scenario holds on the harness classpath without faraday.console.
+   [#"^Given a composer holding a draft$"
+    (fn []
+      (reset! ctx {:composer (-> (composer/new-store)
+                                 (composer/set-draft "chat-a" "draft text")
+                                 (composer/attach "chat-a" :context "notes.md"))})
+      true)]
+
+   [#"^When a tool approval is requested$"
+    (fn []
+      (swap! ctx assoc :composer
+             (composer/request-approval (:composer @ctx) "chat-a"
+                                        {:tool "run_shell" :args {:argv ["ls"]}}))
+      true)]
+
+   [#"^Then the composer state surfaces the approval and the attached context$"
+    (fn []
+      (let [c (composer/composer (:composer @ctx) "chat-a")]
+        (assert! (= {:tool "run_shell" :args {:argv ["ls"]} :status :pending}
+                    (:approval c))
+                 (str "the approval did not surface: " (pr-str (:approval c))))
+        (assert! (= "draft text" (:draft c))
+                 "the approval request did not keep the draft")
+        (assert! (= [{:kind :context :path "notes.md"}] (:attachments c))
+                 (str "the attached context did not ride: " (pr-str (:attachments c))))
+        true))]
+
+   [#"^When a tool approval is requested and approved$"
+    (fn []
+      (let [s (composer/request-approval (:composer @ctx) "chat-a" {:tool "run_shell"})
+            s (composer/resolve-approval s "chat-a" :approved)]
+        (swap! ctx assoc :composer s)
+        true))]
+
+   [#"^Then the approval settles with the verdict and the draft is untouched$"
+    (fn []
+      (let [c (composer/composer (:composer @ctx) "chat-a")]
+        (assert! (= :approved (get-in c [:approval :status]))
+                 (str "the approval did not settle: " (pr-str (:approval c))))
+        (assert! (= "draft text" (:draft c))
+                 "settling the approval did not keep the draft")
         true))]])
 
 (def defs raw-defs)

@@ -7,6 +7,7 @@
             [clojure.string :as str]
             [glimmer.ratom :as ratom]
             [faraday.board.chat :as chat]
+            [faraday.board.composer :as composer]
             [faraday.board.runtime :as rt]))
 
 (def board
@@ -17,7 +18,8 @@
                :gate [] :runs [] :calls [] :workflows [] :faults []
                :policies [] :egress [] :image "" :notice nil
                :dry-result nil :thread-detail nil :bench nil
-               :chats (chat/new-store)}))
+               :chats (chat/new-store)
+               :composer (composer/new-store)}))
 
 (def bench-path "/tmp/jolt-bench-results.edn")
 
@@ -85,6 +87,34 @@
   "Interrupt `chat-id`'s running turn."
   [chat-id]
   (swap! board (fn [b] (assoc b :chats (chat/interrupt (:chats b) chat-id)))))
+
+;; ---- M4 (nc-BD41): the composer surface ---------------------------------------
+;; The composer store rides the board ratom (:composer), so wrap-datastar
+;; streams every change to the open tabs - the draft, the attachments riding the
+;; next prompt, and the tool approval the composer surfaces. The console's
+;; composer adapter (faraday.console.composer) lifts Ring requests onto these;
+;; the approval request itself is system-side (the turn driver surfaces it).
+
+(defn composer-set-draft!
+  "Set `chat-id`'s draft in the board's composer store."
+  [chat-id text]
+  (swap! board (fn [b] (assoc b :composer (composer/set-draft (:composer b) chat-id text)))))
+
+(defn composer-attach!
+  "Attach `path` as `kind` to `chat-id`'s composer: it rides the next prompt."
+  [chat-id kind path]
+  (swap! board (fn [b] (assoc b :composer (composer/attach (:composer b) chat-id kind path)))))
+
+(defn composer-request-approval!
+  "Surface the tool approval for `chat-id` in the composer store: the draft
+  and the attachments ride through untouched."
+  [chat-id approval]
+  (swap! board (fn [b] (assoc b :composer (composer/request-approval (:composer b) chat-id approval)))))
+
+(defn composer-resolve-approval!
+  "Settle `chat-id`'s approval with `verdict` (:approved / :denied)."
+  [chat-id verdict]
+  (swap! board (fn [b] (assoc b :composer (composer/resolve-approval (:composer b) chat-id verdict)))))
 
 (defn- decision-for [result]
   (case (:status result)

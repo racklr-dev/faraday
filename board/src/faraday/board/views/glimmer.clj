@@ -87,7 +87,23 @@
                :else "")]
     (str "  " role "  " (subs body 0 (min 80 (count body))))))
 
-(defn- chat-frame [c]
+(defn- composer-line
+  "The composer's surface under a chat's transcript (M4, nc-BD41): the pending
+  tool approval and the attachments riding the next prompt, on one dim line.
+  The composer store is separate from the chat store (keyed by chat id), so a
+  chat with no composer yet draws no line."
+  [comp]
+  (when (map? comp)
+    (let [a (:approval comp)
+          approval (when (and (map? a) (= :pending (:status a)))
+                     (str "approval " (or (:tool a) "tool") " - pending"))
+          attached (when (seq (:attachments comp))
+                     (str "attached " (str/join ", " (map (comp str :path) (:attachments comp)))))]
+      (when (or approval attached)
+        [:label {:label (str "  " (str/join "  |  " (remove nil? [approval attached])))
+                 :dim true}]))))
+
+(defn- chat-frame [c comp]
   [:frame {:label (str " " (:id c) "  " (name (or (:turn c) :idle)) " ")
            :border :rounded :margin [0 1]}
    [:scroll {:orientation :vertical}
@@ -97,21 +113,24 @@
      (when-let [a (:answer c)] [:label {:label (str "  answer  " a)}])
      (when-let [e (:eval c)] [:label {:label (str "  eval  " e) :dim true}])
      (when-let [s (seq (:steered c))]
-       [:label {:label (str "  steered  " (str/join ", " s)) :dim true}])]]])
+       [:label {:label (str "  steered  " (str/join ", " s)) :dim true}])
+     (composer-line comp)]]])
 
 (defn chats-section
   "The conversation surface (M3, nc-D613): the flat multi-chat store - one frame
-  per chat with its transcript and the live thinking/answer/eval regions. The
-  console's chat handler (faraday.console.chat) drives these through the board's
+  per chat with its transcript, the live thinking/answer/eval regions, and the
+  composer's pending approval and attachments (M4, nc-BD41). The console's chat
+  handler (faraday.console.chat) drives these through the board's
   chat mutators; the store rides the board ratom, so wrap-datastar streams every
   fold to the open tabs."
   [b]
   (let [chat-map (or (get-in b [:chats :chats]) {})
+        comp-map (or (get-in b [:composer :composers]) {})
         chats (sort-by :id (or (vals chat-map) []))]
     [:vbox {:spacing 0}
      (if (empty? chats)
        [[:label {:label "(no chats yet)" :dim true}]]
-       (mapv chat-frame chats))]))
+       (mapv (fn [c] (chat-frame c (get comp-map (:id c)))) chats))]))
 
 (defn runs-section
   "The run timeline: one line per recorded run."
