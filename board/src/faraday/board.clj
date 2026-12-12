@@ -142,7 +142,9 @@
         gate-row {:request-id (or (:request-id result) (:call-id call))
                   :principal agent
                   :action "RunSandbox"
-                  :resource (or (:image args) "?")
+                  ;; a run with no image says so, rather than printing a placeholder
+                  ;; that reads like data
+                  :resource (or (:image args) "no image")
                   :decision (name (decision-for result))
                   :ts now}
         run-row {:request-id (or (:request-id result) (:call-id call))
