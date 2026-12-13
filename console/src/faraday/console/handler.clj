@@ -90,7 +90,12 @@ footer{padding:8px 16px;font-size:11px;color:#8b949e}
 .wf-name{fill:#c9d1d9;font-size:13px;font-family:ui-monospace,SFMono-Regular,monospace}
 .wf-edge{stroke:#58a6ff;stroke-width:1.5;opacity:.7}
 .wf-label{fill:#8b949e;font-size:11px;font-family:ui-monospace,SFMono-Regular,monospace}
-.wf-panel{border:1px solid #30363d;border-radius:8px;padding:8px 12px;margin:8px 16px;background:#0d1117}")
+.wf-panel{border:1px solid #30363d;border-radius:8px;padding:8px 12px;margin:8px 16px;background:#0d1117}
+.wf-current{fill:#1f6feb;stroke:#79c0ff;stroke-width:2.5;animation:wf-pulse 1.3s ease-in-out infinite}
+.wf-stopped{fill:#7d4e00;stroke:#d29922;stroke-width:2.5}
+.wf-failed{fill:#58151c;stroke:#f85149;stroke-width:2}
+.wf-done{fill:#0f2d1c;stroke:#3fb950;stroke-width:1.5}
+@keyframes wf-pulse{0%,100%{opacity:1}50%{opacity:.5}}")
 
 (defn- page [b view]
   (h/html
