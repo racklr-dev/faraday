@@ -39,6 +39,7 @@
             [faraday.harness.views :as views]
             [faraday.harness.model :as model]
             [faraday.harness.settings-updates :as settings-updates]
+            [faraday.harness.dialog-updates :as dialog-updates]
             [faraday.harness.cells :as cells]
             [faraday.harness.self :as self]
             [faraday.harness.loop :as loop]
@@ -1034,33 +1035,15 @@
                       (flash! (str "warm failed: " (or (ex-message e) "?")))))
                   (flash! "no sandbox (start with --exec sandbox) — nothing to warm"))
                 (flash! (str (:name c) " — not wired yet"))))))
-        close-dialog!
-        (fn [] (reset! dialog nil))
-        selected-dialog-item!
-        ;; The item under the dialog's cursor, in the filtered list the view
-        ;; renders, so :activate and :toggle act on exactly what is on screen.
-        (fn []
-          (let [items (dialog/filter-items (:items @dialog) (:filter @dialog))]
-            (nth items (:selected @dialog) nil)))
-        toggle-settings-row!
-        ;; Space on a /settings toggle row flips it by :path (the filtered index
-        ;; does not match the source map, so index-based toggle would hit the
-        ;; wrong row), then persists — the same path edit enter performs.
-        (fn []
-          (when-let [it (selected-dialog-item!)]
-            (when (= :toggle (:kind it))
-              (apply-settings! (settings/toggle-at-path @settings-cfg (:path it))
-                               (:path it)))))
-        step-settings-row!
-        ;; Left/right on a /settings integer row steps its value by :path and
-        ;; persists — the same apply-settings! path toggles and edits use.
-        ;; Float and string rows are left to the value editor.
-        (fn [delta]
-          (when-let [it (selected-dialog-item!)]
-            (when (and (= :value (:kind it)) (:path it)
-                       (integer? (get-in @settings-cfg (:path it))))
-              (apply-settings! (settings/step-at-path @settings-cfg (:path it) delta)
-                               (:path it)))))
+        dialog-handlers
+        ;; The dialog cursor/navigation update group lives in
+        ;; faraday.harness.dialog-updates; build it over the atoms this closure
+        ;; holds and destructure the handler names so dialog-activate!,
+        ;; dialog-key! and the :on-close wiring keep working unchanged.
+        (dialog-updates/make-dialog-handlers
+          {:dialog dialog :settings-cfg settings-cfg
+           :apply-settings! apply-settings!})
+        {:keys [close-dialog! selected-dialog-item! toggle-settings-row! step-settings-row!]} dialog-handlers
         dialog-activate!
         ;; Enter on a row runs it. /help rows carry the full command, so
         ;; activating one re-runs the command exactly as if it had been typed.
