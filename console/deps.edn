@@ -28,6 +28,13 @@
         racklr-dev/faraday-board
         {:local/root "../board"}
 
+        ;; driving a workflow means running one, and a workflow IS a mycelium
+        ;; manifest. The mycelium module already pins mycelium with the shims
+        ;; malli needs (jolt-lang/time, test.check), so depending on the module
+        ;; is one line and no new git pin.
+        racklr-dev/faraday-mycelium
+        {:local/root "../mycelium"}
+
         jolt-lang/glimmer-tui
         {:local/root "../../glimmer-tui"}}
 

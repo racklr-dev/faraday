@@ -31,40 +31,11 @@
 
 ;; -- the run, read the way mycelium reads it ---------------------------------
 
-(defn- status-of
-  "The status mycelium's own CLI derives from a result: an error wins, then a
-  halt, then ok."
-  [result]
-  (cond
-    (:error result) :error
-    (:mycelium/halt result) :halted
-    :else :ok))
-
-(defn run->state
-  "PURE: one mycelium run result -> the faraday workflow-state that
-  faraday.mycelium/workflow-state->board projects into a :workflows row.
-  :thread-id keys the row; :status is mycelium's reading of the result;
-  :pending-name is the cell the run stopped on — the halt's cell, else the last
-  traced one; :turns counts the trace; :resume carries mycelium's resume state so
-  a halted run can be continued; :last-decision carries the error when it failed.
-  Total: a nil result is a run that has not landed yet."
-  [manifest result thread-id]
-  (if (nil? result)
-    ;; the run has been started but nothing has landed: the tab should read that,
-    ;; not a success it has not seen
-    {:thread-id thread-id :manifest manifest :status :running
-     :pending-name nil :turns 0 :resume nil :last-decision nil}
-    (let [result (or result {})
-          trace (vec (or (:mycelium/trace result) []))
-          halt (:mycelium/halt result)
-          stopped (or (:cell halt) (:cell-id (peek trace)))]
-      {:thread-id thread-id
-       :manifest manifest
-       :status (status-of result)
-       :pending-name stopped
-       :turns (count trace)
-       :resume (:mycelium/resume result)
-       :last-decision (when-let [e (:error result)] {:error e})})))
+(def run->state
+  "One mycelium run result -> the workflow-state the board projects.
+  faraday.mycelium.store owns the projection: the console drives a run too and
+  may not require the harness, so the rule lives where both can reach it."
+  store/run->state)
 
 (defn start!
   "Run a manifest through mycelium and record the run where the Workflows tab

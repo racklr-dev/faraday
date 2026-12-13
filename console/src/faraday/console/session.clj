@@ -20,7 +20,8 @@
   token. Reads — the page, the vendored client, the SSE stream — are open on
   loopback (the Host door still guards them)."
   #{"/dry-run" "/cancel" "/run" "/thread" "/chat" "/chat/steer"
-    "/composer/draft" "/composer/attach" "/composer/approve"})
+    "/composer/draft" "/composer/attach" "/composer/approve"
+    "/workflows/run" "/workflows/pause"})
 
 (defn protected-route?
   [req]

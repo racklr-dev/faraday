@@ -79,6 +79,43 @@
              :paused? paused? :form :none :manifest? false
              :error (or (ex-message t) "unreadable")}))))))
 
+(defn- status-of
+  "The status mycelium's own CLI derives from a run result: an error wins, then
+  a halt, then ok."
+  [result]
+  (cond
+    (:error result) :error
+    (:mycelium/halt result) :halted
+    :else :ok))
+
+(defn run->state
+  "PURE: one mycelium run result -> the workflow-state
+  faraday.mycelium/workflow-state->board projects into a :workflows row. This is
+  the same projection faraday.harness.workflows uses; it lives here because the
+  console drives a run too and may not require the harness. It reads a result's
+  keys, not mycelium, so this namespace stays free of the library.
+
+  :thread-id keys the row; :status is mycelium's reading; :pending-name is the
+  cell the run stopped on — the halt's cell, else the last traced one; :turns
+  counts the trace; :resume carries mycelium's resume state so a halted run can
+  be continued; :last-decision carries the error when it failed. A nil result is
+  a run that has been started but nothing has landed: :running."
+  [manifest result thread-id]
+  (if (nil? result)
+    {:thread-id thread-id :manifest manifest :status :running
+     :pending-name nil :turns 0 :resume nil :last-decision nil}
+    (let [result (or result {})
+          trace (vec (or (:mycelium/trace result) []))
+          halt (:mycelium/halt result)
+          stopped (or (:cell halt) (:cell-id (peek trace)))]
+      {:thread-id thread-id
+       :manifest manifest
+       :status (status-of result)
+       :pending-name stopped
+       :turns (count trace)
+       :resume (:mycelium/resume result)
+       :last-decision (when-let [e (:error result)] {:error e})})))
+
 (defn list-workflows
   "Every workflow in the store, sorted by id. A file that does not read as EDN
   is skipped rather than breaking the listing, so one bad file cannot hide the

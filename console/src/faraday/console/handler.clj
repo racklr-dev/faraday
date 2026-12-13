@@ -16,7 +16,9 @@
             [faraday.console.chat :as chat]
             [faraday.console.composer :as composer]
             [faraday.console.control-plane :as cp]
-            [faraday.console.export :as ex]))
+            [faraday.console.export :as ex]
+            [faraday.mycelium.store :as ws]
+            [mycelium.core :as myc]))
 
 (defonce runtime (atom nil))
 (defonce session-atom (atom nil))
@@ -118,6 +120,39 @@ footer{padding:8px 16px;font-size:11px;color:#8b949e}
   (or (str/includes? (str (get-in req [:headers "accept"])) "application/edn")
       (= "edn" (get (query-params req) :namespace))))
 
+(defn- workflow-entry
+  "A stored workflow by id, or nil."
+  [id]
+  (some (fn [w] (when (= (str id) (:id w)) w)) (ws/list-workflows)))
+
+(defn- run-workflow!
+  "Run a stored workflow and record it on the board, so the Workflows graph
+  colours itself from the run instead of waiting for someone else to notice.
+
+  The run is mycelium's — run-workflow-async over the manifest, which IS the
+  workflow — and what the console adds is only the recording: the run lands in
+  the board through the same track-workflow! the read adapters project from, so
+  the view needs no new plumbing to show it. A workflow the store cannot run is
+  left alone rather than started and failed."
+  [req]
+  (let [id (get (query-params req) "id")
+        entry (workflow-entry id)
+        manifest (when entry (:workflow entry))]
+    (when (and manifest (ws/manifest? manifest))
+      (let [tid (str "wf-" id "-" (System/nanoTime))]
+        (rt/track-workflow! @runtime manifest (ws/run->state manifest nil tid))
+        (future
+          (let [r (try @(myc/run-workflow-async manifest {} {})
+                       (catch Throwable t {:error (ex-message t)}))]
+            (rt/track-workflow! @runtime manifest (ws/run->state manifest r tid))))))))
+
+(defn- toggle-pause!
+  "Pause or resume a stored workflow — the .off marker the store already uses."
+  [req]
+  (let [id (get (query-params req) "id")
+        w (workflow-entry id)]
+    (when w (ws/set-paused! id (not (:paused? w))))))
+
 (defn handler [req]
   (let [door (sess/door-check @session-atom req)]
     (if-not (= :allow door)
@@ -193,6 +228,12 @@ footer{padding:8px 16px;font-size:11px;color:#8b949e}
 
       "/composer/approve"
       (do (composer/approve! req) {:status 204})
+
+      "/workflows/run"
+      (do (run-workflow! req) {:status 204})
+
+      "/workflows/pause"
+      (do (toggle-pause! req) {:status 204})
 
       "/api/runs"
       (merge {:status 200} (cp/respond (cp/read-surface "/api/runs")))
