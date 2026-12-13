@@ -37,6 +37,7 @@
             [faraday.harness.tools :as tools]
             [faraday.harness.turn :as turn]
             [faraday.harness.views :as views]
+            [faraday.harness.model :as model]
             [faraday.harness.cells :as cells]
             [faraday.harness.self :as self]
             [faraday.harness.loop :as loop]
@@ -514,20 +515,11 @@
                             :reflect reflect!})
         state (:state sess)
         interrupt! (:interrupt! sess)
-        pending? (r/atom false)
-        follow? (r/atom true)
+        {:keys [pending? follow? draft picker toast dialog settings-cfg
+                hist-idx tick splash-t0 splash-ms expanded copied]} (model/make-ui-state full-cfg)
         last-messages (atom (:messages @state))
         was-busy? (atom (:busy? @state))
-        draft (r/atom "")
-        picker (r/atom {:open? false :selected 0})
-        toast (r/atom nil)
-        dialog (r/atom nil)
-        settings-cfg (r/atom full-cfg)
         settings-path (or (:settings-file opts) (config/settings-file))
-        hist-idx (r/atom nil)
-        tick (r/atom 0)
-        splash-t0 (atom nil)
-        splash-ms (r/atom 0)
         _ (tui/every! 20
                       (fn []
                         ;; the splash plays on its own clock: the script's fastest
@@ -588,10 +580,7 @@
                               (reset! hist-idx nil)
                               (scroll-to-bottom!)
                               ((:send! sess) text))))))
-        expanded (r/atom #{})
-        copied (r/atom nil)
-        user-texts
-        (fn [] (vec (keep (fn [e] (when (= :user (:role e)) (or (:content e) (:text e)))) (:messages @state))))
+        user-texts (fn [] (model/user-texts (:messages @state)))
         recall!
         (fn [dir]
           (let [texts (user-texts)
