@@ -247,6 +247,18 @@
       [:label {:label (str "  id " id
                            (when (:paused? w) "   PAUSED")
                            (when (= :none (:form w)) "   (no graph declared)"))}]
+      ;; driving it. Datastar's JavaScript expressions call a helper with an @
+      ;; prefix — @post('/save') — which is NOT the (POST "/save") list form the
+      ;; Clojure client writes; the v1.0.5 parser reads a bare list-call as a
+      ;; malformed expression and fails the click with "Unexpected string". The
+      ;; run lands in the board through track-workflow!, so the graph above
+      ;; colours itself on the next frame without the view knowing a click
+      ;; happened.
+      [:hbox {:spacing 1}
+       [:button {:label "run"
+                 :data-on:click (str "@post('/workflows/run?id=" id "')")}]
+       [:button {:label (if (:paused? w) "resume" "pause")
+                 :data-on:click (str "@post('/workflows/pause?id=" id "')")}]]
       (when (seq (:nodes (mg/graph (:workflow (:manifest w)))))
         (workflow-graph w last))
       (mapv (fn [l] [:label {:label l :dim true}]) (graph-lines w))

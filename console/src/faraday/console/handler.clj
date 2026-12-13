@@ -135,21 +135,28 @@ footer{padding:8px 16px;font-size:11px;color:#8b949e}
   the view needs no new plumbing to show it. A workflow the store cannot run is
   left alone rather than started and failed."
   [req]
-  (let [id (get (query-params req) "id")
+  (let [id (get (query-params req) :id)
+        ;; a store entry's :manifest is the FILE, which carries the workflow's
+        ;; metadata around the manifest itself — the manifest is under :workflow,
+        ;; not at the entry's top level
         entry (workflow-entry id)
-        manifest (when entry (:workflow entry))]
+        manifest (when entry (:workflow (:manifest entry)))]
     (when (and manifest (ws/manifest? manifest))
-      (let [tid (str "wf-" id "-" (System/nanoTime))]
-        (rt/track-workflow! @runtime manifest (ws/run->state manifest nil tid))
-        (future
-          (let [r (try @(myc/run-workflow-async manifest {} {})
-                       (catch Throwable t {:error (ex-message t)}))]
-            (rt/track-workflow! @runtime manifest (ws/run->state manifest r tid))))))))
+      ;; the run is keyed by the WORKFLOW, not a fresh thread id: the board row's
+      ;; :workflow-id comes from the state's :thread-id, and the view matches a
+      ;; run to its workflow by that id. A re-run replaces the row, so the panel
+      ;; shows the workflow's current run — run history per workflow is a
+      ;; separate structure and not this route's job.
+      (rt/track-workflow! @runtime manifest (ws/run->state manifest nil id))
+      (future
+        (let [r (try @(myc/run-workflow-async manifest {} {})
+                     (catch Throwable t {:error (ex-message t)}))]
+          (rt/track-workflow! @runtime manifest (ws/run->state manifest r id)))))))
 
 (defn- toggle-pause!
   "Pause or resume a stored workflow — the .off marker the store already uses."
   [req]
-  (let [id (get (query-params req) "id")
+  (let [id (get (query-params req) :id)
         w (workflow-entry id)]
     (when w (ws/set-paused! id (not (:paused? w))))))
 
