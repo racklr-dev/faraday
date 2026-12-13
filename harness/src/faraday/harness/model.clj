@@ -39,3 +39,30 @@
               (when (= :user (:role e))
                 (or (:content e) (:text e))))
            messages)))
+
+
+(defn model-rows
+  "One row per provider alias for the /models dialog; the active chat provider
+  is checked. Pure: the settings map in, the rows out."
+  [settings]
+  (let [providers (:providers settings)
+        active (or (get-in settings [:chat :provider]) :deepseek)]
+    (mapv (fn [[alias p]]
+            {:label (str (if (= alias active) "✓ " "  ") (name alias))
+             :value (str (or (:model p) "") " @ " (or (:base-url p) ""))
+             :id alias})
+          (sort-by key providers))))
+
+(defn effort-rows
+  "The reasoning rungs the /think dialog offers (low/high/max), the active one
+  checked. Pure: the chat cfg in, the rows out."
+  [cfg]
+  (let [active (or (:reasoning cfg) "high")]
+    (mapv (fn [r]
+            {:label (str (if (= r active) "✓ " "  ") r)
+             :value (case r
+                      "low" "quick, fewer tokens"
+                      "high" "provider default"
+                      "max" "deepest reasoning")
+             :id r})
+          ["low" "high" "max"])))

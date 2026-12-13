@@ -658,26 +658,10 @@
                  (try (h/task-list @harness (:id board)) (catch Exception _ nil))))
         model-rows
         ;; /models: one row per provider alias, the active chat provider checked.
-        (fn []
-          (let [providers (:providers @settings-cfg)
-                active (or (get-in @settings-cfg [:chat :provider]) :deepseek)]
-            (mapv (fn [[alias p]]
-                    {:label (str (if (= alias active) "✓ " "  ") (name alias))
-                     :value (str (or (:model p) "") " @ " (or (:base-url p) ""))
-                     :id alias})
-                  (sort-by key providers))))
+        (fn [] (model/model-rows @settings-cfg))
         effort-rows
         ;; /think: the reasoning rungs the llm effort knob accepts (low/high/max).
-        (fn []
-          (let [active (or (:reasoning @cfg) "high")]
-            (mapv (fn [r]
-                    {:label (str (if (= r active) "✓ " "  ") r)
-                     :value (case r
-                              "low" "quick, fewer tokens"
-                              "high" "provider default"
-                              "max" "deepest reasoning")
-                     :id r})
-                  ["low" "high" "max"])))
+        (fn [] (model/effort-rows @cfg))
         compact!
         ;; /compact: ask the summarizer for a standing summary of the prefix, keep
         ;; the last few exchanges verbatim, and replace the transcript. Runs on a
