@@ -8,15 +8,15 @@
 
 (spec faraday.harness.ansi {:require :tested})
 
-(ann strip-ansi [String -> String])
+(ann strip-ansi [Raw -> Clean])
 (ann style [String Any -> String])
 
 ;; a "clean" string has no escape character left to strip
 (refine Clean [s String] (not (str/includes? s (str (char 27)))))
 
-(graph strip-ansi
-  {:states {:raw String, :clean Clean}
-   :edges  {:raw {[strip-ansi] #{:clean}}}})
+(refine Raw String)
+
+(graph {:start Raw :final [Clean]})
 
 ;; a plain string has no escapes to strip
 (law plain-text-passes-through

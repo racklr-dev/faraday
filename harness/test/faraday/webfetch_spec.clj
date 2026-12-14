@@ -3,18 +3,19 @@
 ;; and scheme detection is case-insensitive.
 (ns faraday.webfetch-spec
   (:require [faraday.webfetch :as wf]
-            [writ.spec :refer [spec ann law graph]]))
+            [writ.spec :refer [spec ann law graph refine]]))
 
 (spec faraday.webfetch {:require :tested})
 
 (ann valid-url? [String -> Any])
-(ann build-argv [String -> (Map Keyword Any)])
+(ann build-argv [Url -> Result])
 
 ;; build-argv carries a URL string (state :url) to a result map (:argv on
 ;; success, :refusal on an invalid scheme) — the one transition the tool makes.
-(graph webfetch
-  {:states {:url String, :result (Map Keyword Any)}
-   :edges  {:url {[build-argv] #{:result}}}})
+(refine Result (Map Keyword Any))
+(refine Url String)
+
+(graph {:start Url :final [Result]})
 
 (law http-https-valid
   (and (wf/valid-url? "https://a.b/c")

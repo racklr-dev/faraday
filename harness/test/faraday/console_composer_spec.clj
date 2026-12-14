@@ -23,7 +23,6 @@
 
 (refine Composer [m Any] (map? m))
 
-(graph request-approval {})
 
 ;; ---- the store -------------------------------------------------------------------
 

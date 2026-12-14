@@ -21,7 +21,6 @@
 
 (refine Bundle [m Any] (map? m))
 
-(graph session-bundle {})
 
 ;; ---- the session bundle ------------------------------------------------------------
 

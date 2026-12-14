@@ -7,17 +7,18 @@
 
 (spec faraday.calculus.prune {:require :tested})
 
-(ann prune-tool-output [String String -> String])
+(ann prune-tool-output [Content String -> Summary])
 
 ;; a content string of exactly n chars
 (defn str-of [n] (apply str (repeat n "x")))
 
-;; a summary is a one-line, bounded string (<= 200 chars)
-(refine Summary [s String] (<= (count s) 200))
+;; a summary is a one-line string bounded by the prune floor: an output at or
+;; under the floor passes through UNCHANGED (short-output-passes-through), so a
+;; 200-char cap would contradict that law -- the bound is the floor itself.
+(refine Summary [s String] (<= (count s) 500))
 
-(graph prune
-  {:states {:content String, :summary Summary}
-   :edges  {:content {[prune-tool-output String] #{:summary}}}})
+(refine Content String)
+
 
 ;; an output at or under the prune floor passes through unchanged
 (law short-output-passes-through

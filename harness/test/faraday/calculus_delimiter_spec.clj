@@ -9,16 +9,17 @@
 (spec faraday.calculus.delimiter {:require :tested})
 
 (ann injection-free? [String -> Any])
-(ann strip-delimiters [String -> String])
+(ann strip-delimiters [Text -> Stripped])
 (ann wrap-reference [String -> String])
 
 ;; a stripped string carries neither marker
 (refine Fenced [s String]
   (not (or (str/includes? s d/open-delimiter) (str/includes? s d/close-delimiter))))
 
-(graph strip-delimiters
-  {:states {:text String :stripped Fenced}
-   :edges  {:text {[strip-delimiters] #{:stripped}}}})
+(refine Stripped Fenced)
+(refine Text String)
+
+(graph {:start Text :final [Stripped]})
 
 ;; a plain input is injection-free
 (law plain-input-is-injection-free

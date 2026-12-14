@@ -19,7 +19,6 @@
 
 (refine RouteEntry [m Any] (map? m))
 
-(graph resolve-route {})
 
 ;; the table is exactly the seven tabs, in nav order, each a typed entry
 (law the-table-is-the-seven-tabs

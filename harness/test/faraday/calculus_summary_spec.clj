@@ -10,14 +10,14 @@
 
 (spec faraday.calculus.summary {:require :tested})
 
-(ann summary-budget [Nat -> Nat])
+(ann summary-budget [Tokens -> Budget])
 (ann build-summary-prompt [String Nat String -> String])
 
 (refine Budget [n Nat] (<= 200 n 2000))
 
-(graph summary
-  {:states {:tokens Nat, :budget Budget}
-   :edges  {:tokens {[summary-budget] #{:budget}}}})
+(refine Tokens Nat)
+
+(graph {:start Tokens :final [Budget]})
 
 ;; the summary budget is always inside the sane band [200, 2000]
 (law budget-stays-in-band

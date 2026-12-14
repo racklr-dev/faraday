@@ -4,16 +4,17 @@
 (ns faraday.cli-spec
   (:require [faraday.harness.cli :as cli]
             [clojure.string :as str]
-            [writ.spec :refer [spec ann law graph]]))
+            [writ.spec :refer [spec ann law graph refine]]))
 
 (spec faraday.harness.cli {:require :tested})
 
-(ann command-names [(List Any) -> (List String)])
+(ann command-names [Cmds -> Names])
 (ann help-text [(List Any) -> String])
 
-(graph command-names
-  {:states {:cmds (List Any), :names (List String)}
-   :edges  {:cmds {[command-names] #{:names}}}})
+(refine Cmds (List Any))
+(refine Names (List String))
+
+(graph {:start Cmds :final [Names]})
 
 ;; the help text mentions every command's name
 (law help-mentions-every-command

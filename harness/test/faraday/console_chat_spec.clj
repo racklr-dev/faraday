@@ -24,7 +24,6 @@
 
 (refine Chat [m Any] (map? m))
 
-(graph send-message {})
 
 ;; ---- the store ---------------------------------------------------------------
 

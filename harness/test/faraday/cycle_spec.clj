@@ -16,7 +16,7 @@
 (refine Files (Map String String))
 (refine Edges (Map Any Any))
 
-(graph cycle {})
+(graph {:start Files :final [Edges]})
 
 (law clean-tree-has-no-edges
   (let [v (core/forbidden-edges {"harness/src/a.clj" "(ns a) (:require [faraday.board :as b])"

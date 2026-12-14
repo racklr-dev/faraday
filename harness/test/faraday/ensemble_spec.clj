@@ -4,15 +4,16 @@
 ;; cross-product so a dropped/empty baseline can't regress silently.
 (ns faraday.ensemble-spec
   (:require [faraday.ensemble.egress :as e]
-            [writ.spec :refer [spec ann law graph]]))
+            [writ.spec :refer [spec ann law graph refine]]))
 
 (spec faraday.ensemble.egress {:require :tested})
 
-(ann egress-pairs [Any -> (List Any)])
+(ann egress-pairs [Cfg -> Pairs])
 
-(graph egress-pairs
-  {:states {:cfg Any, :pairs (List Any)}
-   :edges  {:cfg {[egress-pairs] #{:pairs}}}})
+(refine Cfg Any)
+(refine Pairs (List Any))
+
+(graph {:start Cfg :final [Pairs]})
 
 ;; every domain is allowed on every port (the cross-product)
 (law egress-pairs-cross-product

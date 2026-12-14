@@ -17,7 +17,6 @@
 (refine Session [m Any] (map? m))
 (refine Creds [m Any] (map? m))
 
-(graph seed-session {})
 
 ;; a session always carries exactly a tab-id and a CSRF token, and the two
 ;; are distinct values (domain separation): a law that pins what the code does,

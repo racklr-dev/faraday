@@ -8,11 +8,11 @@
 (spec faraday.harness.shutdown {:require :tested})
 
 (ann leaked [(List Keyword) (List Keyword) -> (List Keyword)])
-(ann leaked-count [(List Keyword) (List Keyword) -> Nat])
+(ann leaked-count [Started (List Keyword) -> Leaks])
 
-(graph leaked-count
-  {:states {:started (List Keyword), :leaks Nat}
-   :edges  {:started {[leaked-count (List Keyword)] #{:leaks}}}})
+(refine Leaks Nat)
+(refine Started (List Keyword))
+
 
 ;; stopping every started resource is a clean exit
 (law clean-exit-leaks-nothing

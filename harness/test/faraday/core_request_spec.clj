@@ -11,12 +11,13 @@
 (spec faraday.core.request {:require :tested})
 
 (ann shell-quote [String -> String])
-(ann argv->command [(List String) -> String])
+(ann argv->command [Argv -> Command])
 (ann ->cedar-egress [Any -> Any])
 
-(graph argv->command
-  {:states {:argv (List String), :command String}
-   :edges  {:argv {[argv->command] #{:command}}}})
+(refine Argv (List String))
+(refine Command String)
+
+(graph {:start Argv :final [Command]})
 
 ;; every shell-quoted element is wrapped in single quotes
 (law shell-quote-wraps-in-single-quotes

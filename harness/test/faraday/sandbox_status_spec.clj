@@ -9,13 +9,12 @@
 
 (spec jolt.sandbox.status {:require :tested})
 
-(ann status-map [Any Any -> Any])
+(ann status-map [Busy Any -> Status])
 
 (refine Status [m Any] (map? m))
 
-(graph status-map
-  {:states {:busy Any, :status Status}
-   :edges  {:busy {[status-map Any] #{:status}}}})
+(refine Busy Any)
+
 
 ;; a warm VM's status surfaces its egress allow-list verbatim
 (law status-map-warm-surfaces-egress
@@ -26,8 +25,12 @@
 
 ;; a warm VM's status keeps ip/tap and the warm?/busy? flags
 (law status-map-warm-keeps-ip-tap
+  ;; select-keys, not exact equality: this law pins ip/tap and the flags (its
+  ;; name and the file's comment), so a key jolt-sandbox adds to the warm map
+  ;; (nil :memory-mib/:cpus) cannot break a law that never named it.
   (= {:warm? true :busy? true :ip "10.0.0.1" :tap "jolt1"}
-     (dissoc (s/status-map true {:ip "10.0.0.1" :tap "jolt1" :egress {}}) :egress)))
+     (select-keys (s/status-map true {:ip "10.0.0.1" :tap "jolt1" :egress {}})
+                  [:warm? :busy? :ip :tap])))
 
 ;; no VM -> cold status with no egress key
 (law status-map-cold-has-no-egress

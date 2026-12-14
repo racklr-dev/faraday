@@ -12,11 +12,11 @@
 (ann should-reflect? [Nat Nat -> Any])
 (ann reflection-nudge [Nat -> String])
 
+(refine Entries (Vec Any))
 (refine Streak [n Nat] (<= 0 n 1000))
 
-(graph failure-streak
-  {:states {:entries (Vec Any) :streak Streak}
-   :edges  {:entries {[failure-streak] #{:streak}}}})
+;; the step is the ann above: entries in, streak out. The streak's meaning is
+;; the refinement's predicate, not a graph state.
 
 ;; three errored results (tool-calls between) -> streak 3
 (law three-errors-streak-three

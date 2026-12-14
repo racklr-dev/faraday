@@ -22,7 +22,6 @@
 
 (refine Surface [m Any] (map? m))
 
-(graph surface {})
 
 ;; ---- the runs surface -------------------------------------------------------------
 

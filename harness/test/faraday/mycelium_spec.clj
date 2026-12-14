@@ -45,7 +45,6 @@
 ;; route takes (data, edges) to a result-key (keyword or nil).
 (refine Data (Map Any Any))
 
-(graph route {})
 
 ;; first-match wins: x=3 matches BOTH number? and pos?, so a first-vs-last
 ;; mutation is caught (returns :first, not :second).
