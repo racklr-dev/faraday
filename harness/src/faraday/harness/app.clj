@@ -41,6 +41,7 @@
             [faraday.harness.settings-updates :as settings-updates]
             [faraday.harness.dialog-updates :as dialog-updates]
             [faraday.harness.history-updates :as history-updates]
+            [faraday.harness.transcript-effects :as transcript-effects]
             [faraday.harness.cells :as cells]
             [faraday.harness.self :as self]
             [faraday.harness.loop :as loop]
@@ -592,25 +593,16 @@
         (history-updates/make-history-handlers
           {:state state :picker picker :hist-idx hist-idx :draft draft})
         {:keys [user-texts recall!]} history-handlers
-        copy-last-answer!
-        (fn []
-          (let [text (or (last (keep (fn [e] (when (= :assistant (:role e)) (or (:content e) (:text e)))) (:messages @state)))
-                         (last (keep (fn [e] (when (= :user (:role e)) (or (:content e) (:text e)))) (:messages @state)))
-                         "")]
-            (render/emit-clipboard! text)
-            (reset! copied (str "copied " (count text) " chars"))
-            (tui/after! 1500 #(reset! copied nil))))
-        flash!
-        (fn [msg]
-          (reset! toast msg)
-          (tui/after! 2500 #(reset! toast nil)))
-        persist-transcript!
-        ;; Persist the current transcript to the session stores (the checkpoint
-        ;; wins on resume, so /undo and /redo stick across restarts).
-        (fn []
-          (when (and stores @thread-ref)
-            (try (session/persist! stores @thread-ref (:messages @state))
-                 (catch Exception _ nil))))
+        transcript-effects
+        ;; The transcript's outward effects live in
+        ;; faraday.harness.transcript-effects; build them over the transcript
+        ;; atom, the two self-clearing signal atoms and the session-store seam,
+        ;; and destructure the handler names so ctrl+x, the flash! call sites
+        ;; and the /undo /redo /restore persistence keep working unchanged.
+        (transcript-effects/make-transcript-effects
+          {:state state :copied copied :toast toast
+           :stores stores :thread-ref thread-ref})
+        {:keys [copy-last-answer! flash! persist-transcript!]} transcript-effects
         settings-handlers
         ;; The settings update group lives in faraday.harness.settings-updates;
         ;; build it over the atoms + flash! this closure already holds.
