@@ -40,6 +40,7 @@
             [faraday.harness.model :as model]
             [faraday.harness.settings-updates :as settings-updates]
             [faraday.harness.dialog-updates :as dialog-updates]
+            [faraday.harness.history-updates :as history-updates]
             [faraday.harness.cells :as cells]
             [faraday.harness.self :as self]
             [faraday.harness.loop :as loop]
@@ -582,22 +583,15 @@
                               (reset! hist-idx nil)
                               (scroll-to-bottom!)
                               ((:send! sess) text))))))
-        user-texts (fn [] (model/user-texts (:messages @state)))
-        recall!
-        (fn [dir]
-          (let [texts (user-texts)
-                n (count texts)]
-            (when (pos? n)
-              (swap! picker assoc :open? false)
-              (case dir
-                :prev (let [i (if (nil? @hist-idx) (dec n) (max 0 (dec @hist-idx)))]
-                        (reset! hist-idx i)
-                        (reset! draft (get texts i)))
-                :next (when (some? @hist-idx)
-                        (let [i (inc @hist-idx)]
-                          (if (>= i n)
-                            (do (reset! hist-idx nil) (reset! draft ""))
-                            (do (reset! hist-idx i) (reset! draft (get texts i))))))))))
+        history-handlers
+        ;; The history-recall update group lives in
+        ;; faraday.harness.history-updates; build it over the transcript atom
+        ;; and the composer atoms recall navigates, and destructure the handler
+        ;; names so the /history dialog rows, the ctrl+p/ctrl+n keys and the
+        ;; status bar's user count keep working unchanged.
+        (history-updates/make-history-handlers
+          {:state state :picker picker :hist-idx hist-idx :draft draft})
+        {:keys [user-texts recall!]} history-handlers
         copy-last-answer!
         (fn []
           (let [text (or (last (keep (fn [e] (when (= :assistant (:role e)) (or (:content e) (:text e)))) (:messages @state)))
