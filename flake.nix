@@ -4,18 +4,30 @@
   inputs = {
     nixpkgs.follows = "jolt/nixpkgs";
     jolt.url = "git+https://github.com/jolt-lang/jolt.git?submodules=1";
+    # The Cedar native shim the plane authorizes with, pinned to the same sha
+    # core/deps.edn pins jolt-cedar at, so the flake builds the exact crate
+    # jolt.cedar dlopens at runtime. flake = false: jolt-cedar ships no
+    # flake.nix, it is a plain source tree.
+    jolt-cedar = {
+      url = "git+https://github.com/racklr-dev/jolt-cedar?rev=c8a7bb719823c5a27abcf40c0cb286e5357679b2";
+      flake = false;
+    };
   };
 
   outputs =
-    { self, nixpkgs, jolt }:
+    {
+      self,
+      nixpkgs,
+      jolt,
+      ...
+    }:
     let
       # Match jolt-lang's own systems: its flake builds jolt only for these.
       systems = [
         "x86_64-linux"
         "aarch64-darwin"
       ];
-      forAllSystems =
-        f: nixpkgs.lib.genAttrs systems (system: f system nixpkgs.legacyPackages.${system});
+      forAllSystems = f: nixpkgs.lib.genAttrs systems (system: f system nixpkgs.legacyPackages.${system});
 
       # jolt-lang's flake bakes self.shortRev as the version, so a nix-built
       # jolt reports e.g. "7cf200f". jolt.deps reads a version's leading
@@ -31,18 +43,47 @@
           version = "dev-g${jolt.shortRev}";
           JOLT_VERSION = "dev-g${jolt.shortRev}";
         });
+
+      # libcedar_policy.so — the cedar-policy crate behind a C ABI, built from
+      # the Rust crate in jolt-cedar's native/. faraday.core authorizes every
+      # run with it, and jolt.cedar resolves it in a defonce that THROWS at
+      # namespace load when the file is missing, so one absent .so takes down
+      # faraday.core and with it the BDD spec runner (spec/plane.feature is
+      # @covered-by faraday.core), the console and the board. Its resolver
+      # checks JOLT_CEDAR_LIB, then /usr/local/lib and /usr/lib, then the
+      # jolt-cedar checkout's native/target/release — and a git dependency's
+      # checkout never carries a built target/, so with no env var nothing is
+      # ever found. Linux only: the resolver names .so and the shim is a cdylib.
+      cedar-shim =
+        pkgs:
+        if pkgs.stdenv.hostPlatform.isLinux then
+          pkgs.rustPlatform.buildRustPackage {
+            pname = "jolt-cedar-ffi";
+            version = "0.1.0";
+            src = "${self.inputs.jolt-cedar}/native";
+            cargoHash = "sha256-BTwPpT4YUNKlljo3ddBtEim4xutESHoKgASkP2ZGjsY=";
+            doCheck = false;
+          }
+        else
+          null;
+
+      cedar-lib = pkgs: "${cedar-shim pkgs}/lib/libcedar_policy.so";
     in
     {
       # `nix build .#jolt` / `nix run .#jolt` — the jolt toolchain faraday runs on.
+      # `nix build .#libcedar` — libcedar_policy.so, the Cedar policy engine's
+      # native shim (install it at /usr/local/lib to resolve it with no env var).
       packages = forAllSystems (
-        system: _pkgs:
+        system: pkgs:
         let
           j = jolt-bin system;
+          cedar = cedar-shim pkgs;
         in
         {
           jolt = j;
           default = j;
         }
+        // (if cedar == null then { } else { libcedar = cedar; })
       );
 
       # `nix develop` — the faraday dev toolchain. jolt is the language/toolchain
@@ -65,6 +106,7 @@
             pkgs.ncurses
             pkgs.openssl
           ];
+          cedar = cedar-shim pkgs;
         in
         {
           default = pkgs.mkShell {
@@ -76,11 +118,16 @@
               pkgs.openssh
               pkgs.clj-kondo
               pkgs.jq
-            ] ++ native-libs;
+            ]
+            ++ native-libs
+            ++ (if cedar == null then [ ] else [ cedar ]);
 
             shellHook = ''
               export LD_LIBRARY_PATH=${pkgs.lib.makeLibraryPath native-libs}''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
               export JOLT_LIBKRUN_INIT=/usr/local/lib/krun-init
+            ''
+            + (if cedar == null then "" else "export JOLT_CEDAR_LIB=${cedar-lib pkgs}\n")
+            + ''
               echo "faraday dev env — jolt, ripgrep, sandbox tooling"
             '';
           };

@@ -157,5 +157,46 @@
       thrown (try (llm/ensure-model dead) false (catch Exception e true))]
   (check "ensure-model throws when the local server is down" true thrown))
 
+;; -- the listing verdicts (ported from nodecode's check-model-offered /
+;; check-model-id: a pick is where an id is committed) --------------------------------
+(check "check-offered passes an offered id"
+       nil
+       (lm/check-offered ["halo/qwen4"] "halo/qwen4"))
+(check "check-offered refuses an unlisted id, naming what is offered"
+       true
+       (boolean (re-find #"halo/qwen4" (str (lm/check-offered ["halo/qwen4"] "halo/qwen3")))))
+(check "check-offered is no verdict on an empty listing"
+       nil
+       (lm/check-offered [] "anything"))
+(check "check-offered honours a declared unlisted id"
+       nil
+       (lm/check-offered ["halo/qwen4"] "private/id" ["private/id"]))
+(check "check-offered counts the overflow past twelve"
+       true
+       (boolean (re-find #"and 3 more" (lm/check-offered (map (fn [i] (str "m" i)) (range 15)) "zz"))))
+(check "listable? needs a base-url"
+       [true false]
+       [(lm/listable? {:base-url "http://x/v1"}) (lm/listable? {})])
+(check "a display name is never translated into an id"
+       true
+       (boolean (re-find #"qwen-plus"
+                         (str (lm/check-model-id "Qwen Plus" nil
+                                                 {"alibaba" {"models" {"qwen-plus" {"name" "Qwen Plus"}}}})))))
+(check "an unlisted private id stays legal"
+       nil
+       (lm/check-model-id "my/private-id" nil {}))
+(check "an empty id is refused"
+       true
+       (boolean (lm/check-model-id "" nil {})))
+(check "provider-key-for-url finds the block that names the url"
+       "halo-key"
+       (cfg/provider-key-for-url {:providers {:halo {:base-url "https://stryx.tail1cf115.ts.net/v1"
+                                                     :api-key "halo-key"}}}
+                                 {}
+                                 "https://stryx.tail1cf115.ts.net/v1"))
+(check "provider-key-for-url is nil for an unnamed url"
+       nil
+       (cfg/provider-key-for-url {:providers {}} {} "http://localhost:8000/v1"))
+
 (.destroy srv)
 (println "ALL PASS models_test")

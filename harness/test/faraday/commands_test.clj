@@ -38,8 +38,8 @@
 (check "prefix /mod matches models only"
         ["/models"]
         (mapv :name (cmds/match-commands "mod")))
-(check "prefix /t matches task, think, tree (sorted)"
-        ["/task" "/think" "/tree"]
+(check "prefix /t matches task, theme, think, tree (sorted)"
+        ["/task" "/theme" "/think" "/tree"]
         (mapv :name (cmds/match-commands "t")))
 (check "alias /new matches clear with matched alias"
         [{:matched "/new" :name "/clear"}]

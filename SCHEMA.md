@@ -122,7 +122,7 @@ dirge's issue_db shape, faraday-ified: a task points at a scope, and `task start
       scope_id   text,                          -- where the work happens; hooks resolve from here
       title      text not null,
       body       text not null default '',
-      status     text not null default 'open',  -- open | in_progress | blocked | done | cancelled
+      status     text not null default 'open',  -- open | in_progress | blocked | backlog | done | cancelled
       priority   text not null default 'normal',-- high | normal | low
       epic_id    text,                          -- self-ref; an epic is a task with children
       manifest   text,                          -- optional EDN loop-manifest override for this task

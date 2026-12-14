@@ -106,3 +106,59 @@
                                       (assoc row :provider pid)))
                                   (catalog-rows entry)))
                           catalog)))))
+
+;; -- the listing verdicts (ported from nodecode's check-model-offered /
+;; check-model-id: a pick is where an id is committed, and a session pinned to
+;; one its lane does not serve spends every later turn on the provider's 404) --
+
+(defn listable?
+  "A cfg can be asked for its listing: it names a base-url to GET /models from.
+  A provider with no address is not a failure, it simply has no verdict."
+  [cfg]
+  (boolean (seq (:base-url cfg))))
+
+(defn check-offered
+  "The verdict on a picked model against the ids a provider's own listing
+  offers: nil when the id is offered, when it is declared under the provider's
+  own :models, or when the listing offered nothing at all — a failed or empty
+  listing is no verdict, never a refusal. Else the refusal naming the ids the
+  listing does offer, the first 12 sorted and the rest counted."
+  [ids model & [declared]]
+  (let [ids (vec ids)
+        shown (sort ids)]
+    (when (and (seq ids)
+               (not (contains? (set ids) model))
+               (not (contains? (set (vec declared)) model)))
+      (str "the server lists no model " (pr-str model)
+           "; pick one it lists: " (str/join ", " (take 12 shown))
+           (when (> (count shown) 12) (str " and " (- (count shown) 12) " more"))))))
+
+(defn display-name-candidates
+  "The ids whose display name IS the given string, from a server's listing rows
+  and from the models.dev catalog. A name is never translated into an id: a
+  reseller can use another namespace and one name can describe several ids, so
+  the refusal names the candidates and lets the operator pick."
+  [rows catalog model]
+  (let [m (str model)
+        from-rows (keep (fn [r]
+                          (when (= m (str (or (:name r) (get r "name"))))
+                            (:id r)))
+                        rows)
+        from-catalog (keep (fn [[_pid entry]]
+                             (keep (fn [[id row]]
+                                     (when (= m (str (or (get row "name") (:name row))))
+                                       id))
+                                   (get entry "models")))
+                           catalog)]
+    (vec (sort (distinct (concat from-rows from-catalog))))))
+
+(defn check-model-id
+  "A picked model id, or the refusal when it is not one: an empty id, or a
+  string some listing row or catalog entry names as a display name. An unlisted
+  private id stays legal — nothing here invents a verdict."
+  [model rows catalog]
+  (or (when (str/blank? (str model))
+        "the model id must be a non-empty string")
+      (when-let [cands (seq (display-name-candidates rows catalog model))]
+        (str (pr-str model) " is a display name, not a model id;"
+             " pick an explicit id: " (str/join ", " cands)))))

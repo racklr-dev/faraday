@@ -226,6 +226,22 @@
              "\n… [truncated — use outline / read_file / grep for the part you need]"))
       s)))
 
+(defn done->text
+  "The answer text of a :done value: a string passes through; a map yields its
+  text field (:done/:text/:answer/:content, recursing once), a vector its
+  joined strings. Never pr-str: printing the structure escapes newlines and
+  quotes, and the TUI's markdown render then sees one flat line with no
+  formatting left to style."
+  [d]
+  (cond
+    (string? d) d
+    (map? d) (or (done->text (first (keep (fn [k] (when-let [v (get d k)]
+                                                    (when (string? v) v))
+                                             [:done :text :answer :content]))))
+                 (pr-str d))
+    (vector? d) (str/join "\n" (keep (fn [x] (when (string? x) x)) d))
+    :else (pr-str d)))
+
 (defn- force-final-answer!
   "The turn budget ran out or the agent stalled: make one more model call that is
   forbidden to use tools, and record its answer. The transcript never ends on a

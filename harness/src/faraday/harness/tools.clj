@@ -9,10 +9,13 @@
             [faraday.harness.scan :as scan]
             [faraday.harness.skill :as skill]
             [faraday.cells.loader :as cell-loader]
+            [faraday.harness.paren :as paren]
             [faraday.ensemble :as ensemble]
             [faraday.mycelium :as fm]
             [mycelium.core :as myc]
             [clojure.string :as str]))
+
+(declare paren-repair-note)
 
 (defn find-root
   "Walk up from `start` to the nearest directory with .faraday/harness.db; if
@@ -217,6 +220,28 @@
     (catch Exception e
       (assoc (err (str "read_file failed: " (or (ex-message e) "?"))) :progress? false))))
 
+(defn- paren-repair-note
+  "The clj-paren-repair hook, run in-process on every successful .clj/.cljc/
+  .cljs/.edn edit (faraday.harness.paren/repair-file!). Returns a suffix for
+  the tool result, or nil when the file is balanced or not Clojure source. A
+  repair that still does not parse is reported as a warning so the model sees
+  the broken file immediately instead of at the next require."
+  [path]
+  (when (paren/clj-file? path)
+    (try
+      (let [r (paren/repair-file! path)]
+        (cond
+          (and (:changed? r) (:parses? r))
+          (str " | clj-paren-repair: " (:message r) " — file now parses")
+          (:changed? r)
+          (str " | clj-paren-repair WARNING: " (:message r)
+               " but the file still does not parse — check the edit")
+          (not (:parses? r))
+          (str " | clj-paren-repair WARNING: " (:message r))
+          :else nil))
+      (catch Exception e
+        (str " | clj-paren-repair: hook error " (or (ex-message e) "?"))))))
+
 (defn edit-file
   "edit_file: replace the one exact occurrence of :old in the file at :path
   with :new. Errors when :old is absent or matches more than once."
@@ -234,7 +259,9 @@
             (zero? n) (assoc (err (str "edit_file: old text not found in " path)) :progress? false)
             (> n 1) (assoc (err (str "edit_file: old text matches " n " times — make it more specific")) :progress? false)
             :else (do (spit f (.replace content old new))
-                      (assoc (ok (str "replaced 1 occurrence in " path)) :progress? true))))))
+                      (assoc (ok (str "replaced 1 occurrence in " path
+                                      (or (paren-repair-note path) "")))
+                          :progress? true))))))
     (catch Exception e
       (assoc (err (str "edit_file failed: " (or (ex-message e) "?"))) :progress? false))))
 
@@ -247,7 +274,9 @@
           content (str (:content args))]
       (when-let [parent (.getParentFile f)] (.mkdirs parent))
       (spit f content)
-      (assoc (ok (str "wrote " (.length f) " bytes to " path)) :progress? true))
+      (assoc (ok (str "wrote " (.length f) " bytes to " path
+                      (or (paren-repair-note path) "")))
+        :progress? true))
     (catch Exception e
       (assoc (err (str "write_file failed: " (or (ex-message e) "?"))) :progress? false))))
 

@@ -7,7 +7,7 @@
 
 (def task-board-statuses
   "The canonical board columns, in order, for /board and the boot context."
-  ["open" "in_progress" "blocked" "done" "cancelled"])
+  ["open" "in_progress" "blocked" "backlog" "done" "cancelled"])
 
 (defn parse-task-line
   "Parse the /task rest text into {:sub .. :positional [..] :flags {..}}.

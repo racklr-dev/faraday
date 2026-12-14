@@ -25,9 +25,11 @@
    {:name "gateway" :summary "manage the web gateway as a user service (on/off/restart/status)"}])
 
 (defn command-names
-  "The ordered command names."
+  "The ordered command names. Total: a non-map command, or one without a
+  string :name, is skipped rather than contributing a nil."
   [cmds]
-  (mapv :name cmds))
+  (into [] (keep (fn [c] (when (and (map? c) (string? (:name c))) (:name c)))
+                 (if (sequential? cmds) cmds []))))
 
 (defn help-text
   "Generate the --help text from `commands`: one 'name — summary' line per

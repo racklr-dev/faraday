@@ -18,3 +18,20 @@ Feature: Taskboard (the board tools)
     When I add a task titled retire the old pool
     When I mark the task done
     Then the task status is done
+
+    @covered-by faraday.harness/task-set-status!
+  Scenario: a task can be blocked (the open-issues gate reads it)
+    Given a fresh policy context
+    Given a taskboard at a temporary path
+    When I add a task titled retire the old pool
+    When I mark the task blocked
+    Then the task status is blocked
+
+    @covered-by faraday.harness/migrate-stale-tasks!
+  Scenario: a stale open task migrates to backlog
+    Given a fresh policy context
+    Given a taskboard at a temporary path
+    When I add a task titled retire the old pool
+    When I age the task 20 days
+    When I migrate stale tasks
+    Then the task status is backlog

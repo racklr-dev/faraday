@@ -28,5 +28,6 @@
   "Whether an exec result r {:exit :stdout :stderr} is an egress denial: a
   non-zero exit whose output carries a network-failure signature. Pure."
   [r]
-  (and (not (zero? (:exit r)))
-       (re-find network-fail-re (str (:stdout r) " " (:stderr r)))))
+  (let [exit (:exit r)]
+    (and (number? exit) (not (zero? exit))
+         (re-find network-fail-re (str (:stdout r) " " (:stderr r))))))

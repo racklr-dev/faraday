@@ -549,6 +549,31 @@
                [(when manifest (pr-str manifest)) (now) task-id])
     (task h task-id)))
 
+;; -- migration: stale open/in_progress tasks -> backlog -----------------------
+
+(defn migrate-stale-tasks!
+  "Move open/in_progress tasks idle at least `days` (default 14) into the
+  `backlog` column, so a stale task stops riding the active board without
+  losing its history (done/cancelled stay terminal; blocked is not stale).
+  Idempotent: re-running only touches tasks still idle past the threshold.
+  Returns the moved task ids."
+  ([h project-id] (migrate-stale-tasks! h project-id 14))
+  ([h project-id days]
+   (locking (:lock h)
+     (let [conn (:conn h)
+           cutoff (-> (java.time.Instant/now)
+                      (.minus (java.time.Duration/ofDays days))
+                      .toString)
+           stale (->> (sql/query conn "select id, updated_at from tasks where project_id = ? and status in ('open','in_progress')" [project-id])
+                      (filter (fn [r] (let [u (str (:updated_at r))]
+                                        (and (pos? (count u))
+                                             (not (pos? (.compareTo u cutoff)))))))
+                      (mapv :id))]
+       (when (seq stale)
+         (doseq [id stale]
+           (sql/query conn "update tasks set status = 'backlog', updated_at = ? where id = ?" [(now) id])))
+       stale))))
+
 ;; -- supervisor_runs: the supervisor's honesty ledger -------------------------
 
 (defn record-supervisor-run!

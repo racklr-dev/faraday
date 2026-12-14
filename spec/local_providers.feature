@@ -78,3 +78,27 @@ Feature: Local endpoints and the model catalog — qwen, vllm/llama.cpp on ROCm,
     And a local provider cfg with base-url "http://127.0.0.1:18742/v1"
     When I discover the local models
     Then the discovered models are ["qwen4-35b-a3b"]
+
+    @covered-by faraday.harness.models/check-offered
+  Scenario: a picked id the listing does not offer is refused by name
+    Given the served models ["halo/qwen4"]
+    When I check the offered model "halo/qwen3"
+    Then the offered check refuses naming "halo/qwen4"
+
+    @covered-by faraday.harness.models/check-offered
+  Scenario: an empty listing is no verdict, never a refusal
+    Given the served models []
+    When I check the offered model "anything"
+    Then the offered check passes
+
+    @covered-by faraday.harness.models/check-model-id
+  Scenario: a display name is never translated into an id
+    Given the catalog names "Qwen Plus" for alibaba qwen-plus
+    When I check the model id "Qwen Plus"
+    Then the model-id check refuses naming "qwen-plus"
+
+    @covered-by faraday.harness.config/provider-key-for-url
+  Scenario: a keyed endpoint's key comes from the provider block that names it
+    Given the settings provider halo at base-url "https://stryx.tail1cf115.ts.net/v1"
+    When I resolve the key for that url
+    Then the key is the halo key

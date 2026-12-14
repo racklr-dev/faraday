@@ -218,7 +218,7 @@
         hd (open-db root)
         p (current-project hd root)
         tasks (h/task-list hd (:id p))]
-    (doseq [status ["open" "in_progress" "blocked" "done" "cancelled"]]
+    (doseq [status ["open" "in_progress" "blocked" "backlog" "done" "cancelled"]]
       (let [ts (filter #(= status (:status %)) tasks)]
         (println (str status " (" (count ts) ")"))
         (doseq [t ts]
@@ -333,8 +333,10 @@
 ;; -- models -------------------------------------------------------------------
 
 (def ^:private models-spec
-  [["-p" "--provider NAME" "a models.dev provider id, a search pattern, or local"]
-   ["-u" "--base-url URL" "live /models discovery from a running local server"]])
+  [["-p" "--provider NAME" "a configured alias, a models.dev provider id, a search pattern, or local"]
+   ["-u" "--base-url URL" "live /models discovery from a running server"]
+   ["-m" "--model ID" "with -u/-p: the verdict on this id against the listing"]
+   ["-k" "--api-key KEY" "the key the listing endpoint requires"]])
 
 (def ^:private catalog-cache
   "The models.dev catalog cache: https://models.dev/api.json, refetched on
@@ -363,31 +365,65 @@
        (when-let [o (:output-cost r)] (str "  $" o "/M out"))
        (when (:tool-call r) "  tools")))
 
+(defn- print-listing
+  "One served id per line, then the verdict on --model when one was given."
+  [url ms model]
+  (if (seq ms)
+    (do (doseq [m ms] (println m))
+        (when-let [bad (and model (models/check-offered ms model))]
+          (println (str "faraday: " bad))))
+    (println (str "the server at " url " serves no models"))))
+
 (defn- cmd-models [args]
   (let [{:keys [positional flags]} (parse-args models-spec args)
         provider (or (flag flags :provider) (first positional))
-        base-url (flag flags :base-url)]
+        base-url (flag flags :base-url)
+        model (flag flags :model)
+        key (flag flags :api-key)
+        settings (config/load-config {})]
     (cond
-      ;; live discovery: what is the running local server serving?
+      ;; live discovery: what is the server serving? A keyed endpoint — a tailnet
+      ;; service — gets the key its provider block declares, so enumeration works
+      ;; there instead of answering 401.
       (or base-url (= provider "local"))
-      (let [cfg {:provider :local
-                 :base-url (or base-url
-                               (get-in (config/load-config {}) [:providers :local :base-url])
-                               "http://localhost:8000/v1")}
-            ms (llm/local-models cfg)]
-        (if (seq ms)
-          (doseq [m ms] (println m))
-          (println (str "the server at " (:base-url cfg) " serves no models"))))
+      (let [url (or base-url
+                    (get-in settings [:providers :local :base-url])
+                    "http://localhost:8000/v1")
+            ms (llm/local-models {:provider :local
+                                  :base-url url
+                                  :api-key (or key (config/provider-key-for-url url))})]
+        (if-let [bad (and model (models/check-model-id model ms nil))]
+          (println (str "faraday: " bad))
+          (print-listing url ms model)))
 
-      ;; a provider id lists its models; anything else searches the catalog
+      ;; a configured alias enumerates its own listing — the lane's own word;
+      ;; a models.dev provider id lists its models; anything else searches
       provider
-      (let [catalog (fetch-catalog)
-            rows (if (contains? catalog provider)
-                   (models/catalog-rows (get catalog provider))
-                   (models/catalog-search catalog provider))]
-        (if (seq rows)
-          (doseq [r rows] (println (catalog-line r)))
-          (println (str "no models match " provider))))
+      (let [entry (get-in settings [:providers (keyword provider)])
+            url (:base-url entry)
+            catalog (fetch-catalog)
+            live (when (models/listable? {:base-url url})
+                   (try (llm/local-models {:base-url url
+                                           :api-key (or key (config/provider-key-for-url url))})
+                        (catch Exception e
+                          (println (str "faraday: listing " url " failed: " (ex-message e)))
+                          nil)))]
+        (cond
+          ;; the server answered: its ids are the answer, empty included
+          (some? live)
+          (print-listing url live model)
+
+          (contains? catalog provider)
+          (let [rows (models/catalog-rows (get catalog provider))]
+            (if (seq rows)
+              (doseq [r rows] (println (catalog-line r)))
+              (println (str "no models match " provider))))
+
+          :else
+          (let [rows (models/catalog-search catalog provider)]
+            (if (seq rows)
+              (doseq [r rows] (println (catalog-line r)))
+              (println (str "no models match " provider))))))
 
       ;; no provider: the provider landscape
       :else

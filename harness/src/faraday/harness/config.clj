@@ -190,6 +190,27 @@
         (token-helper-key (str/trim (subs s 1)))
         s))))
 
+(declare provider-key)
+
+(defn provider-key-for-url
+  "The key a base-url's provider block declares: the alias whose entry names
+  that base-url, resolved through the same precedence as resolve-provider
+  (inline :api-key, then its :api-key-env, then the settings/auth key). nil
+  when no block names the url — a keyless server needs no key. This is what
+  lets `faraday models -u <url>` enumerate a keyed endpoint such as a tailnet
+  service instead of answering 401."
+  ([base-url] (provider-key-for-url (read-json-map (settings-file))
+                                    (read-json-map (nodecode-auth-file))
+                                    base-url))
+  ([settings auth base-url]
+   (let [want (str base-url)
+         alias (some (fn [[a e]]
+                       (when (= want (str (or (:base-url e) (:base_url e))))
+                         a))
+                     (:providers settings))]
+     (when alias
+       (provider-key alias (get-in settings [:providers alias]) settings auth nil)))))
+
 (defn- provider-key
   "Resolve an api key for a provider alias, from that provider alone. opts
   :api-key wins; then FARADAY_LLM_API_KEY/KEY, the operator's own override; then

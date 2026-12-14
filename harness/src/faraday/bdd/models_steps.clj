@@ -78,4 +78,24 @@
    [#"^When I discover the local models$"
     (fn [] (let [c (:cfg @ctx) b (:stub-body @ctx)] (swap! ctx assoc :discovered (with-redefs [llm/curl-get-url (fn [_u & _h] b)] (llm/local-models c))) true))]
    [#"^Then the discovered models are (.+)$"
-    (fn [s] (assert! (= (edn-vec s) (:discovered @ctx)) (str "discovered: " (pr-str (:discovered @ctx)))))]])
+    (fn [s] (assert! (= (edn-vec s) (:discovered @ctx)) (str "discovered: " (pr-str (:discovered @ctx)))))]
+   ;; -- the listing verdicts (nodecode's check-model-offered / check-model-id);
+   ;; the served ids ride the feature's existing :served Given -------------------
+   [#"^When I check the offered model \"([^\"]+)\"$"
+    (fn [s] (swap! ctx assoc :verdict (lm/check-offered (:served @ctx) s)) true)]
+   [#"^Then the offered check refuses naming \"([^\"]+)\"$"
+    (fn [s] (let [v (:verdict @ctx)] (assert! (string? v) (str "the check passed; served=" (pr-str (:served @ctx)))) (assert! (.contains v s) (str "refusal: " v))))]
+   [#"^Then the offered check passes$"
+    (fn [] (assert! (nil? (:verdict @ctx)) (str "refusal: " (pr-str (:verdict @ctx)))))]
+   [#"^Given the catalog names \"([^\"]+)\" for ([^ ]+) ([^ ]+)$"
+    (fn [name pid id] (swap! ctx assoc :catalog {pid {"models" {id {"name" name}}}}) true)]
+   [#"^When I check the model id \"([^\"]+)\"$"
+    (fn [s] (swap! ctx assoc :mid (lm/check-model-id s nil (:catalog @ctx))) true)]
+   [#"^Then the model-id check refuses naming \"([^\"]+)\"$"
+    (fn [s] (let [v (:mid @ctx)] (assert! (string? v) "the check passed") (assert! (.contains v s) (str "refusal: " v))))]
+   [#"^Given the settings provider ([^ ]+) at base-url \"([^\"]+)\"$"
+    (fn [alias url] (swap! ctx assoc :settings {:providers {(keyword alias) {:base-url url :api-key-env "HALO_API_KEY"}}} :url url) true)]
+   [#"^When I resolve the key for that url$"
+    (fn [] (swap! ctx assoc :key (cfg/provider-key-for-url (:settings @ctx) {:api-keys {:halo {:key "halo-key"}}} (:url @ctx))) true)]
+   [#"^Then the key is the halo key$"
+    (fn [] (assert! (= "halo-key" (:key @ctx)) (str "key: " (pr-str (:key @ctx)))))]])

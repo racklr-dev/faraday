@@ -34,7 +34,7 @@
   [argv]
   (reduce (fn [n arg] (+ n (alength (.getBytes ^String (str arg) "UTF-8")))) 0 argv))
 
-(defn- oversized-argv-guard
+(defn oversized-argv-guard
   "Guidance message when an argv carries a huge inline payload (the E2BIG
   failure mode), else nil. Refuses before spawn so a giant inline string can
   never reach ARG_MAX and fail the exec."

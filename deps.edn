@@ -5,4 +5,7 @@
           :main-opts ["-m" "faraday.console.main"]}
 
   :harness {:extra-deps {racklr-dev/faraday-harness {:local/root "harness"}}
-            :main-opts ["-m" "faraday.harness.main"]}}}
+            :main-opts ["-m" "faraday.harness.main"]}
+
+  :cells {:extra-deps {racklr-dev/faraday-cells {:local/root "cells"}}
+           :main-opts ["-m" "faraday.cells.cli"]}}}

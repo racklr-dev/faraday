@@ -114,7 +114,17 @@
   falls back to disobedience-note. Pure over the parsed action + raw reply."
   [action resp]
   (cond
-    (and action (:done action)) (let [d (:done action)] (if (string? d) d (pr-str d)))
+    (and action (:done action)) (let [d (:done action)]
+                                  ;; unwrap a structured :done to its text,
+                                  ;; never pr-str it (that flattens the
+                                  ;; markdown into one unstyled line)
+                                  (cond
+                                    (string? d) d
+                                    (map? d) (or (some (fn [k] (when (string? (get d k)) (get d k)))
+                                                       [:done :text :answer :content])
+                                                 (pr-str d))
+                                    (vector? d) (str/join "\n" (keep string? d))
+                                    :else (pr-str d)))
     (or (:tool-call action) (:tool-calls action)) nil
     (and (string? resp) (seq (str/trim resp))) (str/trim resp)
     :else nil))

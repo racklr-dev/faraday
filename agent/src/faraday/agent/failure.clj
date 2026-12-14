@@ -35,7 +35,10 @@
   `threshold` (fires at 3, re-arms at 6, 9, ...), so the model is nudged once
   per threshold of failures rather than once per errored call."
   [streak threshold]
-  (and (pos? streak) (zero? (mod streak threshold))))
+  (let [streak (if (number? streak) streak 0)
+        threshold (if (number? threshold) threshold 0)]
+    ;; a zero (or non-numeric) threshold cannot fire: mod by it is undefined.
+    (and (pos? streak) (pos? threshold) (zero? (mod streak threshold)))))
 
 (defn reflection-nudge
   "The recovery-checkpoint message (dirge's 'recovery checkpoint'): name the

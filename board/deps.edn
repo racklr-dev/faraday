@@ -10,6 +10,9 @@
         {:local/root "../agent"}
 
         ;; glimmer-tui brings jolt-lang/glimmer (the reactive core: ratom) and
-        ;; the widget vocabulary the view projections speak.
+        ;; the widget vocabulary the view projections speak. Pinned by sha exactly
+        ;; as harness/deps.edn pins it: two declarations of one lib in disagreeing
+        ;; forms make jolt.deps pick a winner and warn on every run.
         racklr-dev/glimmer-tui
-        {:local/root "../../glimmer-tui"}}}
+        {:git/url "https://github.com/racklr-dev/glimmer-tui"
+         :git/sha "fe9b0c8bf77ec72678e84528f281e4296050e725"}}}
