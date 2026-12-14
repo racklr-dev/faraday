@@ -14,7 +14,7 @@ result
 result-*
 
 # clj-kondo lint cache
-.clj-kondo/.cache/
+.clj-kondo/.cache
 PLAN.md
 
 # writ verification cache
