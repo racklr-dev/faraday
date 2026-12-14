@@ -42,6 +42,9 @@
             [faraday.harness.dialog-updates :as dialog-updates]
             [faraday.harness.history-updates :as history-updates]
             [faraday.harness.transcript-effects :as transcript-effects]
+            [faraday.harness.turn-guard :as turn-guard]
+            [faraday.harness.turn-stream :as turn-stream]
+            [faraday.harness.turn-persist :as turn-persist]
             [faraday.harness.cells :as cells]
             [faraday.harness.self :as self]
             [faraday.harness.loop :as loop]
@@ -317,6 +320,23 @@
                                     [])
                        :busy? false :error nil :redo [] :thinking nil :answer nil :eval nil})
         interrupt (atom false)
+        turn-guard
+        ;; The turn's tool-call gate lives in faraday.harness.turn-guard; build
+        ;; it over the classify seam so the guard layer lifts out of the
+        ;; session unchanged.
+        (turn-guard/make-turn-guard {:classify classify})
+        turn-stream
+        ;; The turn's event handlers live in faraday.harness.turn-stream; build
+        ;; them over the chat state atom so the stream layer lifts out of the
+        ;; session unchanged.
+        (turn-stream/make-turn-stream {:state state})
+        turn-persist
+        ;; What a turn leaves behind lives in faraday.harness.turn-persist;
+        ;; build it over the state atom, the store seam, the thread ref and
+        ;; the reflect seam so the persistence layer lifts out unchanged.
+        (turn-persist/make-turn-persist
+          {:state state :stores stores :thread-ref thread-id
+           :reflect reflect :deref-thread deref-thread})
         send! (fn [text]
                 (let [text (str/trim (str text))]
                   (when (and (seq text) (not (:busy? @state)))
@@ -330,20 +350,9 @@
                       (swap! state assoc :busy? true :error nil :messages es :redo [])
                       (future
                         (binding [turn/*interrupt* interrupt
-                                  turn/*on-event* (fn [item]
-                                    (swap! state stream/fold item)
-                                    ;; one glance at the end of a turn: the
-                                    ;; answer or the fault notifies the desktop;
-                                    ;; chunks and tool calls stay silent (and the
-                                    ;; seam is a no-op off a tty, so headless and
-                                    ;; web never notify)
-                                    (term/notify-event! item))
-                                  turn/*on-delta* (fn [d]
-                                                   (doseq [e (stream/delta-events d)]
-                                                     (turn/*on-event* e)))
-                                  turn/*on-eval* (fn [line]
-                                                   (when line
-                                                     (turn/*on-event* (stream/text-chunk line))))]
+                                  turn/*on-event* (:on-event turn-stream)
+                                  turn/*on-delta* (:on-delta turn-stream)
+                                  turn/*on-eval* (:on-eval turn-stream)]
                           (turn/run-turn! {:call call :rescue-call rescue-call :exec exec :system system
                                       :max-turns max-turns :max-stall max-stall
                                       :interrupt interrupt
@@ -352,50 +361,13 @@
                                       :crash-dir (some-> stores :dir)
                                       :on-compress! (fn [_] (reset! compressed? true))
                                       :cfg cfg :memory memory :hooks hooks :summarize summarize
-                                      :guard (fn [tc entries]
-                                               (or (when classify (guard/verdict tc entries))
-                                                   (when classify
-                                                     (let [name (str (:name tc))
-                                                           text (cond
-                                                                  (contains? #{"run_shell" "shell" "exec"} name)
-                                                                  (str/join " " (map str (get-in tc [:args :argv])))
-                                                                  (re-matches #"run_[a-z0-9-]+" name)
-                                                                  (str (get-in tc [:args :code]))
-                                                                  :else nil)]
-                                                       (when text
-                                                         (when-let [p (classify text)]
-                                                           (cond
-                                                             (>= (:dangerous p) 0.5)
-                                                             (str "Blocked (flash): dangerous — " (format "%.0f%%" (* 100 (:dangerous p))) ".")
-                                                             (and (>= (:mutating p) 0.5) (not (guard/claimed? entries)))
-                                                             (str "Requires a claimed task (flash: mutating — " (format "%.0f%%" (* 100 (:mutating p))) ").")
-                                                             :else nil)))))))}
+                                      :guard (:guard turn-guard)}
 
                                      state es)
-                        (swap! state assoc :thinking nil :answer nil :eval nil))
-                        ;; learn-from-hangup: a faulted/stalled turn distills one
-                        ;; lesson (with the operator's guidance in the transcript)
-                        ;; into a standing cell, so the wall is paid for once.
-                        (when (and reflect (:error @state))
-                          (reflect (take-last 8 (:messages @state))))
-                        (when (and stores thread-id)
-                          (try
-                            (let [tid (deref-thread thread-id)
-                                  msgs (:messages @state)]
-                              ;; append only this turn's entries to the current
-                              ;; thread's ledger, then checkpoint the full
-                              ;; transcript (the checkpoint wins on resume)
-                              (session/persist! stores tid msgs
-                                               :from from
-                                               :parent-id (session/parent-of stores tid))
-                              ;; M5: compaction fired -> rotate the thread id and
-                              ;; record the parent chain as a ledger event
-                              (when @compressed?
-                                (let [new-id (session/rotate! stores tid)]
-                                  (when (instance? clojure.lang.IDeref thread-id)
-                                    (reset! thread-id new-id))
-                                  (session/checkpoint! stores new-id msgs))))
-                            (catch Exception _ nil))))))))]
+                        ;; What the turn leaves behind — the cleared turn
+                        ;; fields, the hangup lesson and the ledger — lives in
+                        ;; faraday.harness.turn-persist.
+                        ((:after-turn! turn-persist) from compressed?)))))))]
     {:state state :send! send! :interrupt! (fn [] (reset! interrupt true))}))
 
 
