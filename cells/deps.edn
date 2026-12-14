@@ -1,2 +1,24 @@
-{:paths ["src" "test"]
- :deps {}}
+{:paths ["src" "test" "../mycelium/vendor/spec-alpha"]
+
+ ;; The taskboard cell now carries the tight integration (writ spec, mycelium
+ ;; flow, warden resilience); the cell loader loads its src, so these must be
+ ;; on faraday/cells' classpath for the integrated cell to load. Pinned at the
+ ;; full shas the cell repo itself pins.
+ :deps {io.github.jlt-commons/warden
+        {:git/url "https://github.com/jlt-commons/warden.git"
+         :git/sha "ebdb2b76a3e58bb9e868db55aaf290e85271d8f3"}
+
+        mycelium-clj/mycelium
+        {:git/url "https://github.com/mycelium-clj/mycelium.git"
+         :git/sha "0d826da956ea4c601cb7c0b1c2f937f7c5fa1939"}
+
+        jolt-lang/time
+        {:git/url "https://github.com/jolt-lang/time.git"
+         :git/tag "v0.0.19"
+         :git/sha "5104b050e331ff4fadd7488c958bf121ca5c91d9"}
+
+        jlt-commons/writ
+        {:git/url "https://github.com/jlt-commons/writ.git"
+         :git/sha "c3f5a6328504288e2282cda76ccdb652a0b7644c"}
+
+        org.clojure/test.check {:mvn/version "1.1.1"}}}
