@@ -31,21 +31,24 @@
   [root & {:keys [agents once? sleep-ms status idle-exits? stop?]
            :or {agents 1 sleep-ms 5000 status "open" idle-exits? true}}]
   (let [hd (h/new-harness {:path (str root "/.faraday/harness.db")})
-        queue (atom (mapv :id (h/task-list hd nil :status status)))
+        proj (h/project-by-root hd root)
+        queue (atom (mapv :id (h/task-list hd (:id proj) :status status)))
         results (atom [])
         tenders (mapv
                  (fn [i]
                    (future
                      (loop []
-                       (let [id (swap! queue (fn [q] (when (seq q) (let [f (first q)] (pop q) f))))]
+                       (let [taken (atom nil)]
+                         (swap! queue (fn [q] (when (seq q) (reset! taken (first q)) (subvec q 1))))
+                         (let [id @taken]
                          (cond
                            id (do (swap! results conj (tend-one! root id (str "tender-" i)))
                                   (recur))
                            (and (not once?) (not (stop?)) (or (seq @queue) (not idle-exits?)))
                            (do (Thread/sleep sleep-ms)
-                               (reset! queue (mapv :id (h/task-list hd nil :status status)))
+                               (reset! queue (mapv :id (h/task-list hd (:id proj) :status status)))
                                (recur))
-                           :else nil)))))
+                           :else nil))))))
                  (range agents))]
     (doseq [f tenders] @f)
     {:tended (count @results) :results @results}))
