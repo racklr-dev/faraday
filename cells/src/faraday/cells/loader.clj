@@ -12,6 +12,7 @@
   (:require [clojure.java.io :as io]
             [clojure.string :as str]
             [faraday.cells :as cells]
+            [clojure.edn :as edn]
             [faraday.cells.loader-plan :as plan])
   (:import [java.io File]))
 
@@ -64,6 +65,14 @@
       (fn [_args] (@v))
       (fn [args] (@v args)))))
 
+(defn- manifest-hooks
+  "A cell's :hooks from its deps.edn :faraday/cell manifest, or []. Pure read;\n  a missing/unreadable manifest yields [] so boot never trips over hooks."
+  [store-root name]
+  (try (let [d (cells/cell-dir store-root name)
+             m (-> (io/file d "deps.edn") slurp edn/read-string :faraday/cell)]
+         (vec (:hooks m)))
+       (catch Exception _ [])))
+
 (defn- register-cell!
   "Load one planned cell: load its src files, resolve every tool's exec, and
   store the cell in the registry. Returns the cell name. Throws when the
@@ -83,8 +92,15 @@
                                                {:tool t})))
                              (assoc (plan/tool-spec-for name t) :exec (wrap-exec v))))
                          tools)]
-      (swap! registry assoc name {:cell name :tools resolved})
+      (swap! registry assoc name {:cell name :tools resolved :hooks (manifest-hooks store-root name)})
       name)))
+
+(defn cell-hooks
+  "Every registered cell's :hooks (from their manifests), flattened. The boot
+  seam registers these into the hook store harness-side (the loader can't reach
+  it — cells doesn't depend on harness)."
+  []
+  (mapcat :hooks (vals @registry)))
 
 (defn boot-load!
   "The boot seam: reset the registry, plan over the store's cells, and

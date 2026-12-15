@@ -229,6 +229,12 @@
                          @hd)
                 (try (h/project-by-root @hd proj-root) (catch Exception _ nil)))
         board-ready? (boolean board)
+        _ (when board
+            (try
+              (when-let [rs (some #(when (= 1 (:is_root %)) %) (h/scope-list @hd (:id board)))]
+                (doseq [hk (cell-loader/cell-hooks)]
+                  (h/hook-add! @hd (assoc hk :project-id (:id board) :scope-id (:id rs)))))
+              (catch Exception _ nil)))
         active-tasks (when board
                        (try
                          (let [ts (h/task-list @hd (:id board))
