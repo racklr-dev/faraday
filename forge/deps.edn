@@ -1,0 +1,4 @@
+{:paths ["src" "test"]
+
+ :deps {racklr-dev/faraday-harness {:local/root "../harness"}
+        racklr-dev/faraday-cells {:local/root "../cells"}}}

@@ -1,7 +1,7 @@
 JOLT ?= /home/jm/.local/bin/jolt
 KONDO ?= /home/jm/.local/bin/clj-kondo
 SPEC_DIR := spec
-MODULES := core rap agent ensemble fanout ledger memo memory thread harness console calculus contracts board cells
+MODULES := core rap agent ensemble fanout ledger memo memory thread harness console calculus contracts board cells forge
 
 .PHONY: spec check triangulate test ci deps clean kondo
 
@@ -30,6 +30,8 @@ triangulate: kondo
 # The unit/integration tests (the hermetic core: policy, mw, turn, chat,
 # recall, self). Run from each module so its own deps.edn resolves.
 test: kondo
+	cd forge && $(JOLT) run test/faraday/forge/repo_test.clj
+	cd forge && $(JOLT) run test/faraday/forge/grow_test.clj
 	cd agent && $(JOLT) run test/faraday/policy_test.clj
 	cd cells && $(JOLT) run test/faraday/cells_test.clj
 	cd cells && $(JOLT) run test/faraday/cells_step_test.clj
