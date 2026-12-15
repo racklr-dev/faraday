@@ -7,7 +7,7 @@
  ;; mycelium/resilience.clj, off the run-workflow critical path.
  :deps {mycelium-clj/mycelium
         {:git/url "https://github.com/mycelium-clj/mycelium.git"
-         :git/sha "0d826da956ea4c601cb7c0b1c2f937f7c5fa1939"}
+         :git/sha "74321879d124edc3df9d0d68df13b73096dc345e"}
 
         jolt-lang/time
         {:git/url "https://github.com/jolt-lang/time.git"

@@ -13,7 +13,12 @@
  ;; test.check powers the property suite in test/faraday/llm_stream_props.clj:
  ;; the stream reassembly fold is pinned as a quantified invariant (content =
  ;; concat of every delta) rather than just the fixed SSE fixture.
- :deps {org.clojure/test.check {:mvn/version "1.1.1"}
+ :deps {io.github.jolt-lang/otel {:git/tag "v0.3.1" :git/sha "26dadb2"}
+
+        org.clojure/tools.logging {:git/url "https://github.com/jolt-lang/logging"
+                                   :git/sha "35b73131991336d6d008078016f2f87497fa713d"}
+
+        org.clojure/test.check {:mvn/version "1.1.1"}
 
         org.clojure/tools.cli {:mvn/version "1.0.219"}
 
@@ -22,15 +27,16 @@
         io.defsquare/scenari {:mvn/version "2.0.2"}
 
         racklr-dev/jolt-markdown
-        {:local/root "../../jolt-markdown"}
+        {:git/url "https://github.com/racklr-dev/jolt-markdown"
+         :git/sha "29e725701d23160689e0ad0c6acbee9a24187de9"}
 
         racklr-dev/tbd
         {:git/url "https://github.com/racklr-dev/tbd"
-         :git/sha "d4fba9380e02064b3cd9b3918493b414b2e3d114"}
+         :git/sha "c19350d92755ed29fcae63141be0f611a9da006f"}
 
         jlt-commons/writ
         {:git/url "https://github.com/jlt-commons/writ"
-         :git/sha "c3f5a6328504288e2282cda76ccdb652a0b7644c"}
+         :git/sha "1a6fb040574d9d96b49431d08abfca7feb863403"}
 
         jolt-lang/db
         {:git/url "https://github.com/jolt-lang/db"
@@ -38,7 +44,7 @@
 
         racklr-dev/glimmer-tui
         {:git/url "https://github.com/racklr-dev/glimmer-tui"
-         :git/sha "fe9b0c8bf77ec72678e84528f281e4296050e725"}
+         :git/sha "c86b3ca92d918034b1ea157c1c2516247575b977"}
 
         racklr-dev/faraday-agent
         {:local/root "../agent"}
@@ -75,7 +81,7 @@
 
         racklr-dev/jolt-sandbox
         {:git/url "https://github.com/racklr-dev/jolt-sandbox"
-         :git/sha "604cd7513a13c96b3b682efe2f0690567a655e72"}
+         :git/sha "bce30d7cb79809472507983d01a18f67d25bc481"}
 
         jolt-lang/jolt-pty
         {:git/url "https://github.com/racklr-dev/jolt-pty"

@@ -10,7 +10,7 @@
 
         mycelium-clj/mycelium
         {:git/url "https://github.com/mycelium-clj/mycelium.git"
-         :git/sha "0d826da956ea4c601cb7c0b1c2f937f7c5fa1939"}
+         :git/sha "74321879d124edc3df9d0d68df13b73096dc345e"}
 
         jolt-lang/time
         {:git/url "https://github.com/jolt-lang/time.git"
@@ -19,6 +19,6 @@
 
         jlt-commons/writ
         {:git/url "https://github.com/jlt-commons/writ.git"
-         :git/sha "c3f5a6328504288e2282cda76ccdb652a0b7644c"}
+         :git/sha "1a6fb040574d9d96b49431d08abfca7feb863403"}
 
         org.clojure/test.check {:mvn/version "1.1.1"}}}

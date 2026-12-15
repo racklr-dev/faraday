@@ -1,13 +1,15 @@
 {:paths ["src" "assets"]
 
  :deps {racklr-dev/glimmer-datastar
-        {:local/root "../../glimmer-datastar"}
+        {:git/url "https://github.com/racklr-dev/glimmer-datastar"
+         :git/sha "d5afe0ea7ae3dee5faea9bf5191259b5735311e6"}
 
         ;; the edn_chain_test decodes the console handler's EDN through the
         ;; native client's codec (the server<->client wire contract), so the
         ;; test needs the client module on the classpath.
         racklr-dev/glimmer-datastar-client
-        {:local/root "../../glimmer-datastar-client"}
+        {:git/url "https://github.com/racklr-dev/glimmer-datastar-client"
+         :git/sha "810d52a249b45300eafe2b780c1cb46cfff6fc25"}
 
         jolt-lang/ring-chez-adapter
         {:git/url "https://github.com/jolt-lang/ring-chez-adapter"
@@ -23,6 +25,12 @@
         racklr-dev/faraday-agent
         {:local/root "../agent"}
 
+        ;; the overseer's cells register at load (defmethod mycelium.cell/cell-spec),
+        ;; so /workflows/run can resolve :overseer/* — the console needs the harness
+        ;; on its classpath for that one registration.
+        racklr-dev/faraday-harness
+        {:local/root "../harness"}
+
         ;; the board domain leaf (M0, nc-24FF): the console UI shell consumes
         ;; the board model/runtime/views; the leaf knows nothing of the console.
         racklr-dev/faraday-board
@@ -35,7 +43,8 @@
         racklr-dev/faraday-mycelium
         {:local/root "../mycelium"}
 
-        jolt-lang/glimmer-tui
-        {:local/root "../../glimmer-tui"}}
+        racklr-dev/glimmer-tui
+        {:git/url "https://github.com/racklr-dev/glimmer-tui"
+         :git/sha "c86b3ca92d918034b1ea157c1c2516247575b977"}}
 
  :aliases {:serve {:main-opts ["-m" "faraday.console.main"]}}}
