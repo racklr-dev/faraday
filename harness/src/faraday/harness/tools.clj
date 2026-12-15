@@ -6,6 +6,7 @@
 ;; .faraday/harness.db.
 (ns faraday.harness.tools
   (:require [faraday.harness :as h]
+            [faraday.bus :as bus]
             [faraday.harness.scan :as scan]
             [faraday.harness.skill :as skill]
             [faraday.cells.loader :as cell-loader]
@@ -13,6 +14,7 @@
             [faraday.ensemble :as ensemble]
             [faraday.mycelium :as fm]
             [mycelium.core :as myc]
+            [faraday.agent.projection :as projection]
             [clojure.string :as str]))
 
 (declare paren-repair-note)
@@ -75,7 +77,7 @@
          (str "  " (str/join " " cmd)))))
 
 (def read-only-tools
-  #{"board" "task_list" "task_show" "scope_list" "hook_list" "hooks_for" "sandbox_status" "read_file"
+  #{"read_page""board" "task_list" "task_show" "scope_list" "hook_list" "hooks_for" "sandbox_status" "read_file"
     "grep" "outline" "list_tools" "cells" "cell_show" "loop_get" "snapshot" "restore" "improvements" "improvement_show" "session_recall"})
 
 (declare tool-specs)
@@ -164,6 +166,19 @@
       (let [p (current-project hd root)
             hs (h/resolve-hooks hd (:id p) (or (:rel-path args) ""))]
         (ok (pr-str (select-keys hs [:scope :hooks-vector]))))
+
+      "read_page"
+      ;; the active projection's read_page handler (a closure over the
+      ;; ephemeral pages + memo): page / batch / section / memo-span forms.
+      ;; The ledger is never read here — the memo is the recovery index and
+      ;; the pages are ephemeral (recomputable from the ledger).
+      (let [p (projection/current)]
+        (if-let [h (:handler p)]
+          (let [r (h args)]
+            (ok (str (:content r)
+                     (when-let [np (:next-page r)]
+                       (str "\n\nnext-page: " np)))))
+          (err "read_page: no active projection — run the task with :projection :paginate")))
 
       (err (str "unknown tool " (pr-str name))))
     (catch Exception e
@@ -386,6 +401,12 @@
       (when-not (and (map? manifest) (contains? manifest :cells))
         (throw (ex-info "run_workflow: :manifest must be {:cells {..} :pipeline [..]}" {})))
       (let [r (myc/run-workflow manifest {} input)]
+        (bus/publish! :workflow/run-finished
+                      {:id (or (:id manifest) :run_workflow)
+                       :status (cond (:error r) :error
+                                     (:mycelium/halt r) :halted
+                                     :else :ok)
+                       :result r})
         (assoc (ok (pr-str r)) :progress? true :result r)))
     (catch Exception e
       (assoc (err (str "run_workflow failed: " (or (ex-message e) "?"))) :progress? true))))
@@ -534,17 +555,26 @@
     :args "{:path \".faraday/session/snapshot.jimg\"}"
     :parameters (req {:path {:type "string"}} ["path"])}
    {:name "skills"
-    :desc "list the loaded skills (scoped .skills/*.clj bundles: tools + guidance + hooks)"
+    :desc "list the loaded skills (scoped tools/*.clj bundles: tools + guidance + hooks)"
     :args "{}"
     :parameters (obj {})}
    {:name "load_skill"
-    :desc "load a .skills/*.clj file, registering its tools + hooks as new tools"
-    :args "{:path \".skills/git-ops.clj\"}"
+    :desc "load a tools/*.clj file, registering its tools + hooks as new tools"
+    :args "{:path \"tools/git-ops.clj\"}"
     :parameters (req {:path {:type "string"}} ["path"])}
    {:name "run_workflow"
     :desc "run a mycelium workflow: an EDN manifest {:cells {ref cell-id} :pipeline [ref..]} over :input data, invoking each cell's handler in pipeline order (first ref must be :start)"
     :args "{:manifest {:cells {:start :some/cell} :pipeline [:start]} :input {:x 1}}"
-    :parameters (req {:manifest {:type "object"} :input {:type "object"}} ["manifest"])}])
+    :parameters (req {:manifest {:type "object"} :input {:type "object"}} ["manifest"])}
+   {:name "read_page"
+    :desc "read one page of the active context projection (page 0 = TOC) — works only while a :projection :paginate run is active"
+    :args "{:page 3} | {:page 3 :batch 3} | {:section \"Security\"} | {:memo \"<key>\" :offset 0 :len 512}"
+    :parameters (obj {:page {:type "integer"}
+                      :batch {:type "integer"}
+                      :section {:type "string"}
+                      :memo {:type "string"}
+                      :offset {:type "integer"}
+                      :len {:type "integer"}})}])
 
 (defn skill-tool-specs
   "The loaded skill tools as tool-spec maps (name/desc/args/parameters)."
@@ -583,7 +613,7 @@
                :progress? true)))))
 
 (defn load-skill-tool
-  "load_skill: load a .skills/*.clj file, registering its tools + hooks into the
+  "load_skill: load a tools/*.clj file, registering its tools + hooks into the
   live harness. Returns the names of the skills it registered."
   [root args]
   (try

@@ -1,6 +1,6 @@
-;; spec/.skills/greet.clj — an example skill. Drop a .skills/*.clj file at any
+;; spec/tools/greet.clj — an example skill. Drop a tools/*.clj file at any
 ;; level (module, project root, or global) and load it with load_skill to add
-;; its tools to the toolbelt. Nearest .skills/ shadows the project's.
+;; its tools to the toolbelt. Nearest tools/ shadows the project's.
 (faraday.harness.skill/defskill
   {:name "greet"
    :guidance "use greet when the operator asks for a greeting or a hello"

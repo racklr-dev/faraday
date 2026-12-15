@@ -1,7 +1,7 @@
 ;; faraday.harness.skill — scoped, convention-over-configuration skills.
-;; A .skills/*.clj file declares a bundle (guidance + tools + hooks) with
+;; A tools/*.clj file declares a bundle (guidance + tools + hooks) with
 ;; defskill; resolve-skills walks up the tree from the working scope (nearest
-;; .skills/ first), and load-skill loads a file so its tools join the toolbelt
+;; tools/ first), and load-skill loads a file so its tools join the toolbelt
 ;; and its hooks join the gate seam. No config: location is the convention.
 (ns faraday.harness.skill
   (:require [clojure.string :as str]
@@ -18,7 +18,7 @@
   (:name skill))
 
 (defn defskill
-  "The form a .skills/*.clj file uses to declare itself: a map of
+  "The form a tools/*.clj file uses to declare itself: a map of
   {:name :guidance? :tools [{:name :desc :args :parameters :exec}] :hooks [...]}."
   [skill]
   (register! skill))
@@ -47,12 +47,12 @@
       (recur (.getParentFile d) (conj acc (.getPath d))))))
 
 (defn resolve-skills
-  "The .skills/*.clj file paths from `start` up to the root, nearest-first, so
+  "The tools/*.clj file paths from `start` up to the root, nearest-first, so
   a module's skill shadows the project's, which shadows the root's."
   [start]
   (->> (walk-up start)
        (mapcat (fn [d]
-                 (let [sdir (io/file d ".skills")]
+                 (let [sdir (io/file d "tools")]
                    (when (.isDirectory sdir)
                      (->> (.listFiles sdir)
                           (filter #(str/ends-with? (.getName %) ".clj"))
@@ -60,7 +60,7 @@
        (vec)))
 
 (defn load-skill
-  "Load one .skills file (its top-level defskill forms register into the
+  "Load one tools file (its top-level defskill forms register into the
   registry). Returns the names of the skills it registered."
   [path]
   (let [before (set (keys @registry))]
@@ -68,7 +68,7 @@
     (vec (remove before (keys @registry)))))
 
 (defn load-bundle-for-tool
-  "On-usage seam: if a .skills/ (tools/) bundle reachable from `start` provides
+  "On-usage seam: if a tools/ bundle reachable from `start` provides
   tool `name`, load it (registering its tools+hooks) and return its path; else
   nil. Lets a tools/ bundle forge itself live on first use of one of its tools."
   [start name]

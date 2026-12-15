@@ -2,7 +2,7 @@
 ;; hooks into faraday's ecosystem.
 ;;
 ;; faraday already takes hooks (hook-add!, through the gate seam) and skills
-;; (.skills/*.clj through defskill), but everything in it is written by hand. The
+;; (tools/*.clj through defskill), but everything in it is written by hand. The
 ;; coding agents an operator already runs keep their own copies: a skill as a
 ;; folder holding a SKILL.md, Gemini's as an extension manifest, hooks as entries
 ;; in a settings.json. This namespace reads those homes and turns them into a

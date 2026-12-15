@@ -163,22 +163,22 @@ See `spec/COVERAGE.md` for the feature ↔ test map.
 ## Skills (scoped, convention-over-configuration)
 
 A **skill** is a drop-in `.clj` that extends the toolbelt. The convention is a
-`.skills/` directory (dot-prefixed, like `.faraday/`) that can sit at any level
-— a module, the project root, or a `spec/` subdir:
+`tools/` directory that can sit at any level — a module, the project root, or a
+`spec/` subdir:
 
 ```
-project/.skills/          # project-wide
-project/module/.skills/   # per-module (shadows the project's)
-spec/.skills/             # scoped to spec/
+project/tools/          # project-wide
+project/module/tools/   # per-module (shadows the project's)
+spec/tools/             # scoped to spec/
 ```
 
 `resolve-skills` walks **up** the tree (like `find-root` walks up to
-`.faraday/harness.db`), nearest `.skills/` first, so a module's skill shadows
+`.faraday/harness.db`), nearest `tools/` first, so a module's skill shadows
 the project's. Each file declares itself with `defskill` — a bundle of
 `guidance` + `tools` (+ `hooks`):
 
 ```clojure
-;; .skills/greet.clj
+;; tools/greet.clj
 (faraday.harness.skill/defskill
   {:name "greet"
    :guidance "use greet when the operator asks for a greeting"
@@ -191,7 +191,7 @@ the project's. Each file declares itself with `defskill` — a bundle of
 Load it with the `load_skill` tool (list loaded skills with `skills`); its
 tools join `tool-specs` (so `list_tools` and the model prompt pick them up) and
 run through the normal exec path. No config file, no recompile — location is
-the convention. See `spec/.skills/greet.clj` for a working example.
+the convention. See `spec/tools/greet.clj` for a working example.
 
 ## Feature-first triangulation (standing rule)
 

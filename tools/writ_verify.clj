@@ -1,6 +1,6 @@
 ;; tools/writ_verify.clj — verify jolt-writ specs.
 ;;
-;; A tools/ bundle (the canonical rail; .skills is a symlink to it). Its tool
+;; A tools/ bundle (the canonical skill rail). Its tool
 ;; runs the writ prover over a directory of writ spec files and reports pass/fail,
 ;; so a chat turn can verify a project's writ specs on demand. On first use of
 ;; writ_verify, faraday's on-usage seam forges this bundle live.

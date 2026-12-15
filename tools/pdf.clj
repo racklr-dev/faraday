@@ -1,4 +1,4 @@
-;; .skills/pdf.clj — read PDF files: extract their text so the agent can read,
+;; tools/pdf.clj — read PDF files: extract their text so the agent can read,
 ;; search, and summarize them. PDFs are binary; nothing in the base toolchain
 ;; reads them directly, so this skill shells out to whatever extractor is
 ;; present, trying backends in order of fidelity:
