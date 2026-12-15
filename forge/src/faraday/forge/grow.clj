@@ -127,7 +127,7 @@
            :version (or version "0.1.0")
            :description (or guidance (str "a forged faraday skill: " name))
            :license (or license "EPL-2.0")
-           :provides {:tools (mapv :name tools)}}
+           :provides {:tools []}}
     (seq hooks) (assoc :hooks hooks)))
 
 (defn- write-bundle-folder!
