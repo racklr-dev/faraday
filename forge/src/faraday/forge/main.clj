@@ -40,6 +40,15 @@
                    agents (or (flag-after flags "--agents") "1")
                    once? (boolean (some #{"--once"} flags))]
                (kv (tender/tend! root :agents (Integer/parseInt (str agents)) :once? once?)))
+      "grow-bundle" (let [[src & flags] rest
+                          version (flag-after flags "--version")
+                          license (flag-after flags "--license")
+                          cell-name (flag-after flags "--cell")
+                          index (flag-after flags "--index")]
+                      (when (nil? src)
+                        (println "usage: forge grow-bundle <tools/src.clj> [--version V] [--license L] [--cell NAME] [--index cells.edn]")
+                        (System/exit 1))
+                      (kv (grow/grow-bundle! src :version version :license license :cell-name cell-name :index index)))
       "grow" (let [[name & flags] rest
                    version (flag-after flags "--version")
                    license (flag-after flags "--license")

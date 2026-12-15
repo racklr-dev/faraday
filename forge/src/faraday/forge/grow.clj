@@ -17,7 +17,8 @@
             [faraday.cells :as cells]
             [faraday.cells.hub :as hub]
             [faraday.cells.install :as install]
-            [faraday.forge.repo :as repo])
+            [faraday.forge.repo :as repo]
+            [faraday.harness.skill :as skill])
   (:import [java.util UUID]))
 
 ;; -- paths -------------------------------------------------------------------
@@ -106,6 +107,40 @@
     (hub/add-source! hub-home index)
     entry))
 
+;; -- grow a tools/ bundle ------------------------------------------------------
+
+(defn bundle-skill
+  "Load a tools/ bundle .clj and return the defskill map it registered (the new
+  entry in the skill registry). load-file runs the bundle's top-level defskill."
+  [path]
+  (let [before (set (map :name (skill/loaded-skills)))]
+    (load-file path)
+    (first (remove #(contains? before (:name %)) (skill/loaded-skills)))))
+
+(defn bundle-manifest
+  "The :faraday/cell manifest for a tools/ bundle: name, version, description
+  from the bundle's :guidance, :provides naming its tools, and :hooks carrying
+  the bundle's hooks so they travel with the pinned repo. Pure."
+  [{:keys [name guidance tools hooks] :as _skill} & {:keys [version license cell-name]
+                                                     :or {version "0.1.0" license "EPL-2.0"}}]
+  (cond-> {:name (or cell-name name)
+           :version (or version "0.1.0")
+           :description (or guidance (str "a forged faraday skill: " name))
+           :license (or license "EPL-2.0")
+           :provides {:tools (mapv :name tools)}}
+    (seq hooks) (assoc :hooks hooks)))
+
+(defn- write-bundle-folder!
+  "Materialise a cell folder carrying a tools/ bundle: the bundle at src/<name>.clj
+  (so loading the cell registers its tools+hooks through the skill seam) and a
+  deps.edn with the bundle manifest. Returns the dir."
+  [dir bundle-name bundle-src manifest]
+  (.mkdirs (io/file dir "src"))
+  (spit (str dir "/deps.edn")
+        (str "{:paths [\"src\"]\n  :faraday/cell " (pr-str manifest) "}\n"))
+  (io/copy (io/file bundle-src) (io/file dir "src" (str bundle-name ".clj")))
+  dir)
+
 ;; -- grow! ------------------------------------------------------------------------
 
 (defn grow!
@@ -138,4 +173,34 @@
      :commit (:commit origin)
      :origin (:dir origin)
      :manifest manifest
+     :index-entry? (boolean idx-entry)}))
+
+(defn grow-bundle!
+  "Grow a tools/ bundle <src> (a .clj carrying defskill: tools+hooks+guidance)
+  into an installed cell. Loads the bundle to read its skill, builds a manifest
+  carrying the tools and hooks, pins it in a durable git origin under :cells-root,
+  and lands it through faraday.cells.install. Options as grow!, plus :index and
+  :hub-home. Returns {:cell :commit :origin :manifest :hooks :index-entry?}."
+  [src & {:keys [version license cell-name store-root cells-root index hub-home]
+          :or {store-root cells/default-store-root}}]
+  (let [skill (bundle-skill src)
+        _ (when-not skill
+            (throw (ex-info (str "no defskill registered by " src) {:code 1 :src src})))
+        manifest (bundle-manifest skill :version version :license license :cell-name cell-name)
+        cell-name (:name manifest)
+        cells-root (or cells-root (default-cells-root))
+        dir (str cells-root "/" cell-name)
+        _ (do (cells/exec! "rm" "-rf" dir) (.mkdirs (io/file dir)))
+        _ (write-bundle-folder! dir (:name skill) src manifest)
+        commit (pin-cell! dir)
+        landed (install/install! {:git dir :commit commit :name cell-name :store-root store-root})
+        idx-entry (when index
+                    (publish-entry! index (assoc landed :git dir)
+                                    (:description manifest) license
+                                    (or hub-home hub/default-hub-home)))]
+    {:cell cell-name
+     :commit commit
+     :origin dir
+     :manifest manifest
+     :hooks (vec (:hooks skill))
      :index-entry? (boolean idx-entry)}))

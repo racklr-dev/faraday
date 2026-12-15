@@ -67,6 +67,19 @@
     (load-file path)
     (vec (remove before (keys @registry)))))
 
+(defn load-bundle-for-tool
+  "On-usage seam: if a .skills/ (tools/) bundle reachable from `start` provides
+  tool `name`, load it (registering its tools+hooks) and return its path; else
+  nil. Lets a tools/ bundle forge itself live on first use of one of its tools."
+  [start name]
+  (some (fn [p]
+          (let [sk (try (let [before (set (map :name (loaded-skills)))]
+                          (load-file p)
+                          (first (remove #(contains? before (:name %)) (loaded-skills))))
+                        (catch Exception _ nil))]
+            (when (some #(= name (:name %)) (:tools sk)) p)))
+        (resolve-skills start)))
+
 (defn register-skill-hooks!
   "Register the loaded skills' :hooks into the hook store under project-id at
   the root scope, so resolve-hooks returns them and run-task! runs them (and

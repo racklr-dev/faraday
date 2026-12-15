@@ -13,6 +13,7 @@
             [faraday.harness.session :as session]
             [faraday.harness.flake :as flake]
             [faraday.harness.tools :as tools]
+            [faraday.harness.skill :as skill]
             [faraday.webfetch :as wf]
             [faraday.harness.cells :as cells]
             [faraday.cells.loader :as cell-loader]
@@ -331,6 +332,8 @@
                  ;; a loaded skill tool, then a loaded cell tool, else the static dispatch
                  :else (or (tools/skill-exec name args)
                            (tools/cell-exec name args)
+                           (when-let [_p (skill/load-bundle-for-tool proj-root name)]
+                             (tools/skill-exec name args))
                            (tools/dispatch @hd proj-root @pool-ref name args))))
         opts (cond-> {:exec exec :session @stores :thread-id thread-id
                       :cwd root :proj-root proj-root :harness hd :board board
@@ -348,10 +351,12 @@
         cfg (llm/ensure-model (config/resolve-chat (config/load-config opts) opts))]
     (when (and (not (models/local-endpoint? cfg))
                (or (not (:provider cfg)) (not (:base-url cfg)) (not (:api-key cfg))))
-      (throw (ex-info (str "chat has no model configured: set chat.provider in"
-                           " ~/.faraday/settings.json, then its api_key_env (e.g."
-                           " QWEN_API_KEY), FARADAY_LLM_API_KEY, or a key under its alias in"
-                           " ~/.nodecode/auth.json")
+      (throw (ex-info (str "chat has no model configured yet.\n"
+                           "  Add a chat block to ~/.faraday/settings.json:\n"
+                           "    \"chat\": {\"provider\": \"<provider>\"}\n"
+                           "  with a matching entry under \"providers\" and its api_key_env key\n"
+                           "  (e.g. QWEN_API_KEY) in your environment, or a key under its alias\n"
+                           "  in ~/.nodecode/auth.json. Run `faraday models` to list providers.")
                       {})))
     {:opts opts
      :thread-id thread-id
