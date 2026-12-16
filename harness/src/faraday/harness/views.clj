@@ -124,14 +124,15 @@
   shared board route table — the same table the console's tab bar renders, so
   the two surfaces cannot drift. The active tab is highlighted. Props: view
   on-select (fn [page-key])."
-  [{:keys [view on-select]}]
-  [:hbox {:bg (themes/color :chrome-bar) :spacing 1 :padding [0 0 0 1]}
+  [{:keys [view on-select] :or {on-select identity}}]
+  [:hbox {:bg (themes/color :chrome-bar) :spacing 1}
    (for [r br/routes]
      ^{:key (:page r)}
      [:button {:label (str (when (= (:page r) view) "▸ ") (:label r))
                :on-click (fn [_] (on-select (:page r)))
                :bold (= (:page r) view)
-               :color (themes/color (if (= (:page r) view) :accent :chrome))}])])
+               :dim (not (= (:page r) view))
+               :color (themes/color (if (= (:page r) view) :accent :muted))}])])
 
 (defn list-view
   "A read-only list for the non-chat tabs: a title line, one line per item,

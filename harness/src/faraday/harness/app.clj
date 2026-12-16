@@ -68,6 +68,17 @@
 ;; register the dialog's zero-size :focus-sink widget once, at load
 (dialog/install!)
 
+;; The tab bar's accelerators: page -> key, overridable per operator via
+;; settings [:chat :tab-keys]. tab-pages is the cycle order for ctrl+arrows.
+(def default-tab-keys {:chats "f1" :runs "f2" :sandboxes "f3" :cells "f4"
+                       :workflows "f5" :board "f6" :settings "f7"})
+(def tab-pages [:chats :runs :sandboxes :cells :workflows :board :settings])
+
+(defn- cycle-page
+  "The page d steps from `v` around the tab cycle (wraps both ways)."
+  [v d]
+  (nth tab-pages (mod (+ (.indexOf tab-pages v) d) (count tab-pages))))
+
 ;; -- colours -----------------------------------------------------------------
 ;; All colours resolve through faraday.themes/color at paint time; this file
 ;; carries no hex literals and no theme-file knowledge. The active pack is
@@ -1280,7 +1291,10 @@
                                 (k/match? ev "pgup") (k/match? ev "pgdn")
                                 (k/match? ev "home") (k/match? ev "end"))
                             (do (transcript-scroll! ev follow?) true)))}
-         (views/tab-bar {:view @view :on-select (fn [p] (reset! view p))})
+         ;; the bar stays out of the way on narrow terminals — the F-keys and
+         ;; ctrl+arrows still switch views when it is hidden
+         (when (>= (or @cols 80) 70)
+           (views/tab-bar {:view @view :on-select (fn [p] (reset! view p))}))
          (if (= @view :chats)
            (views/transcript-area {:messages messages :thinking thinking
                                    :answer answer :eval eval :expanded expanded
