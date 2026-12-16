@@ -7,6 +7,7 @@
             [ui_test.protocol :as p]
             [faraday.harness.views :as views]
             [faraday.harness.workflows :as wf]
+            [clojure.string :as str]
             [clojure.test :refer [deftest is testing run-tests]]))
 
 (def ^:private faraday-bin "/home/jm/projects/jolt/faraday/bin/faraday")

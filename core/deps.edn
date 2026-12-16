@@ -2,7 +2,7 @@
 
  :deps {racklr-dev/jolt-admission
         {:git/url "https://github.com/racklr-dev/jolt-admission"
-         :git/sha "507c96ddcd66074e7884c9190fcd44ef0c263810"}
+         :git/sha "d5949c8a7fd6754eac937b058aece57faf2f69ef"}
 
         racklr-dev/jolt-cedar
         {:git/url "https://github.com/racklr-dev/jolt-cedar"
