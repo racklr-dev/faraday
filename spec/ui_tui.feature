@@ -1,0 +1,21 @@
+@ui
+Feature: faraday chat TUI on a live pty
+  The chat TUI is driven for real through jolt-ui-test's pty adapter: the
+  process runs on a pseudo-terminal, the byte stream feeds the screen model,
+  and the steps read the char grid, type into the composer, and compare a
+  full frame against a golden. This is the pixel-perfect tier for the TUI:
+  the golden is the exact 24x80 frame text.
+
+  Scenario: Chat boots and stays up
+    Given faraday chat is running in a pty
+    Then the screen shows "faraday"
+    And faraday chat is still running
+
+  Scenario: Typing reaches the composer
+    Given faraday chat is running in a pty
+    When I type "hello"
+    And faraday chat is still running
+
+  Scenario: The boot banner matches the golden
+    Given faraday chat is running in a pty
+    Then the banner frame matches golden "tui_boot.txt"

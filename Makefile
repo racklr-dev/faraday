@@ -1,9 +1,92 @@
 JOLT ?= /home/jm/.local/bin/jolt
+CARGO ?= $(or $(shell command -v cargo 2>/dev/null),$(shell getent passwd "$${SUDO_USER:-$$USER}" 2>/dev/null | cut -d: -f6)/.cargo/bin/cargo)
+RUSTUP_TOOLCHAIN ?= stable
 KONDO ?= /home/jm/.local/bin/clj-kondo
 SPEC_DIR := spec
 MODULES := core rap agent ensemble fanout ledger memo memory thread harness console calculus contracts board cells forge
 
-.PHONY: spec check triangulate test ci deps clean kondo
+# Where `make install` puts the faraday CLI. Override with e.g. make install PREFIX=/usr/local.
+PREFIX ?= $(HOME)/.local
+BINDIR := $(PREFIX)/bin
+# libkrun/libkrunfw land here (no root needed); the runner finds them via
+# JOLT_LIBKRUN_DIR / LD_LIBRARY_PATH. /usr/local/lib is the system fallback.
+LIBDIR ?= $(HOME)/.local/lib
+
+# Cedar policy shim (libcedar_policy.so): built from the jolt-cedar Rust crate
+# and vendored at native/ so `faraday` works outside the nix devShell.
+JOLT_CEDAR_DIR ?= $(HOME)/projects/jolt/jolt-cedar
+CEDAR_SO := native/libcedar_policy.so
+
+.PHONY: all cedar libkrun libkrun-fork sudoers install uninstall spec check triangulate test ci deps clean kondo
+
+# Default: nothing to build (faraday is source-run via jolt), so `make` just
+# verifies the CLI launcher is in place and shows the targets.
+all:
+	@test -x bin/faraday || { echo "bin/faraday missing or not executable"; exit 1; }
+	@echo "faraday: nothing to build (Clojure on jolt, run from source)."
+	@echo "targets: install, uninstall, kondo, spec, check, triangulate, test, ci, deps, clean"
+
+# Build the Cedar shim if it isn't vendored yet (cargo, ~1min first time).
+cedar:
+	@if [ -f $(CEDAR_SO) ]; then echo "$(CEDAR_SO) already vendored"; else \
+	  command -v cargo >/dev/null 2>&1 || { echo "cargo not found — build $(JOLT_CEDAR_DIR)/native and copy the .so to $(CEDAR_SO)"; exit 1; }; \
+	  cd $(JOLT_CEDAR_DIR)/native && cargo build --release && \
+	  cp target/release/libcedar_policy.so $(CURDIR)/$(CEDAR_SO); fi
+
+# One password prompt: grant NOPASSWD for the microVM rootfs seeding commands
+# so `faraday chat` boots its sandbox silently. Remove: sudo rm /etc/sudoers.d/faraday-microvm
+sudoers:
+	@if [ "$$(id -u)" = 0 ]; then \
+	  install -m 0440 deploy/faraday-sudoers /etc/sudoers.d/faraday-microvm; \
+	  echo "NOPASSWD granted for microvm rootfs seeding"; \
+	else echo "sudoers: not root, skipping (userns seeding needs no sudo)"; fi
+
+# Install the libkrun 2.0 + matching libkrunfw pair into /usr/local/lib so the
+# microVM runner resolves ONE consistent libkrun (idempotent), then sanity-check
+# the builder symbol and run a quick library load. Override the store glob with
+# LIBKRUN_GLOB=... if the pinned libkrun moves.
+LIBKRUN_GLOB ?= /nix/store/*-libkrun-2.0.0-net/lib
+libkrun:
+	@mkdir -p $(LIBDIR); \
+	L=$$(ls -d $(LIBKRUN_GLOB) 2>/dev/null | head -1); \
+	if [ -z "$$L" ]; then echo "libkrun 2.0.0-net not found in nix store"; exit 1; fi; \
+	install -m 0755 "$$L/libkrun.so.2.0.0" "$$L/libkrunfw.so.5.5.0" $(LIBDIR)/; \
+	ln -sf libkrun.so.2.0.0 $(LIBDIR)/libkrun.so.2; \
+	ln -sf libkrun.so.2 $(LIBDIR)/libkrun.so; \
+	ln -sf libkrunfw.so.5.5.0 $(LIBDIR)/libkrunfw.so.5; \
+	ln -sf libkrunfw.so.5 $(LIBDIR)/libkrunfw.so; \
+	nm -D $(LIBDIR)/libkrun.so | grep -q krun_vmm_builder_new \
+	  && echo "libkrun: krun_vmm_builder_new present in $(LIBDIR)" \
+	  || { echo "libkrun: builder symbol MISSING"; exit 1; }; \
+	T=/tmp/faraday-libkrun.$$.clj; printf '(require (quote [jolt.libkrun :as lk])) (println :libkrun-load-ok)\n' > $$T; \
+	LD_LIBRARY_PATH=$(LIBDIR) $(JOLT) run $$T >/dev/null 2>&1 && echo "libkrun: load test ok" || echo "libkrun: load test FAILED"; rm -f $$T
+
+# Build libkrun from the forked ../libkrun with cargo (ffi feature) and install
+# it as the system libkrun.so.2, so the runner uses the fork's own build rather
+# than a nix-pinned one. Idempotent; the fw (libkrunfw) is installed by libkrun.
+LIBKRUN_FORK ?= $(CURDIR)/../libkrun
+libkrun-fork:
+	@if command -v $(CARGO) >/dev/null 2>&1; then \
+	  cd $(LIBKRUN_FORK) && RUSTUP_TOOLCHAIN=$(RUSTUP_TOOLCHAIN) $(CARGO) build --release -p libkrun --features ffi && \
+	  sudo install -m 0755 $(LIBKRUN_FORK)/target/release/libkrun.so /usr/local/lib/libkrun.so.2 && \
+	  sudo ln -sf libkrun.so.2 /usr/local/lib/libkrun.so; \
+	else echo "cargo not found (try: make install CARGO=/path/to/cargo); skipping libkrun-fork"; fi
+	@nm -D /usr/local/lib/libkrun.so | grep -q krun_vmm_builder_new \
+	  && echo "libkrun-fork: krun_vmm_builder_new present" \
+	  || echo "libkrun-fork: builder symbol not in installed libkrun.so"
+
+# Install the CLI: symlink into $(BINDIR) so the launcher's own symlink-
+# resolution finds the repo root and `git pull` updates take effect at once.
+install: cedar libkrun sudoers
+	@mkdir -p $(BINDIR)
+	@ln -sf $(CURDIR)/bin/faraday $(BINDIR)/faraday
+	@echo "installed $(BINDIR)/faraday -> $(CURDIR)/bin/faraday"
+	@if [ ! -f /etc/sudoers.d/faraday-microvm ]; then \
+	  echo "tip: run 'make sudoers' once so the microVM sandbox boots without a sudo prompt"; fi
+
+uninstall:
+	@rm -f $(BINDIR)/faraday
+	@echo "removed $(BINDIR)/faraday"
 
 # Lint every module's source + test tree with clj-kondo (the "ruff" step).
 # Gates on :unresolved-namespace — an obsolete reference like the old
@@ -20,6 +103,12 @@ spec: kondo
 # Run writ over every spec namespace a .feature names with @covered-by-writ.
 check: kondo
 	cd harness && $(JOLT) run -m faraday.bdd.check ../$(SPEC_DIR)
+
+# Real-UI gate: drive the live TUI and console web app through jolt-ui-test
+# (pty screen model + Playwright), including golden/pixel-match comparisons
+# against spec/goldens/. Run after `make install` or with FARADAY_BIN set.
+ui:
+	cd harness && $(JOLT) run -m faraday.bdd.ui-run ../$(SPEC_DIR)
 
 # Triangulation only: every @covered-by-test/@covered-by-writ tag must resolve
 # and no test var may be orphaned. Fails fast (exit 3) with file:line before
@@ -55,6 +144,9 @@ test: kondo
 	cd agent && $(JOLT) run test/faraday/mycelium_board_test.clj
 	cd agent && $(JOLT) run test/faraday/mycelium_brief_test.clj
 	cd agent && $(JOLT) run test/faraday/mycelium_sandbox_test.clj
+	cd calculus && $(JOLT) run test/faraday/calculus/mdmin_test.clj
+	cd calculus && $(JOLT) run test/faraday/calculus/clamp_test.clj
+	cd agent && $(JOLT) run test/faraday/projection_test.clj
 	cd harness && $(JOLT) run test/faraday/chat_test.clj
 	cd harness && $(JOLT) run test/faraday/stream_test.clj
 	cd harness && $(JOLT) run test/faraday/thought_test.clj
@@ -64,6 +156,7 @@ test: kondo
 	cd harness && $(JOLT) run test/faraday/self_test.clj
 	cd harness && $(JOLT) run test/faraday/run_workflow_test.clj
 	cd harness && $(JOLT) run test/faraday/tools_test.clj
+	cd harness && $(JOLT) run test/faraday/read_page_test.clj
 	cd harness && $(JOLT) run test/faraday/llm_test.clj
 	cd harness && $(JOLT) run test/faraday/llm_unit_test.clj
 	cd harness && $(JOLT) run test/faraday/llm_anthropic_test.clj
@@ -72,6 +165,7 @@ test: kondo
 	cd harness && $(JOLT) run test/faraday/status_test.clj
 	cd harness && $(JOLT) run test/faraday/terminal_test.clj
 	cd harness && $(JOLT) run test/faraday/batching_test.clj
+	cd harness && $(JOLT) run test/faraday/exit_log_test.clj
 	cd harness && $(JOLT) run test/faraday/headless_test.clj
 	cd harness && $(JOLT) run test/faraday/llm_stream_real_test.clj
 	cd harness && $(JOLT) run test/faraday/config_test.clj
