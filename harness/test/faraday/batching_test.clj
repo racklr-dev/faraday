@@ -55,4 +55,18 @@
   (turn/run-turn! {:call call :exec exec :system "s" :max-turns 20} state [{:role :user :content "read both"}])
   (check "the batch executed both calls" #{"a.txt" "b.txt"} (set @execed)))
 
+;; -- a batch submitted after the pool shuts down stops cleanly ----------------
+;; (the quit race: a RejectedExecutionException from the closed agent gate used
+;; to fault the turn and dump a crash image; now the batch comes back as an
+;; interrupted tool result the turn can stop on)
+(let [rejected (turn/run-batch (fn [it] [{:role :tool-result :name it}])
+                               ["a" "b"]
+                               (fn [_ _] (throw (java.util.concurrent.RejectedExecutionException. "pool closed"))))]
+  (check "a rejected batch comes back as one result per item" 2 (count rejected))
+  (check "every rejected item is an interrupted tool result naming the exit" true
+         (every? #(and (:interrupted? %) (str/includes? (:error %) "process exiting")) rejected)))
+(check "an ordinary batch still returns entries in item order"
+       ["t-a" "t-b"]
+       (map :name (turn/run-batch (fn [it] [{:name (str "t-" it)}]) ["a" "b"])))
+
 (println "ALL PASS batching_test")

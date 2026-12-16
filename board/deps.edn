@@ -14,5 +14,8 @@
         ;; as harness/deps.edn pins it: two declarations of one lib in disagreeing
         ;; forms make jolt.deps pick a winner and warn on every run.
         racklr-dev/glimmer-tui
-        {:git/url "https://github.com/racklr-dev/glimmer-tui"
-         :git/sha "c86b3ca92d918034b1ea157c1c2516247575b977"}}}
+        ;; local root, not the git pin: the selection wash (core.clj's
+        ;; :selection-spans ctx + render.clj's wash pass) lives here, and a
+        ;; git sha resolves an old checkout that has no such API. Repoint to
+        ;; the git pin once the wash is committed and pushed.
+        {:local/root "../../glimmer-tui"}}}

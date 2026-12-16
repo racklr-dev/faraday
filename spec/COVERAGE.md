@@ -16,6 +16,7 @@ which feature, and which test files still lack a feature (the gap backlog).
 | self.feature | harness/test/faraday/self_test.clj |
 | ensemble.feature | harness/test/faraday/ensemble_test.clj |
 | turn.feature | agent/test/faraday/turn_test.clj, harness/test/faraday/chat_test.clj |
+| exit_hygiene.feature | harness/test/faraday/exit_log_test.clj, harness/test/faraday/batching_test.clj |
 | calculus.feature | calculus/test/faraday/calculus/{budget,summary,prune}_test.clj |
 | ledger.feature | ledger/test/faraday/ledger_test.clj |
 | contracts.feature | contracts/test/faraday/contracts_test.clj |

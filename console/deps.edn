@@ -44,7 +44,9 @@
         {:local/root "../mycelium"}
 
         racklr-dev/glimmer-tui
-        {:git/url "https://github.com/racklr-dev/glimmer-tui"
-         :git/sha "c86b3ca92d918034b1ea157c1c2516247575b977"}}
+        ;; local root, not the git pin: the selection wash lives here, and a
+        ;; git sha resolves an old checkout that has no such API. Repoint to
+        ;; the git pin once the wash is committed and pushed.
+        {:local/root "../../glimmer-tui"}}
 
  :aliases {:serve {:main-opts ["-m" "faraday.console.main"]}}}

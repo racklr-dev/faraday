@@ -4,6 +4,10 @@
 ;; with glimmer-tui's buffer-screen. The browser console (jolt -M:serve) remains
 ;; the Datastar/HTML server; this is the in-process terminal half.
 (ns faraday.console.tui
+  ;; run! is this ns's own entry; without the exclude, requiring glimmer.core
+  ;; (which brings clojure.core's run!) prints a shadowing WARNING on every
+  ;; cold resolve — noise the console should not emit at all.
+  (:refer-clojure :exclude [run!])
   (:require [glimmer.core :as ui]
             [glimmer.ratom :as r]
             [glimmer-tui.core]
@@ -23,4 +27,15 @@
       ;; The console lives on the terminal's alternate screen — glimmer-tui owns
       ;; the save/restore (Phase 1.1) — and leaves mouse reporting off so native
       ;; selection/clipboard work.
-      (ui/run (fn [] (gv/app @board/board view)) :title "faraday console" :mouse? false))))
+      ;; :on-error keeps a faulted handler from ending the loop raw (half-
+      ;; painted frame + trace over it): the throwable goes to the same
+      ;; tui-error.log the chat console uses, and the frame stays coherent.
+      (ui/run (fn [] (gv/app @board/board view)) :title "faraday console" :mouse? false
+              :on-error (fn [t phase]
+                          (try
+                            (spit (str (System/getProperty "user.home")
+                                       "/.cache/faraday/tui-error.log")
+                                  (str (System/currentTimeMillis) " " phase " "
+                                       (pr-str (str t)) "\n")
+                                  :append true)
+                            (catch Exception _ nil)))))))

@@ -24,7 +24,15 @@
 
         fipp/fipp {:mvn/version "0.6.26"}
 
-        io.defsquare/scenari {:mvn/version "2.0.2"}
+        io.defsquare/scenari {:mvn/version "2.0.2"
+                              ;; scenari's pom pulls tools.logging :mvn 0.4.1,
+                              ;; while this graph pins the jolt-lang/logging
+                              ;; :git fork; jolt cannot compare :mvn against
+                              ;; :git, so the mismatch warned on every cold
+                              ;; resolve. The :git coordinate supplies
+                              ;; org.clojure.tools.logging to scenari all the
+                              ;; same — one coordinate, no warning.
+                              :exclusions [org.clojure/tools.logging]}
 
         racklr-dev/jolt-markdown
         {:git/url "https://github.com/racklr-dev/jolt-markdown"
@@ -43,8 +51,20 @@
          :git/sha "b016f792d3b1856899686466ffb7fa00f686ed7a"}
 
         racklr-dev/glimmer-tui
-        {:git/url "https://github.com/racklr-dev/glimmer-tui"
-         :git/sha "c86b3ca92d918034b1ea157c1c2516247575b977"}
+        ;; local root, not the git pin: the selection wash lives in glimmer-tui
+        ;; (core.clj's :selection-spans ctx + render.clj's wash pass), and a
+        ;; git sha resolves an old checkout from gitlibs that has no such API.
+        ;; Repoint to the git pin once the wash is committed and pushed.
+        {:local/root "../../glimmer-tui"}
+
+        racklr-dev/graph-viz
+        ;; local root: renders a writ behaviour graph or mycelium manifest to
+        ;; mermaid (web) and terminal ASCII (glimmer-tui/cui) — one graph source,
+        ;; two surfaces.
+        {:local/root "../../graph-viz"}
+
+        jolt-lang/ui-test
+        {:local/root "../../jolt-ui-test"}
 
         racklr-dev/faraday-agent
         {:local/root "../agent"}

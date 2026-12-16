@@ -69,12 +69,25 @@
   atom lives as long as the handler, so the mark survives across events. The
   seams are the real ones: the frame is read from the fork's frame lane, the
   clipboard is OSC 52, and the clock is wall-clock millis — the double-click
-  window rides real time, so two presses seconds apart are not a double."
+  window rides real time, so two presses seconds apart are not a double.
+
+  Every event also repaints the wash: the mark's spans go to
+  tui/set-selection-spans!, which the render loop folds into every frame under
+  the :selected tone. The mark is therefore VISIBLE while it is dragged — and,
+  unlike a terminal's own selection, it survives the redraws the app makes while
+  the agent is thinking or working, and stays after the release until the next
+  press. That is the copy path that works mid-turn: drag, release, OSC 52
+  copies, the highlight stays put."
   []
   (let [sel-atom (atom nil)]
     (fn [event]
-      (handle-mouse! event sel-atom tui/frame-lines term/copy!
-                     (fn [] (System/currentTimeMillis))))))
+      (let [claimed (handle-mouse! event sel-atom tui/frame-lines term/copy!
+                                   (fn [] (System/currentTimeMillis)))]
+        (let [s @sel-atom
+              spans (when (and s (sel/selection? s))
+                      (sel/mark-spans s (tui/frame-lines)))]
+          (tui/set-selection-spans! (or spans [])))
+        claimed))))
 
 (defonce mouse-folded? (atom false))
 

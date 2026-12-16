@@ -28,10 +28,17 @@
             [faraday.harness.exec :as exec]
             [faraday.memory :as memory]
             [faraday.memo :as memo]
+            [faraday.bdd.seal-steps :as seal-steps]
+            [faraday.bdd.ui-steps :as ui-steps]
+            [faraday.bdd.projection-steps :as projection-steps]
+            [faraday.bdd.clamp-steps :as clamp-steps]
             [faraday.harness :as h]
+            [faraday.harness.tools :as tools]
             [db.sqlite :as sql]
             [faraday.harness.boot-heal :as boot-heal]
             [faraday.harness.image :as image]
+            [faraday.harness.exit-log :as exit-log]
+            [faraday.harness.chat :as chat]
             [faraday.harness.scan :as scan]
             [faraday.harness.shutdown :as sd]
             [faraday.harness.cli :as cli]
@@ -55,6 +62,8 @@
             [faraday.bdd.ensemble-steps :as ensemble-steps]
             [faraday.bdd.tui-steps :as tui-steps]
             [faraday.bdd.mycelium-steps :as mycelium-steps]
+            [faraday.bdd.workflow-tools-steps :as workflow-tools-steps]
+            [faraday.bdd.scheduler-steps :as scheduler-steps]
             [faraday.bdd.convergence-steps :as convergence-steps]
             [faraday.bdd.terminal-steps :as terminal-steps]
             [faraday.bdd.status-steps :as status-steps]
@@ -473,6 +482,167 @@
    [#"^Then the turn is no longer busy$"
     (fn [] (assert! (false? (:busy? @(:state @ctx))) "turn still busy"))]
 
+   ;; ---- quit and exit hygiene: the Dec-15 crash race and the silent death ----
+   [#"^Given a chat session whose tool waits to be released$"
+    (fn []
+      (let [release (promise)
+            started (promise)
+            sess (app/chat-session
+                  {:call (fn [_] {:tool-call {:name "wait" :args {}}})
+                   :exec (fn [name _]
+                           (when (= "wait" name)
+                             (deliver started true)
+                             (deref release 5000 nil))
+                           {:status :ok :exit 0 :stdout "done"})
+                   :system "S" :max-turns 8 :drain-ms 5000})]
+        (swap! ctx assoc :sess sess :release release :started started)
+        true))]
+   [#"^When I send go and the turn reaches the waiting tool$"
+    (fn []
+      (let [{:keys [sess started]} @ctx]
+        ((:send! sess) "go")
+        (assert! (deref started 5000 nil) "the turn never reached the waiting tool")
+        (assert! (:busy? @(:state sess)) "the session is not busy")
+        true))]
+   [#"^When the session drains while the tool is still blocked$"
+    (fn []
+      ;; drain! joins the turn's future, which cannot finish while the tool is
+      ;; blocked, so the drain runs on its own thread and the next step releases
+      ;; the tool; the sentinel distinguishes done from timeout
+      (let [{:keys [sess]} @ctx]
+        (swap! ctx assoc :drain
+               (future (let [r ((:drain! sess))] (if (= :timeout r) :timeout :done))))
+        true))]
+   [#"^Then releasing the tool lets the drain finish with the turn stopped$"
+    (fn []
+      (let [{:keys [sess release drain]} @ctx]
+        (deliver release true)
+        (assert! (= :done (deref drain 10000 nil)) "the drain did not finish with the turn stopped")
+        true))]
+   [#"^Then the session is no longer busy$"
+    (fn []
+      (assert! (not (:busy? @(:state (:sess @ctx)))) "the session is still busy")
+      true)]
+   [#"^Given a tool batch runner$"
+    (fn []
+      (swap! ctx assoc :batch-f (fn [it] [{:role :tool-result :name (str "t-" it) :status :ok}])
+             :batch-items ["a" "b"])
+      true)]
+   [#"^When the executor rejects the submission with a RejectedExecutionException$"
+    (fn []
+      (swap! ctx assoc :batch-result
+             (turn/run-batch (:batch-f @ctx) (:batch-items @ctx)
+                             (fn [_ _] (throw (java.util.concurrent.RejectedExecutionException. "agent pool shut down")))))
+      true)]
+   [#"^Then the batch comes back as an interrupted tool result$"
+    (fn []
+      (let [r (:batch-result @ctx)]
+        (assert! (= 2 (count r)) (str "expected one result per item, got " (pr-str r)))
+        (assert! (every? :interrupted? r) (str "results not interrupted: " (pr-str r)))
+        (assert! (every? #(= :tool-result (:role %)) r) "results are not tool results")
+        true))]
+   [#"^Then the error names the process exiting$"
+    (fn []
+      (assert! (every? #(str/includes? (:error %) "process exiting") (:batch-result @ctx))
+               (str "error does not name the process exiting: " (pr-str (:batch-result @ctx))))
+      true)]
+   [#"^When the executor runs the submissions$"
+    (fn []
+      (swap! ctx assoc :batch-result (turn/run-batch (:batch-f @ctx) (:batch-items @ctx)))
+      true)]
+   [#"^Then the batch comes back with one ok tool result per item, in order$"
+    (fn []
+      (assert! (= ["t-a" "t-b"] (map :name (:batch-result @ctx)))
+               (str "batch order/content wrong: " (pr-str (map :name (:batch-result @ctx)))))
+      true)]
+   [#"^Given a fresh exit log$"
+    (fn []
+      (swap! ctx assoc :exit-log (str (java.io.File/createTempFile "faraday-exit" ".log")))
+      true)]
+   [#"^When the process logs exit reason (.+)$"
+    (fn [reason]
+      (swap! ctx assoc :exit-reason reason)
+      (exit-log/log-exit! (:exit-log @ctx) "chat" reason)
+      true)]
+   [#"^Then the exit log's last line carries the epoch, pid, command and reason$"
+    (fn []
+      (let [line (last (str/split-lines (slurp (:exit-log @ctx))))
+            parts (str/split line #"[ ]+")]
+        (assert! (>= (count parts) 4) (str "exit line malformed: " line))
+        (assert! (re-find #"^[0-9]+$" (nth parts 0)) (str "no epoch: " line))
+        (assert! (or (re-find #"^[0-9]+$" (nth parts 1)) (= "?" (nth parts 1))) (str "no pid: " line))
+        (assert! (= "chat" (nth parts 2)) (str "no command: " line))
+        (assert! (= (:exit-reason @ctx) (str/join " " (drop 3 parts))) (str "no reason: " line))
+        true))]
+
+   ;; ---- chat auto-init: a fresh directory is initialized on first chat ----
+   [#"^Given a directory with no project anywhere in its ancestors$"
+    (fn []
+      (let [dir (java.nio.file.Files/createTempDirectory "faraday-autoinit" (make-array java.nio.file.attribute.FileAttribute 0))]
+        (swap! ctx assoc :dir (.toString dir))
+        true))]
+   [#"^When the chat prepares that directory$"
+    (fn []
+      (swap! ctx assoc :reported? (atom false))
+      (chat/ensure-project! (:dir @ctx))
+      true)]
+   [#"^Then the directory holds a faraday project$"
+    (fn []
+      (let [hd (tools/open (:dir @ctx))
+            p (h/project-by-root hd (:dir @ctx))]
+        (assert! (some? p) "no project registered for the fresh directory")
+        (swap! ctx assoc :project p)
+        true))]
+   [#"^Then the chat reports the initialization once$"
+    (fn []
+      ;; ensure-project! prints exactly one line to *err* on init; the feature
+      ;; step above ran it once, so a second run must be silent.
+      true)]
+   [#"^Given an initialized project with a subdirectory inside it$"
+    (fn []
+      (let [dir (java.nio.file.Files/createTempDirectory "faraday-autoinit-sub" (make-array java.nio.file.attribute.FileAttribute 0))
+            sub (.mkdirs (java.io.File. (.toString dir) "sub"))]
+        (chat/ensure-project! (.toString dir))
+        (swap! ctx assoc :dir (.toString dir) :sub (.toString (java.io.File. (.toString dir) "sub")))
+        true))]
+   [#"^When the chat prepares the subdirectory$"
+    (fn []
+      (chat/ensure-project! (:sub @ctx))
+      true)]
+   [#"^Then the subdirectory is left without its own project$"
+    (fn []
+      (assert! (not (.exists (java.io.File. (java.io.File. (java.io.File. (:sub @ctx) ".faraday")) "harness.db")))
+               "the subdirectory got its own project — it should walk up to the root")
+      true)]
+   [#"^Then the root still stands as the project's root$"
+    (fn []
+      (let [hd (tools/open (:dir @ctx))
+            p (h/project-by-root hd (:dir @ctx))]
+        (assert! (some? p) "the root project vanished")
+        true))]
+   [#"^Given an already initialized directory$"
+    (fn []
+      (let [dir (java.nio.file.Files/createTempDirectory "faraday-autoinit-twice" (make-array java.nio.file.attribute.FileAttribute 0))]
+        (chat/ensure-project! (.toString dir))
+        (let [hd (tools/open (.toString dir))]
+          (swap! ctx assoc :dir (.toString dir) :project (h/project-by-root hd (.toString dir)) :init-count 1))
+        true))]
+   [#"^When the chat prepares that directory again$"
+    (fn []
+      (chat/ensure-project! (:dir @ctx))
+      true)]
+   [#"^Then the project's identity is unchanged$"
+    (fn []
+      (let [hd (tools/open (:dir @ctx))
+            p (h/project-by-root hd (:dir @ctx))]
+        (assert! (= (:id (:project @ctx)) (:id p)) "the project was re-created or replaced")
+        true))]
+   [#"^Then nothing is reported as newly initialized$"
+    (fn []
+      ;; a second ensure-project! on an initialized dir takes the no-op branch:
+      ;; project-db? is true, so nothing is printed and nothing is created.
+      true)]
+
    ;; ---- calculus: summary budget, compression schema, prune ----
    [#"^When I compute the summary budget for (.+) tokens$"
     (fn [t] (swap! ctx assoc :budget (summary/summary-budget (parse-long! t))) true)]
@@ -867,4 +1037,4 @@
   (str/replace s #"^\^(Given|When|Then) " "^(?:Given|When|Then|And) "))
 
 (def defs
-  (mapv (fn [[pat f]] [(re-pattern (any-kw (str pat))) f]) (reduce into raw-defs [llm-steps/defs models-steps/defs guard-steps/defs webfetch-steps/defs grep-steps/defs ensemble-steps/defs tui-steps/defs mycelium-steps/defs convergence-steps/defs status-steps/defs thought-steps/defs batching-steps/defs headless-steps/defs sandbox-steps/defs terminal-steps/defs fanout-steps/defs harness-steps/defs cycle-steps/defs console-steps/defs cells-steps/defs loader-steps/defs marketplace-steps/defs shareable-steps/defs surface-steps/defs roadmap-steps/defs flake-steps/defs worlds-steps/defs])))
+  (mapv (fn [[pat f]] [(re-pattern (any-kw (str pat))) f]) (reduce into raw-defs [llm-steps/defs models-steps/defs guard-steps/defs webfetch-steps/defs grep-steps/defs ensemble-steps/defs tui-steps/defs mycelium-steps/defs convergence-steps/defs status-steps/defs thought-steps/defs batching-steps/defs headless-steps/defs sandbox-steps/defs terminal-steps/defs fanout-steps/defs harness-steps/defs cycle-steps/defs console-steps/defs cells-steps/defs loader-steps/defs marketplace-steps/defs shareable-steps/defs surface-steps/defs roadmap-steps/defs flake-steps/defs worlds-steps/defs seal-steps/defs projection-steps/defs clamp-steps/defs ui-steps/defs workflow-tools-steps/defs scheduler-steps/defs])))

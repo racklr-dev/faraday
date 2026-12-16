@@ -318,9 +318,26 @@
   "Run (f item) for each item concurrently (jolt future snapshots the dynamic
   bindings), returning the per-item entry seqs flattened in item order. This is
   the fan-out behind the chat's multi-tool batch: execution overlaps, the
-  transcript stays ordered."
-  [f items]
-  (vec (mapcat identity (mapv deref (mapv (fn [it] (future (f it))) items)))))
+  transcript stays ordered. A submission the agent gate rejects - the process is
+  exiting and shutdown-agents has closed the pool, the quit race that used to
+  fault the turn with a RejectedExecutionException - comes back as an
+  interrupted tool result, so the turn stops cleanly instead of crashing.
+  SUBMIT is the submission seam (default: jolt future); the spec drives the
+  rejection without closing the real pool."
+  ([f items] (run-batch f items (fn [f it] (future (f it)))))
+  ([f items submit]
+   (let [submits (mapv (fn [it]
+                         (try (submit f it)
+                              (catch java.util.concurrent.RejectedExecutionException e
+                                e)))
+                       items)]
+     (vec (mapcat (fn [s]
+                    (if (instance? java.util.concurrent.RejectedExecutionException s)
+                      [{:role :tool-result :name "batch" :status :error
+                        :error (str "turn stopped - process exiting: " (ex-message s))
+                        :interrupted? true}]
+                      (deref s)))
+                  submits)))))
 
 (defn- convergence-trace!
   "When FARADAY_TURN_TRACE is set, append this iteration's convergence state to

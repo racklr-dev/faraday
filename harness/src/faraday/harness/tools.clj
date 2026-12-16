@@ -13,8 +13,10 @@
             [faraday.harness.paren :as paren]
             [faraday.ensemble :as ensemble]
             [faraday.mycelium :as fm]
+            [faraday.harness.workflow-tools :as wt]
             [mycelium.core :as myc]
             [faraday.agent.projection :as projection]
+            [faraday.calculus.clamp :as clamp]
             [clojure.string :as str]))
 
 (declare paren-repair-note)
@@ -25,7 +27,7 @@
   [start]
   (let [start (.getCanonicalPath (java.io.File. start))]
     (loop [dir (.getCanonicalFile (java.io.File. start))]
-      (let [db (java.io.File. dir ".faraday" "harness.db")]
+      (let [db (java.io.File. (java.io.File. dir ".faraday") "harness.db")]
         (cond
           (.isFile db) (.getCanonicalPath dir)
           (nil? (.getParentFile dir)) start
@@ -45,6 +47,25 @@
 
 (defn- ok [s] {:status :ok :exit 0 :stdout (str s) :stderr ""})
 (defn- err [s] {:status :error :exit 1 :stdout "" :stderr (str s) :error (str s)})
+
+(def ^:private tool-result-limit-atom
+  "The live tool-result ceiling (characters), settable from config
+  (:tool-result-limit) at chat setup. Defaults to clamp/default-limit so entry
+  points that never load config still clamp. The ceiling is harness state, not
+  calculus: faraday.calculus.clamp stays pure and takes the limit explicitly."
+  (atom clamp/default-limit))
+
+(defn set-tool-result-limit!
+  "Set the live tool-result ceiling (characters); a floor of 1, falling back to
+  clamp/default-limit for non-positive or non-numeric values."
+  [n]
+  (reset! tool-result-limit-atom (if (and (number? n) (pos? (long n))) (long n) clamp/default-limit))
+  nil)
+
+(defn tool-result-limit
+  "The live tool-result ceiling in characters."
+  []
+  @tool-result-limit-atom)
 
 (def ^:const stale-idle-days
   "An open/in_progress task idle at least this many days is flagged STALE in the
@@ -155,6 +176,12 @@
               (str/join "\n" (map #(str (:rel_path %) (when (= 1 (:is_root %)) "  (root)")) ss))
               "(no scopes)")))
 
+      ;; the writ-grounded workflow tools (faraday.harness.workflow-tools)
+      "workflow_list" (wt/tool-workflow-list root args)
+      "workflow_show" (wt/tool-workflow-show root args)
+      "workflow_run" (wt/tool-workflow-run hd root args)
+      "workflow_drain" (wt/tool-workflow-drain hd root args)
+
       "hook_list"
       (let [p (current-project hd root)
             hks (h/hook-list hd (:id p))]
@@ -183,8 +210,9 @@
       (err (str "unknown tool " (pr-str name))))
     (catch Exception e
       (err (str (or (ex-message e) "tool failed"))))))]
-    (assoc base :progress? (and (= :ok (:status base))
-                                (not (contains? read-only-tools name))))))
+    (let [res (clamp/clamp-result base (tool-result-limit))]
+      (assoc res :progress? (and (= :ok (:status res))
+                                 (not (contains? read-only-tools name)))))))
 
 (defn- obj [props] {:type "object" :properties props})
 (defn- req [props required] (assoc (obj props) :required (vec required)))
@@ -392,22 +420,28 @@
   The manifest is {:cells {ref id} :pipeline [ref ...]} (D5) — each id a
   registered cell (defmethod mycelium.cell/cell-spec :id ...) in a loaded
   namespace; the pipeline's first entry must be the cell named :start. Cells are
-  injected resources (D1), so the resource map here is {}. Returns the final
-  data map in the run_shell result shape (+ :result, for the turn loop)."
+  injected resources (D1), so the resource map here is {}. Bounded: a run past
+  :timeout-ms (default 120s) reports :timeout instead of pinning the turn."
   [args]
   (try
     (let [manifest (:manifest args)
-          input (or (:input args) {})]
+          input (or (:input args) {})
+          timeout-ms (or (:timeout-ms args) wt/default-timeout-ms)]
       (when-not (and (map? manifest) (contains? manifest :cells))
         (throw (ex-info "run_workflow: :manifest must be {:cells {..} :pipeline [..]}" {})))
-      (let [r (myc/run-workflow manifest {} input)]
-        (bus/publish! :workflow/run-finished
-                      {:id (or (:id manifest) :run_workflow)
-                       :status (cond (:error r) :error
-                                     (:mycelium/halt r) :halted
-                                     :else :ok)
-                       :result r})
-        (assoc (ok (pr-str r)) :progress? true :result r)))
+      (let [r (wt/run-bounded manifest {:input input :timeout-ms timeout-ms})]
+        (if (= :timeout (:status r))
+          (do (bus/publish! :workflow/run-finished
+                            {:id (or (:id manifest) :run_workflow) :status :timeout})
+              (assoc (err (:error r)) :progress? true))
+          (let [res (:result r)]
+            (bus/publish! :workflow/run-finished
+                          {:id (or (:id manifest) :run_workflow)
+                           :status (cond (:error res) :error
+                                         (:mycelium/halt res) :halted
+                                         :else :ok)
+                           :result res})
+            (assoc (ok (pr-str res)) :progress? true :result res)))))
     (catch Exception e
       (assoc (err (str "run_workflow failed: " (or (ex-message e) "?"))) :progress? true))))
 
@@ -591,7 +625,7 @@
 (defn all-tool-specs
   "The static tool-specs plus any loaded skill and cell tools."
   []
-  (vec (concat tool-specs (skill-tool-specs) (cell-tool-specs))))
+  (vec (concat tool-specs wt/workflow-tool-specs (skill-tool-specs) (cell-tool-specs))))
 
 (defn skill-exec
   "Run a loaded skill tool by name: (name args) -> the run_shell result shape."

@@ -8,4 +8,7 @@
             :main-opts ["-m" "faraday.harness.main"]}
 
   :cells {:extra-deps {racklr-dev/faraday-cells {:local/root "cells"}}
-           :main-opts ["-m" "faraday.cells.cli"]}}}
+           :main-opts ["-m" "faraday.cells.cli"]}
+
+  :forge {:extra-deps {racklr-dev/faraday-forge {:local/root "forge"}}
+           :main-opts ["-m" "faraday.forge.main"]}}}

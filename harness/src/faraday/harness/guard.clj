@@ -151,7 +151,8 @@
   without a claim."
   #{"list_tools" "cells" "cell_add" "cell_show" "cell_drop" "cell_keep"
     "loop_get" "loop_set" "improvements" "improvement_show" "session_recall"
-    "sandbox_status" "snapshot" "restore" "scope_list" "hook_list" "hooks_for"})
+    "sandbox_status" "snapshot" "restore" "scope_list" "hook_list" "hooks_for"
+    "workflow_list" "workflow_show"})
 
 (defn unclaimed-work-refusal
   "The critique when a work tool is called with no claimed task: what to do

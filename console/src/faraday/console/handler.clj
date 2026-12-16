@@ -18,6 +18,7 @@
             [faraday.console.control-plane :as cp]
             [faraday.console.export :as ex]
             [faraday.mycelium.store :as ws]
+            [faraday.bus :as bus]
             [mycelium.core :as myc]))
 
 (defonce runtime (atom nil))
@@ -148,17 +149,27 @@ footer{padding:8px 16px;font-size:11px;color:#8b949e}
       ;; shows the workflow's current run — run history per workflow is a
       ;; separate structure and not this route's job.
       (rt/track-workflow! @runtime manifest (ws/run->state manifest nil id))
+      (bus/publish! :workflow/run-started {:id id :manifest manifest})
       (future
         (let [r (try @(myc/run-workflow-async manifest {} {})
                      (catch Throwable t {:error (ex-message t)}))]
-          (rt/track-workflow! @runtime manifest (ws/run->state manifest r id)))))))
+          (rt/track-workflow! @runtime manifest (ws/run->state manifest r id))
+          (bus/publish! :workflow/run-finished
+                        {:id id
+                         :status (cond (:error r) :error
+                                       (:mycelium/halt r) :halted
+                                       :else :ok)
+                         :result r}))))))
 
 (defn- toggle-pause!
   "Pause or resume a stored workflow — the .off marker the store already uses."
   [req]
   (let [id (get (query-params req) :id)
         w (workflow-entry id)]
-    (when w (ws/set-paused! id (not (:paused? w))))))
+    (when w
+      (let [now? (not (:paused? w))]
+        (ws/set-paused! id now?)
+        (bus/publish! :workflow/paused {:id id :paused? now?})))))
 
 (defn handler [req]
   (let [door (sess/door-check @session-atom req)]

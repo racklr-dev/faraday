@@ -645,7 +645,10 @@
        (let [cfg (cond-> cfg
                    (:model request) (assoc :model (:model request))
                    (:temperature request) (assoc :temperature (:temperature request))
-                   (:reasoning request) (assoc :reasoning (:reasoning request)))
+                   (:reasoning request) (assoc :reasoning (:reasoning request))
+                   ;; per-request tool override: a paginated projection rides
+                   ;; its read_page def here (request-body puts it on the wire)
+                   (:tools request) (assoc :tools (:tools request)))
              messages (request->messages request cfg)
              body (http cfg messages)
              resp (json/read-str body :key-fn keyword)

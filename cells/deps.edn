@@ -10,7 +10,11 @@
 
         mycelium-clj/mycelium
         {:git/url "https://github.com/mycelium-clj/mycelium.git"
-         :git/sha "74321879d124edc3df9d0d68df13b73096dc345e"}
+         :git/sha "74321879d124edc3df9d0d68df13b73096dc345e"
+         ;; same exclusion as ../mycelium/deps.edn: mycelium's :mvn data.json
+         ;; 2.5.1 cannot be compared against the :git v2.5.2 the rest of the
+         ;; graph pins, and the mismatch warned on every cold resolve.
+         :exclusions [org.clojure/data.json]}
 
         jolt-lang/time
         {:git/url "https://github.com/jolt-lang/time.git"

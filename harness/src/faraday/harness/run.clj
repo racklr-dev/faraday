@@ -114,8 +114,10 @@
 (defn- model-agent-deps!
   "Build faraday.agent.model/model-agent opts from the settings surface for a
   :model manifest, and fail fast when no provider resolves an api key (the same
-  rule as chat and model-proposer)."
-  []
+  rule as chat and model-proposer). memo is the run's recovery index: when the
+  config selects :projection :paginate, the opts carry it so the pre-call
+  assembly can project (the ledger itself is never written)."
+  [memo]
   (let [cfg (config/load-config {})
         ms (config/model-step-opts cfg {} #(llm/provider %))]
     (when (empty? (:providers ms))
@@ -125,7 +127,9 @@
       (throw (ex-info (str "no LLM API key for the model agent; set a provider's"
                            " api_key_env, FARADAY_LLM_API_KEY, or seed"
                            " ~/.nodecode/auth.json") {})))
-    ms))
+    (cond-> ms
+      (= :paginate (get-in ms [:projection :mode]))
+      (update :projection assoc :memo memo))))
 
 (defn run-task!
   "Run one task end to end through the honesty path. root is the project root
@@ -164,7 +168,7 @@
                           :resolve resolve-predicate
                           :turn-id turn-id
                           :task-id task-id}
-                   model? (assoc :model-agent (model-agent-deps!))))
+                   model? (assoc :model-agent (model-agent-deps! m))))
         ;; the finalization gates read live taskboard state; inject the counts
         ;; re-read each step so todo/open-issues see the backlog as the agent
         ;; works it down (not a stale snapshot).
@@ -206,7 +210,7 @@
         model? (= "model" (some-> manifest :agent :kind name))
         deps (cond-> {:memory memy :goal-fn goal-fn :hooks nil :run-command h/run-command
                       :resolve resolve-predicate}
-               model? (assoc :model-agent (model-agent-deps!)))
+               model? (assoc :model-agent (model-agent-deps! m)))
         step-fns (mapv (fn [_] (mw/compile-step-fn manifest deps)) (range n))
         goal-fns (vec (repeat n goal-fn))
         outcomes (host-launch! root l m memy rt manifest task step-fns goal-fns n)]

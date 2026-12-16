@@ -23,6 +23,7 @@
             [faraday.harness.models :as models]
             [faraday.harness.image :as image]
             [faraday.harness.headless :as headless]
+            [faraday.harness.exit-log :as exit-log]
             [faraday.harness.tools :as tools]
             [clojure.data.json :as json]
             [clojure.edn :as edn]
@@ -84,16 +85,27 @@
    ["-n" "--name NAME" "project name"]
    ["-m" "--default-manifest M" "default manifest name"]])
 
+(defn init-project!
+  "The one init sequence: create .faraday/harness.db in root, register the
+  project (name defaulting to the directory's name, manifest defaulting to
+  \"default\"), add its root scope and seed the default gates. Returns the
+  project map. `faraday init` runs this; `faraday chat` auto-runs it on a
+  directory that has no project yet (see faraday.harness.chat/setup-chat), so
+  the first chat in a fresh folder works without the incantation."
+  ([root] (init-project! root nil nil))
+  ([root name dm]
+   (let [name (or name (.getName (io/file root)))
+         dm (or dm "default")
+         hd (h/new-harness {:path (str root "/.faraday/harness.db")})
+         p (h/project-add! hd {:root-path root :name name :default-manifest dm})]
+     (let [rs (h/scope-add! hd {:project-id (:id p) :rel-path "" :is-root true :meta {}})]
+       (gates/seed-default-gates! hd (:id p) (:id rs)))
+     p)))
+
 (defn- cmd-init [args]
   (let [{:keys [flags]} (parse-args init-spec args)
-        root (.getCanonicalPath (io/file (or (flag flags :root) (invocation-cwd))))
-        name (or (flag flags :name) (.getName (io/file root)))
-        dm (or (flag flags :default-manifest) "default")
-        hd (h/new-harness {:path (str root "/.faraday/harness.db")})
-        p (h/project-add! hd {:root-path root :name name :default-manifest dm})]
-    (let [rs (h/scope-add! hd {:project-id (:id p) :rel-path "" :is-root true :meta {}})]
-      (gates/seed-default-gates! hd (:id p) (:id rs)))
-    (fipp/pprint p)))
+        root (.getCanonicalPath (io/file (or (flag flags :root) (invocation-cwd))))]
+    (fipp/pprint (init-project! root (flag flags :name) (flag flags :default-manifest)))))
 
 (defn- cmd-project [args]
   (let [sub (first args)]
@@ -518,6 +530,10 @@
 ;; -- dispatch ----------------------------------------------------------------
 
 (defn -main [& args]
+  ;; exit hygiene: every faraday process leaves its reason in
+  ;; ~/.cache/faraday/exit.log - a SIGKILL still leaves nothing (the kernel's
+  ;; doing), but every teardown and every SIGHUP/SIGQUIT is now attributed
+  (exit-log/install! (first args))
   (try
     (let [args (vec args)]
       (if (empty? args)
@@ -542,6 +558,7 @@
           (do (println "unknown command:" (first args))
               (usage)))))
     (catch Exception e
+      (exit-log/log-exit! (first args) (str "exception: " (or (ex-message e) (str e))))
       (binding [*out* *err*]
         (println "faraday: error:" (or (ex-message e) (str e))))
       (System/exit 1))))

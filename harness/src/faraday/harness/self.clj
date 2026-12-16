@@ -7,7 +7,8 @@
 ;; evolved harness to an epoch-named world image so a bad edit can be rolled
 ;; back to the last good epoch.
 (ns faraday.harness.self
-  (:require [faraday.harness.image :as image]
+  (:require [faraday.bus :as bus]
+            [faraday.harness.image :as image]
             [faraday.harness.tools :as tools]
             [faraday.harness.commands :as commands]
             [faraday.harness.exec :as exec]
@@ -40,7 +41,49 @@
         p (:path res)
         epoch (str dir "/world-" (System/currentTimeMillis) ".jimg")]
     (io/copy (io/file p) (io/file epoch))
+    (bus/publish! :image/checkpoint {:path p :epoch epoch})
     {:path p :epoch epoch :stubbed (:stubbed res)}))
+
+;; -- generations: numbered world-dump seals, nodecode /generations style -----
+
+(defn- gens-dir [dir] (str dir "/generations"))
+
+(defn generations
+  "Sealed generations under dir/generations, oldest first."
+  [dir]
+  (let [gd (io/file (gens-dir dir))]
+    (when (.isDirectory gd)
+      (->> (file-seq gd)
+           (filter #(.isFile %))
+           (keep #(try (read-string (slurp %)) (catch Exception _ nil)))
+           (sort-by :n)
+           vec))))
+
+(defn seal-generation!
+  "World-dump the harness and seal it as numbered generation n under
+  dir/generations/<n>.json (like nodecode's ~/.nodecode/generations). Optional
+  :metrics rides in the manifest so a sealed generation remembers the run that
+  proved it. Returns the manifest {:n :epoch :ts :note :metrics}. Publishes
+  :image/generation-sealed."
+  [dir note & {:keys [metrics]}]
+  (let [gd (gens-dir dir)]
+    (.mkdirs (io/file gd))
+    (let [n (inc (apply max 0 (conj (map :n (generations dir)) 0)))
+          res (checkpoint! dir)
+          man {:n n :epoch (:epoch res) :ts (System/currentTimeMillis) :note note
+               :metrics metrics}]
+      (spit (str gd "/" n ".json") (pr-str man))
+      (bus/publish! :image/generation-sealed man)
+      man)))
+
+(defn rollback-generation!
+  "Restore generation n's epoch image over dir/world.jimg. Returns the path,
+  or nil when n is not sealed. Publishes :image/generation-rolled-back."
+  [dir n]
+  (when-let [man (some #(when (= (:n %) n) %) (generations dir))]
+    (io/copy (io/file (:epoch man)) (io/file (str dir "/world.jimg")))
+    (bus/publish! :image/generation-rolled-back {:n n :epoch (:epoch man)})
+    (:epoch man)))
 
 (defn list-epochs
   "The checkpointed epoch images under dir, newest first."

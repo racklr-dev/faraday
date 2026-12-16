@@ -24,7 +24,8 @@
   (:refer-clojure :exclude [run!])
   (:require [faraday.rap :as rap]
             [faraday.contracts :as contracts]
-            [faraday.agent.turn :as turn]))
+            [faraday.agent.turn :as turn]
+            [faraday.bus :as bus]))
 
 ;; -- helpers -----------------------------------------------------------------
 
@@ -160,12 +161,15 @@
                   :max-nudges (or (:max-nudges opts) 8)})
           ctx (atom ctx0)
           out (fn [status m turns]
+                (bus/publish! :agent/run-finished
+                              {:status status :turns turns :thread-id thread-id})
                 (merge {:status status
                         :transcript (:transcript @ctx)
                         :turns turns
                         :frames @frames}
                        m
                        (when (and goal (not (contains? m :met))) {:met false})))]
+      (bus/publish! :agent/run-started {:thread-id thread-id :task (:task opts)})
       (loop []
         (if (turn/goal-met? (assoc @ctx :goal-fn goal))
           (out :done {:stop-reason :goal :result {:goal-met true} :met true} (:turns @ctx))

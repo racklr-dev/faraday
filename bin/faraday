@@ -19,6 +19,12 @@ ROOT=$(CDPATH= cd -- "$(dirname -- "$SCRIPT")/.." && pwd)
 export FARADAY_HARNESS_DIR="$ROOT/harness"
 export FARADAY_CONSOLE_DIR="$ROOT/console"
 
+# Cedar policy shim: use the vendored build when present and not already
+# pointed at by the environment (the nix devShell exports JOLT_CEDAR_LIB itself).
+if [ -z "$JOLT_CEDAR_LIB" ] && [ -f "$ROOT/native/libcedar_policy.so" ]; then
+  export JOLT_CEDAR_LIB="$ROOT/native/libcedar_policy.so"
+fi
+
 DEPS="$(printf '{:aliases {:harness {:extra-deps {racklr-dev/faraday-harness {:local/root "%s/harness"}} :main-opts ["-m" "faraday.harness.main"]} :serve {:extra-deps {racklr-dev/faraday-console {:local/root "%s/console"}} :main-opts ["-m" "faraday.console.main"]}}}' "$ROOT" "$ROOT")"
 
 case "$1" in

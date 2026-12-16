@@ -14,7 +14,8 @@
   model cannot spin the loop forever. Provider alias/role config is the dirge
   routing shape: {alias provider-fn} + {position alias-or-role-map}, realized
   by routed-provider (a map value carries per-role :model/:reasoning/
-  :temperature/:system overrides merged into the request).")
+  :temperature/:system overrides merged into the request)."
+  (:require [faraday.agent.projection :as projection]))
 
 (def default-role-config
   {:default :default
@@ -92,6 +93,12 @@
                          with the max-* budgets)
     :breaker-threshold   consecutive full failures that open the circuit
                          (default 3)
+    :projection          {:memo memo-handle :mode :none|:paginate :strategy s
+                         :label s :max-tokens n :batch b}; when :mode is not
+                         :none and :memo is present, the pre-call assembly
+                         runs faraday.agent.projection/project-request! — the
+                         model sees page 0 + the read_page tool instead of the
+                         verbatim transcript (the ledger is never written)
     :parse        (fn response -> action) default identity
     :validate     (fn action -> truthy) default valid-action?
     :guidance     string appended to the repair prompt
@@ -115,6 +122,9 @@
         ladder (or (:escalation-ladder opts)
                    [{:role :repair :attempts max-repairs}
                     {:role :escalate :attempts max-escalations}])
+        proj (let [p (:projection opts)]
+               (when (and (map? p) (:memo p) (not= :none (:mode p)))
+                 p))
         rung-guidance (fn [pos]
                         (case pos
                           :repair repair-note
@@ -131,8 +141,18 @@
                                    alias (if (map? entry) (:provider entry) entry)
                                    enrich (when (map? entry)
                                             (select-keys entry [:model :reasoning :temperature :system]))
-                                   request (cond-> {:role alias :context ctx :guidance g}
-                                             enrich (merge enrich))]
+                                   ;; the projection seam: swap the verbatim
+                                   ;; transcript for page 0 + read_page (the
+                                   ;; ledger entry itself is never touched)
+                                   base (cond-> {:role alias :context ctx :guidance g}
+                                          enrich (merge enrich))
+                                   ;; the projection seam: swap the verbatim
+                                   ;; transcript for page 0 + read_page (the
+                                   ;; ledger entry itself is never touched)
+                                   request (if proj
+                                             (projection/project-request!
+                                              (assoc proj :request base))
+                                             base)]
                                (try
                                  (let [resp (provider request)
                                        action (parse resp)]

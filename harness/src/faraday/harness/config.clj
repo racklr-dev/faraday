@@ -564,6 +564,23 @@
   [config]
   (keep parse-mount (:mounts config)))
 
+;; -- context projection settings (faraday.agent.projection) ----------------------
+
+(defn projection-config
+  "The context-projection settings: :projection :none|:paginate picks the
+  strategy (default :none — the ledger transcript rides verbatim); :batch
+  (1..3, default 1) is read_page's default batch size; :strategy
+  (:mild|:aggressive, default :aggressive) and :max-tokens (default 600) tune
+  the mdmin pass. :none bypasses projection entirely; the ledger is untouched
+  either way — projection is a read-only, recomputable view."
+  [config]
+  {:mode (or (when-let [m (:projection config)]
+               (keyword (name m)))
+             :none)
+   :batch (max 1 (min 3 (long (or (:batch config) 1))))
+   :strategy (keyword (name (or (:strategy config) :aggressive)))
+   :max-tokens (long (or (:max-tokens config) 600))})
+
 ;; -- model-step opts (the bridge to faraday.agent.model) -------------------------
 
 (defn model-step-opts
@@ -603,7 +620,8 @@
      :escalation-ladder ladder
      :max-repairs (:max-repairs esc)
      :max-escalations (:max-escalations esc)
-     :breaker-threshold (:breaker-threshold esc)}))
+     :breaker-threshold (:breaker-threshold esc)
+     :projection (projection-config config)}))
 
 ;; -- validation -------------------------------------------------------------------
 
@@ -633,4 +651,16 @@
     (doseq [[section {:keys [provider]}] (select-keys config [:proposer :chat])]
       (when (and provider (not (contains? providers (keyword provider))))
         (conj! problems (str (name section) " references unknown provider " (pr-str provider)))))
+    (when-let [p (:projection config)]
+      (when-not (contains? #{"none" "paginate"} (name p))
+        (conj! problems (str "invalid :projection " (pr-str p) " (want :none or :paginate)"))))
+    (when-let [b (:batch config)]
+      (when-not (and (integer? b) (<= 1 b 3))
+        (conj! problems (str "invalid :batch " (pr-str b) " (want an integer 1..3)"))))
+    (when-let [s (:strategy config)]
+      (when-not (contains? #{"mild" "aggressive" "none"} (str s))
+        (conj! problems (str "invalid :strategy " (pr-str s) " (want :mild or :aggressive)"))))
+    (when-let [l (:tool-result-limit config)]
+      (when-not (and (integer? l) (pos? l))
+        (conj! problems (str "invalid :tool-result-limit " (pr-str l) " (want a positive integer)"))))
     (persistent! problems)))

@@ -50,7 +50,9 @@
 ;; the repo's files are exactly the five published paths
 (law repo-files-are-the-published-paths
   (= ["README.md" "deps.edn" "feature/taskboard.feature"
-      "src/taskboard.clj" "test/taskboard_test.clj"]
+      "src/taskboard.clj" "src/taskboard/flow.clj"
+      "test/taskboard_integration_test.clj" "test/taskboard_spec.clj"
+      "test/taskboard_test.clj"]
      (sh/repo-paths)))
 
 ;; every file's text is a non-blank string

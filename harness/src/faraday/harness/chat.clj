@@ -47,7 +47,7 @@
               (recur (nnext as) (assoc m (keyword k) (second as)))))
           (if (= "-c" a)
             (recur (next as) (assoc m :c "true"))
-            (recur (next as) m)))))
+            (recur (next as) m)))))))
 
 (defn- default-mounts
   "Host dirs the operator's config lives in, mounted read-only at the sandbox
