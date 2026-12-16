@@ -359,15 +359,26 @@
                    ;; blocking call) reports :timeout instead of pinning the
                    ;; turn thread; the form may still be running in the
                    ;; background, so validate/checkpoint are skipped on timeout
-                   (let [fut (future (host/eval-string (str (:code args))))
-                         r (deref fut 30000 ::timeout)]
-                     (if (= r ::timeout)
+                   ;; bounded on a DEDICATED daemon thread, not the shared agent
+                   ;; pool: a saturated pool would leave the deref waiting on a
+                   ;; thread that never runs, and the form is cancelled on timeout
+                   ;; so a hung self-edit stops pinning a core instead of running
+                   ;; on forever in the background.
+                   (let [res (atom ::timeout)
+                         t (doto (Thread. (fn [] (try (reset! res (host/eval-string (str (:code args))))
+                                                      (catch Throwable _ nil)))
+                                        .setDaemon)
+                             .start)]
+                     (.join t 30000)
+                     (when (.isAlive t) (.interrupt t))
+                     (let [r @res]
+                       (if (= r ::timeout)
                        {:status :error :exit 124
                         :error "eval_self timed out after 30s (not persisted): the form may still be running — simplify it or run it via run_shell"}
                        (do
                          (self/validate-harness!)
                          (self/checkpoint! (some-> @stores :dir))
-                         {:status :ok :exit 0 :stdout (pr-str r) :stderr ""})))
+                         {:status :ok :exit 0 :stdout (pr-str r) :stderr ""}))))
                    (catch Exception e
                      ;; fail fast: a broken self-edit is never checkpointed, so
                      ;; the persisted world image stays the last good epoch
