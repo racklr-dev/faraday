@@ -1,0 +1,14 @@
+flowchart LR
+    poll(["poll"])
+    add_task["add-task"]
+    work["work"]
+    settle["settle"]
+    end_end(["end"])
+    poll -->|work| work
+    poll -->|more| add_task
+    poll -->|done| end_end
+    add_task -->|work| poll
+    work -->|next| settle
+    settle -->|continue| poll
+    settle -->|retry| work
+    settle -->|blocked| poll

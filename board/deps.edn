@@ -18,4 +18,10 @@
         ;; :selection-spans ctx + render.clj's wash pass) lives here, and a
         ;; git sha resolves an old checkout that has no such API. Repoint to
         ;; the git pin once the wash is committed and pushed.
-        {:local/root "../../glimmer-tui"}}}
+        {:local/root "../../glimmer-tui"}
+
+        racklr-dev/graph-viz
+        ;; local root, a leaf like board: renders a workflow's mycelium graph
+        ;; (mg/graph output) to mermaid (web) and a terminal flow tree
+        ;; (glimmer-tui/cui) — one graph source, both surfaces.
+        {:local/root "../../graph-viz"}}}

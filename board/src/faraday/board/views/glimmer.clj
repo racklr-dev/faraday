@@ -16,7 +16,8 @@
             [glimmer-tui.keys :as keys]
             [faraday.board.routes :as routes]
             [faraday.mycelium.graph :as mg]
-            [faraday.mycelium.layout :as ml]))
+            [faraday.mycelium.layout :as ml]
+            [graph-viz.core :as gv]))
 
 (defn- run-line [r]
   (str "  " (:agent r) "  " (:tool r) "  "
@@ -259,9 +260,18 @@
                  :data-on:click (str "@post('/workflows/run?id=" id "')")}]
        [:button {:label (if (:paused? w) "resume" "pause")
                  :data-on:click (str "@post('/workflows/pause?id=" id "')")}]]
-      (when (seq (:nodes (mg/graph (:workflow (:manifest w)))))
-        (workflow-graph w last))
-      (mapv (fn [l] [:label {:label l :dim true}]) (graph-lines w))
+      ;; the graph, rendered two ways by graph-viz from one source (mg/graph):
+      ;; the run-state SVG (browser, coloured by the last run), a mermaid diagram
+      ;; (browser — mermaid.js draws <pre class=mermaid>), and a terminal flow
+      ;; tree (glimmer-tui/cui — the :pre is skipped there, and the flow-tree
+      ;; labels are hidden in the browser by the tui-only class).
+      (let [g (mg/graph (:workflow (:manifest w)))]
+        (when (seq (:nodes g))
+          [:vbox {:spacing 0}
+           (workflow-graph w last)
+           [:pre {:class "mermaid"} (gv/to-mermaid g)]
+           (mapv (fn [l] [:label {:class "tui-only" :label l}])
+                 (str/split-lines (gv/to-terminal g)))]))
       (if (empty? mine)
         [:label {:label "  (no runs)" :dim true}]
         [:label {:label (str "  runs " (count mine)

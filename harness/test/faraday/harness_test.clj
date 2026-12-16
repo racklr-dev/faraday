@@ -189,7 +189,7 @@
       _ (reset! todo-gate-calls 0)
       _ (h/hook-add! hd {:project-id (:id project) :scope-id (:id src)
                          :cell :finalize :position :pre :kind :gate
-                         :how {:predicate 'jolt.test.harness/todo-clear-pred}
+                         :how {:predicate 'faraday.harness-test/todo-clear-pred}
                          :why "todo gate" :gate :blocking})
       task (h/task-add! hd {:project-id (:id project) :scope-id (:id src) :title "todo me"})
       out (main/run-task! root (:id task))]

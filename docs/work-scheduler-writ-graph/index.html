@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>work-scheduler writ graphs</title>
+  <script src="mermaid.min.js"></script>
+  <script>mermaid.initialize({ startOnLoad: true, theme: 'default' });</script>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 2rem; background:#0d1117; color:#e6edf3; }
+    h1 { border-bottom:1px solid #30363d; padding-bottom:.5rem; }
+    .graph { margin:2rem 0; }
+    pre.mermaid { background:#ffffff; padding:1rem; border-radius:6px; }
+    pre.terminal { background:#161b22; padding:1rem; border-radius:6px; font-family:ui-monospace,monospace; white-space:pre; }
+  </style>
+</head>
+<body>
+  <h1>work-scheduler writ graphs</h1>
+  <p>One graph source, two surfaces: mermaid (web) and terminal (glimmer-tui / cui). Rendered by graph-viz from the same behaviour graph.</p>
+<section class="graph">
+  <h2>taskboard-drain</h2>
+  <h3>mermaid (web)</h3>
+  <pre class="mermaid">
+flowchart LR
+    poll(["poll"])
+    add_task["add-task"]
+    work["work"]
+    settle["settle"]
+    end_end(["end"])
+    poll --&gt;|work| work
+    poll --&gt;|more| add_task
+    poll --&gt;|done| end_end
+    add_task --&gt;|work| poll
+    work --&gt;|next| settle
+    settle --&gt;|continue| poll
+    settle --&gt;|retry| work
+    settle --&gt;|blocked| poll
+</pre>
+  <h3>terminal (glimmer-tui / cui)</h3>
+  <pre class="terminal">
+● poll
+  ├─(work)→ ○ work
+    └─(next)→ ○ settle
+      ├─(continue)→ ↺ poll
+      ├─(retry)→ ↺ work
+      └─(blocked)→ ↺ poll
+  ├─(more)→ ○ add-task
+    └─(work)→ ↺ poll
+  └─(done)→ ◎ end</pre>
+</section>
+</body>
+</html>

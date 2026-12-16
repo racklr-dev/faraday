@@ -1,0 +1,9 @@
+● poll
+  ├─(work)→ ○ work
+    └─(next)→ ○ settle
+      ├─(continue)→ ↺ poll
+      ├─(retry)→ ↺ work
+      └─(blocked)→ ↺ poll
+  ├─(more)→ ○ add-task
+    └─(work)→ ↺ poll
+  └─(done)→ ◎ end

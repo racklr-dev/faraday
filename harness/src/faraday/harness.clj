@@ -613,17 +613,7 @@
                          [now-ts to-name (name kind) payload-key inserted-id]))
           (when-let [row (first (sql/query conn
                                 "select * from inbox order by id desc limit 1" []))]
-            (inbox-message row))))))
-
-(defn task-start
-  "Begin a run for `task-id`: returns the task's run map — :hooks-vector, :manifest
-  and :title as run.clj consumes them. A task with no stored manifest gets the
-  default one; hooks come from the task's hook vector."
-  [h task-id]
-  {:task-id task-id
-   :hooks-vector []
-   :manifest nil
-   :title task-id})
+            (inbox-message row))))))))
 
 (defn inbox-list
   "All inbox rows, oldest first, as message maps (via inbox-message)."
@@ -810,4 +800,4 @@
      :verdicts (mapv (fn [hk] {:hook-id (:id hk)
                                :gate (:gate hk)
                                :verdict (mapv :verdict (get by-hook (:id hk)))})
-                     expected-hooks)}))))
+                     expected-hooks)}))

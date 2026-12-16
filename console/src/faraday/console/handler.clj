@@ -24,6 +24,7 @@
 (defonce runtime (atom nil))
 (defonce session-atom (atom nil))
 (defonce datastar-js (delay (slurp (io/resource "datastar.js"))))
+(defonce mermaid-js (delay (slurp (io/resource "mermaid.min.js"))))
 
 (defn seed-session!
   "Seed the console's session: a fresh random UUID flows into the tab-id and
@@ -98,7 +99,10 @@ footer{padding:8px 16px;font-size:11px;color:#8b949e}
 .wf-stopped{fill:#7d4e00;stroke:#d29922;stroke-width:2.5}
 .wf-failed{fill:#58151c;stroke:#f85149;stroke-width:2}
 .wf-done{fill:#0f2d1c;stroke:#3fb950;stroke-width:1.5}
-@keyframes wf-pulse{0%,100%{opacity:1}50%{opacity:.5}}")
+@keyframes wf-pulse{0%,100%{opacity:1}50%{opacity:.5}}
+.tui-only{display:none}
+pre.mermaid{background:transparent;margin:8px 0;display:flex;justify-content:center;white-space:normal}
+pre.mermaid svg{max-width:100%;height:auto}")
 
 (defn- page [b view]
   (h/html
@@ -108,7 +112,9 @@ footer{padding:8px 16px;font-size:11px;color:#8b949e}
      [:meta {:name "viewport" :content "width=device-width, initial-scale=1"}]
      [:title "jolt dashboard"]
      [:style css]
-     [:script {:src "/assets/datastar.js" :type "module"}]]
+     [:script {:src "/assets/datastar.js" :type "module"}]
+     [:script {:src "/assets/mermaid.min.js"}]
+     [:script (h/raw "mermaid.initialize({ startOnLoad: true, theme: 'dark' });")]]
     [:body (ds/init-opts {:signals {:view view}
                           :anti-forgery-token (:csrf-token @session-atom)})
      (views.glimmer/live-region b)]]))
@@ -194,6 +200,12 @@ footer{padding:8px 16px;font-size:11px;color:#8b949e}
        :headers {"Content-Type" "text/javascript; charset=utf-8"
                  "Cache-Control" "public, max-age=86400"}
        :body @datastar-js}
+
+      "/assets/mermaid.min.js"
+      {:status 200
+       :headers {"Content-Type" "text/javascript; charset=utf-8"
+                 "Cache-Control" "public, max-age=86400"}
+       :body @mermaid-js}
 
       "/dry-run"
       (let [q (query-params req)
