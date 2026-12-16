@@ -129,7 +129,7 @@
    (for [r br/routes]
      ^{:key (:page r)}
      [:button {:label (str (when (= (:page r) view) "▸ ") (:label r))
-               :on-click (fn [_] (on-select (:page r)))
+               :on-click (fn [& _] (on-select (:page r)))
                :bold (= (:page r) view)
                :dim (not (= (:page r) view))
                :color (themes/color (if (= (:page r) view) :accent :muted))}])])
