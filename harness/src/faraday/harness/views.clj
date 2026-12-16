@@ -136,13 +136,32 @@
 
 (defn list-view
   "A read-only list for the non-chat tabs: a title line, one line per item,
-  and an optional footer hint. Props: title items (strings) footer."
-  [{:keys [title items footer]}]
+  and an optional footer hint. Props: title items (strings) footer sel — the
+  selected row index, marked with ▸ when given."
+  [{:keys [title items footer sel]}]
   [:vbox {:vexpand true :spacing 0 :padding [0 0 0 1]}
    [:label {:label (str title) :color (themes/color :accent) :bold true}]
-   (for [^int i (range (count items))] ; keep indices stable for hiccup
+   (for [^int i (range (count items))]
      ^{:key i}
-     [:label {:label (str "  " (nth items i)) :color (themes/color :chrome)}])
+     [:label {:label (str (when (= sel i) "▸ ") "  " (nth items i))
+              :color (themes/color (if (= sel i) :accent :chrome))
+              :bold (= sel i)}])
    (when footer
      ^{:key :footer}
      [:label {:label (str "  " footer) :color (themes/color :muted) :dim true}])])
+
+(defn board-view
+  "The board tab as kanban columns: one vbox per status, header + its task rows,
+  side by side — the TUI library's own boxes, not a flat list. Props: rows
+  (task-row maps), sel."
+  [{:keys [rows]}]
+  (let [cols (group-by :status rows)]
+    [:hbox {:vexpand true :spacing 2 :padding [0 0 0 1]}
+     (for [[status ^int ci] (map vector (keys cols) (range))]
+       ^{:key status}
+       [:vbox {:spacing 0}
+        [:label {:label (str (name status)) :color (themes/color :accent) :bold true}]
+        (for [^int i (range (count (get cols status)))]
+          ^{:key i}
+          [:label {:label (str "  " (:title (nth (get cols status) i)))
+                   :color (themes/color :chrome)}])])]))

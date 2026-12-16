@@ -34,6 +34,7 @@
             [faraday.harness.stream :as stream]
             [faraday.harness.terminal :as term]
             [faraday.harness.taskboard :as taskboard]
+            [faraday.harness.workflows :as wf]
             [faraday.harness.theme-picker :as theme-picker]
             [faraday.harness.tools :as tools]
             [faraday.harness.turn :as turn]
@@ -551,6 +552,8 @@
         ;; console's tabs rendered as read-only lists (F1-F7 / ctrl+arrows / tab
         ;; clicks switch). r/atom so a switch repaints the tree.
         view (r/atom :chats)
+        ;; the cells tab's cursor: which cell the editor will live-edit
+        cell-sel (r/atom 0)
         _ (tui/every! 100
                       (fn []
                         ;; the spinner animates during a turn, and the boot
@@ -1078,6 +1081,20 @@
           {:dialog dialog :settings-cfg settings-cfg
            :apply-settings! apply-settings!})
         {:keys [close-dialog! selected-dialog-item! toggle-settings-row! step-settings-row!]} dialog-handlers
+        open-cell-editor!
+        ;; Live-edit the selected cell: the dialog's editor seam, committing by
+        ;; dropping the old seq and adding the edited body — a cell is a promoted
+        ;; jolt clj, so editing it in place is the point.
+        (fn []
+          (let [cs (cells/read-cells (:memory stores)) i @cell-sel]
+            (when-let [c (nth cs i nil)]
+              (swap! dialog assoc :editor
+                     {:label (str "cell " (:seq c) " — live edit")
+                      :value (:body c)
+                      :on-activate (fn []
+                                     (cells/drop-cells! (:memory stores) [(:seq c)])
+                                     (cells/add-cell! (:memory stores) (:body c))
+                                     (close-dialog!))}))))
         dialog-activate!
         ;; Enter on a row runs it. /help rows carry the full command, so
         ;; activating one re-runs the command exactly as if it had been typed.
@@ -1287,6 +1304,16 @@
                             (k/match? ev "ctrl+n") (do (recall! :next) true)
                             ;; fold mouse reporting off so the terminal's native
                             ;; drag-select and copy take over, or back on
+                            ;; the cells tab: ↑↓ walk the cells, enter live-edits
+                            ;; the selected one in the dialog's editor.
+                            (and (= @view :cells) (k/match? ev "up"))
+                            (do (swap! cell-sel max 0 (dec @cell-sel)) true)
+                            (and (= @view :cells) (k/match? ev "down"))
+                            (do (swap! cell-sel (fn [i] (min (max 0 (inc i))
+                                                             (dec (count (cells/read-cells (:memory stores)))))))
+                                true)
+                            (and (= @view :cells) (k/match? ev "enter"))
+                            (do (open-cell-editor!) true)
                             (k/match? ev "ctrl+g") (do (mouse/toggle-mouse-fold!) true)
                             (or (k/match? ev "up") (k/match? ev "down")
                                 (k/match? ev "pgup") (k/match? ev "pgdn")
@@ -1301,21 +1328,23 @@
                                    :answer answer :eval eval :expanded expanded
                                    :wrap wrap :splash-frame (splash/frame-at @splash-ms)
                                    :cols @cols :rows (live-rows)})
-           (views/list-view
-            (case @view
-              :sandboxes {:title "sandboxes"
-                          :items (try (mapv str (pool-info)) (catch Exception _ ["pool info unavailable"]))
-                          :footer "live VM pool"}
-              :cells {:title "cells"
-                      :items (cells/cells-lines (cells/read-cells (:memory stores)))
-                      :footer "standing notes — cell_add / cell_drop edit them"}
-              :board {:title "board"
-                      :items (mapv (fn [r] (str (:status r) " · " (:title r)))
-                                   (taskboard/board-rows (board-tasks)))
-                      :footer "kanban — /board opens the sheet"}
-              :runs {:title "runs" :items ["no runs yet — /run starts one"] :footer nil}
-              :workflows {:title "workflows" :items ["no workflows yet"] :footer nil}
-              {:title (name @view) :items [] :footer nil})))
+           (if (= @view :board)
+             (views/board-view {:rows (taskboard/board-rows (board-tasks))})
+             (views/list-view
+              (case @view
+                :sandboxes {:title "sandboxes"
+                            :items (try (mapv str (pool-info)) (catch Exception _ ["pool info unavailable"]))
+                            :footer "live VM pool"}
+                :cells {:title "cells"
+                        :items (cells/cells-lines (cells/read-cells (:memory stores)))
+                        :sel @cell-sel
+                        :footer "↑↓ move · enter live-edits the cell"}
+                :runs {:title "runs" :items ["no runs yet — /run starts one"] :footer nil}
+                :workflows {:title "workflows"
+                            :items (mapv (fn [k] (str (name k) " — default workflow"))
+                                         (keys wf/default-workflows))
+                            :footer "run_workflow takes these manifests"}
+                {:title (name @view) :items [] :footer nil}))))
          (views/status-bar {:busy? busy? :tick @tick
                             :messages messages :thinking thinking :answer answer
                             :boot (some-> (:boot-state opts) deref)

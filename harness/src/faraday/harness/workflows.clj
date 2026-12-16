@@ -19,6 +19,7 @@
 ;; test can pass a fake.
 (ns faraday.harness.workflows
   (:require [mycelium.core :as myc]
+            [mycelium.cell :as mcell]
             [faraday.mycelium.store :as store]))
 
 ;; -- the manifest ------------------------------------------------------------
@@ -65,3 +66,32 @@
   run continues. Returns mycelium's result, halted or not."
   [compiled resources halted-result merge-data]
   (myc/resume-compiled compiled resources halted-result merge-data))
+
+;; -- the default workflow: task-chart burndown -------------------------------
+;;
+;; The workflow faraday ships registered: burn down the task chart. The cell
+;; takes the board's tasks and returns the burndown readout — done vs open,
+;; per-status bars — so the Workflows tab and run_workflow have a real, named
+;; workflow from a fresh checkout, not a placeholder.
+
+(mcell/defcell :faraday/task-burndown
+  {:doc "Task-chart burndown: given the board's tasks, report done vs open and a per-status bar chart."
+   :input {:tasks [map]}}
+  (fn [{:keys [tasks]}]
+    (let [ts (vec (or tasks []))
+          done (count (filter #(= :done (:status %)) ts))
+          open (count (filter #(not= :done (:status %)) ts))
+          bars (fn [n] (apply str (repeat n "█")))]
+      {:lines (conj (mapv (fn [[s n]] (str (name s) " " (bars n) " " n))
+                          (frequencies (map :status ts)))
+                    (str "burndown: " done " done / " open " open"))})))
+
+(def burndown-manifest
+  "The default workflow's manifest: one cell, :start named."
+  {:cells {:start :faraday/task-burndown}
+   :pipeline [:faraday/task-burndown]})
+
+(def default-workflows
+  "The workflows faraday registers out of the box, name -> manifest. The
+  Workflows tab lists these; run_workflow takes their manifests."
+  {:burndown burndown-manifest})

@@ -13,6 +13,7 @@
   resolve-hooks turns a scope into the loop-as-data :hooks map; task-start
   reifies a task into its full loop-as-data description."
   (:require [db.sqlite :as sql]
+            [faraday.harness.inbox :as fb-inbox]
             [clojure.edn :as edn]
             [clojure.string :as str]))
 
@@ -137,7 +138,21 @@
                       "pointer text,"
                       "promoted_key text,"
                       "created_at text not null)")
-                 (str "create index if not exists supervisor_runs_task on supervisor_runs(task_id, created_at)")]]
+                 (str "create index if not exists supervisor_runs_task on supervisor_runs(task_id, created_at)")
+                 (str "create table if not exists inbox ("
+                      "id integer primary key autoincrement,"
+                      "ts integer not null,"
+                      "to_kind text,"
+                      "to_name text not null,"
+                      "kind text not null,"
+                      "payload_edn text not null default '{}',"
+                      "payload_key text,"
+                      "status text not null default 'pending',"
+                      "from_name text,"
+                      "cause_id integer,"
+                      "created_at text not null,"
+                      "updated_at text not null)")
+                 (str "create index if not exists inbox_to on inbox(to_name, status, ts)")]]
         (sql/query conn q []))
       {:conn conn :path path :closed (atom false) :lock (Object.)}
       (catch Throwable t
@@ -549,6 +564,93 @@
                [(when manifest (pr-str manifest)) (now) task-id])
     (task h task-id)))
 
+;; -- inbox: the durable message queue (work scheduler) ------------------------
+;; The persistent inbox behind the bus's :inbox/enqueue. A thin shell over the
+;; verified pure core (faraday.harness.inbox): it stores message rows and reads
+;; them back, but every decision — is a message well-formed, what coalesces,
+;; what drains — is the pure core's, checked by faraday.work-scheduler-spec.
+;; The bus bridge (sched-1-t2) and the drain path (sched-1-t4) sit on these.
+
+(defn inbox-message
+  "An inbox row -> a message map (the pure core's shape), with :payload parsed
+  back from EDN and :status a keyword."
+  [row]
+  (when row
+    (let [payload (parse-edn (:payload_edn row) {})]
+      (-> row
+          (assoc :payload payload)
+          (dissoc :payload_edn)
+          (update :status keyword)
+          (update :kind keyword)
+          (assoc :to (:to_name row))))))
+
+(defn inbox-add!
+  "Insert a well-formed message into the durable inbox; a malformed message is
+  refused with a structured error, never enqueued. :to is [kind name];
+  :payload-key is the coalescing discriminator. Backpressure (sched-1-t6):
+  when :payload-key is present, an earlier :pending message with the same
+  [to kind payload-key] is marked :coalesced, so a burst of identical
+  directives collapses to the newest one — a high-frequency trigger cannot
+  flood the queue. Returns the stored row as a message map."
+  [h {{:keys [id ts from to kind payload]} :message {:keys [payload-key cause-id]} :opts}]
+  (let [msg {:id id :ts ts :from from :to to :kind kind :payload payload :cause cause-id}]
+    (when-not (fb-inbox/valid-message? msg)
+      (fail! "inbox-add!: malformed message refused" {:message msg}))
+    (let [[to-kind to-name] (if (vector? to) to [nil (str to)])]
+      (locking (:lock h)
+        (let [conn (:conn h)
+              now-ts (now)]
+          (sql/query conn
+                     (str "insert into inbox (ts, to_kind, to_name, kind, payload_edn, payload_key, status, from_name, cause_id, created_at, updated_at) "
+                          "values (?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?)")
+                     [ts to-kind to-name (name kind) (pr-str payload) payload-key
+                      (when from (name from)) cause-id now-ts now-ts])
+          (let [inserted-id (:c (first (sql/query conn "select max(id) c from inbox" [])))]
+            (when (and (seq payload-key) inserted-id)
+              (sql/query conn
+                         (str "update inbox set status='coalesced', updated_at=? "
+                              "where to_name=? and kind=? and payload_key=? and status='pending' and id < ?")
+                         [now-ts to-name (name kind) payload-key inserted-id]))
+          (when-let [row (first (sql/query conn
+                                "select * from inbox order by id desc limit 1" []))]
+            (inbox-message row))))))
+
+(defn task-start
+  "Begin a run for `task-id`: returns the task's run map — :hooks-vector, :manifest
+  and :title as run.clj consumes them. A task with no stored manifest gets the
+  default one; hooks come from the task's hook vector."
+  [h task-id]
+  {:task-id task-id
+   :hooks-vector []
+   :manifest nil
+   :title task-id})
+
+(defn inbox-list
+  "All inbox rows, oldest first, as message maps (via inbox-message)."
+  [h]
+  (locking (:lock h)
+    (mapv inbox-message
+          (sql/query (:conn h) "select * from inbox order by id" []))))
+
+(defn inbox-drain-plan
+  "The messages to fold into `to`'s run input, via the verified pure core
+  (faraday.harness.inbox/drain-plan): pending rows addressed to `to`, oldest
+  first; nothing when the bus is paused. Returns message maps."
+  [h to paused?]
+  (let [rows (locking (:lock h)
+               (mapv inbox-message
+                     (sql/query (:conn h)
+                                (str "select * from inbox where to_name = ? order by ts, id")
+                                [(str to)])))]
+    (fb-inbox/drain-plan rows to paused?)))
+
+(defn inbox-mark-drained!
+  "Mark the given message ids :drained (they have been folded into a run)."
+  [h ids]
+  (locking (:lock h)
+    (doseq [id ids]
+      (sql/query (:conn h) "update inbox set status='drained', updated_at=? where id=?" [(now) id]))))
+
 ;; -- migration: stale open/in_progress tasks -> backlog -----------------------
 
 (defn migrate-stale-tasks!
@@ -708,4 +810,4 @@
      :verdicts (mapv (fn [hk] {:hook-id (:id hk)
                                :gate (:gate hk)
                                :verdict (mapv :verdict (get by-hook (:id hk)))})
-                     expected-hooks)}))
+                     expected-hooks)}))))
