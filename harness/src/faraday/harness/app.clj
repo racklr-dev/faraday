@@ -22,6 +22,7 @@
             [faraday.harness.exec :as exec]
             [faraday.harness.guard :as guard]
             [faraday.harness.jev :as jev]
+            [faraday.bus :as bus]
             [faraday.harness.llm :as llm]
             [faraday.harness.mouse :as mouse]
             [faraday.harness.session :as session]
@@ -48,6 +49,8 @@
             [faraday.harness.cells :as cells]
             [faraday.harness.self :as self]
             [faraday.harness.loop :as loop]
+            [faraday.harness.worker :as worker]
+            [otel.trace :as trace]
             [faraday.harness.image :as image]
             [faraday.themes :as themes]
             [glimmer.core :as ui]
@@ -312,14 +315,20 @@
   {:state (ratom {:messages :busy? :error}) :send! (fn text)
   :interrupt! (fn)}. The terminal TUI renders :state; the web console can
   render and drive the same :state, so both clients see one conversation.
-  interrupt! asks a running turn to stop at the next step boundary."
-  [{:keys [call rescue-call exec system max-turns max-stall stores thread-id classify cfg memory hooks summarize reflect]}]
+  interrupt! asks a running turn to stop at the next step boundary; drain! does
+  that and then waits for the turn to land, so the quit path can finish the turn
+  before closing stores and shutting down the agent pool. :session-ref hands the
+  session to the caller that owns the quit; :drain-ms overrides the join budget
+  (default 5s)."
+  [{:keys [call rescue-call exec system max-turns max-stall stores thread-id classify cfg memory hooks summarize reflect session-ref drain-ms]}]
   (let [state (r/atom {:messages (or (when (and stores thread-id)
                                       (try (session/resume stores (deref-thread thread-id))
                                            (catch Exception _ nil)))
                                     [])
                        :busy? false :error nil :redo [] :thinking nil :answer nil :eval nil})
         interrupt (atom false)
+        turn-fut (atom nil)
+        drain-budget (or drain-ms 5000)
         turn-guard
         ;; The turn's tool-call gate lives in faraday.harness.turn-guard; build
         ;; it over the classify seam so the guard layer lifts out of the
@@ -348,11 +357,12 @@
                                                    (filter #(= :user (:role %)) es))))]
                       (reset! interrupt false)
                       (swap! state assoc :busy? true :error nil :messages es :redo [])
-                      (future
+                      (reset! turn-fut (future
                         (binding [turn/*interrupt* interrupt
                                   turn/*on-event* (:on-event turn-stream)
                                   turn/*on-delta* (:on-delta turn-stream)
                                   turn/*on-eval* (:on-eval turn-stream)]
+                          (trace/with-span [_sp worker/tracer "turn" {:task task-id}]
                           (turn/run-turn! {:call call :rescue-call rescue-call :exec exec :system system
                                       :max-turns max-turns :max-stall max-stall
                                       :interrupt interrupt
@@ -363,12 +373,25 @@
                                       :cfg cfg :memory memory :hooks hooks :summarize summarize
                                       :guard (:guard turn-guard)}
 
-                                     state es)
+                                     state es))
                         ;; What the turn leaves behind — the cleared turn
                         ;; fields, the hangup lesson and the ledger — lives in
                         ;; faraday.harness.turn-persist.
-                        ((:after-turn! turn-persist) from compressed?)))))))]
-    {:state state :send! send! :interrupt! (fn [] (reset! interrupt true))}))
+                        ((:after-turn! turn-persist) from compressed?))))))))
+        sess {:state state :send! send! :interrupt! (fn [] (reset! interrupt true))
+              ;; quit seam: stop the running turn at its next step boundary and
+              ;; wait for it to land (persist its ledger, clear :busy?), so the
+              ;; caller can close stores and shut down the agent pool without a
+              ;; turn outliving shutdown-agents - the RejectedExecutionException
+              ;; race that used to crash a quitting session. Returns the turn's
+              ;; outcome, or :timeout when the turn is still running past the
+              ;; budget; a tool that polls *interrupt* stops mid-flight.
+              :drain! (fn []
+                        (reset! interrupt true)
+                        (when-let [f @turn-fut]
+                          (deref f drain-budget :timeout)))}]
+    (when session-ref (reset! session-ref sess))
+    sess))
 
 
 (defn system-with-context
@@ -488,7 +511,12 @@
                             ;; effect on the next turn (run-turn! derefs it once).
                             :cfg (fn [] @cfg)
                             :summarize summarize-prompt
-                            :reflect reflect!})
+                            :reflect reflect!
+                            ;; the quit seam: the console hands back the live
+                            ;; session so cmd-chat can drain a turn before the
+                            ;; pool shuts down (see chat-session)
+                            :session-ref (:session-ref opts)
+                            :drain-ms (:drain-ms opts)})
         state (:state sess)
         interrupt! (:interrupt! sess)
         {:keys [pending? follow? draft picker toast dialog settings-cfg
@@ -649,6 +677,19 @@
         (fn [message on-confirm]
           (reset! dialog (dialog/confirm-state message on-confirm)))
 
+        session-rows
+        ;; The picker's rows: tab 0 is this folder's sessions, tab 1 every
+        ;; session under the project tree. Each row carries :id so activation
+        ;; can switch the chat to it.
+        (fn [tab]
+          (mapv (fn [s]
+                  {:label (str (:short s) " · " (:turns s) " turns")
+                   :value (if (zero? tab) "this folder" (:folder s))
+                   :id (:id s)
+                   :tab tab})
+                (if (zero? tab)
+                  (when stores (session/list-sessions stores))
+                  (session/all-sessions (or proj-root cwd)))))
         open-dialog!
         ;; The sheet seam: a resolved :dialog command opens a modal sheet. Every
         ;; :sheet-id command now has a real sheet: /help, /settings, /config,
@@ -684,6 +725,12 @@
                                             :value (str (inc i) " ago")
                                             :text text}))
                                        (reverse (user-texts))))
+                              :selected 0 :filter "" :tab 0})
+            :sessions (reset! dialog
+                             {:kind :sessions
+                              :title "sessions"
+                              :tabs ["This folder" "All"]
+                              :items (session-rows 0)
                               :selected 0 :filter "" :tab 0})
             :models (reset! dialog
                             {:kind :models
@@ -917,6 +964,18 @@
                           (persist-transcript!)
                           (flash! (str "returned " n " entries")))
                         (flash! "nothing to redo"))
+                :resume (if-let [id (some-> (:rest resolved) first str str/trim seq session/resolve-thread)]
+                          (do (when (and stores @thread-ref)
+                                (try (session/persist! stores @thread-ref (:messages @state))
+                                     (catch Exception _ nil)))
+                              (reset! thread-ref id)
+                              (swap! state assoc
+                                     :messages (or (try (session/resume stores id)
+                                                        (catch Exception _ nil)) [])
+                                     :redo [])
+                              (flash! (str "opened " (session/short-thread-id id))))
+                          (do (flash! "no such session — opening the picker")
+                              (open-dialog! :sessions)))
                 :fork (if (:busy? @state)
                         (flash! "a turn is running — fork after it")
                         (let [new-id (session/default-thread-id)]
@@ -936,6 +995,7 @@
                                                 :messages (:messages @state)
                                                 :redo (:redo @state)
                                                 :usage @usage})]
+                    (when p (bus/publish! :image/snapshot {:path p :thread-id @thread-ref}))
                     (if p (flash! (str "snapshot saved " p)) (flash! "snapshot failed")))
                   (flash! "no session store — snapshot unavailable"))
                 :restore
@@ -948,6 +1008,7 @@
                             msgs (or (:messages v) (when (vector? v) v) [])]
                         (swap! state assoc :messages msgs :redo (or (:redo v) []) :error nil)
                         (persist-transcript!)
+                        (bus/publish! :image/restore {:path path :messages (count msgs)})
                         (flash! (str "restored " (count msgs) " messages from " path)))
                       (catch Exception e
                         (flash! (str "restore failed: " (or (ex-message e) "?")))))
@@ -1032,6 +1093,18 @@
                   (reset! draft (:text it))
                   (reset! hist-idx nil))
 
+              :sessions
+              (do (close-dialog!)
+                  (when (and stores @thread-ref)
+                    (try (session/persist! stores @thread-ref (:messages @state))
+                         (catch Exception _ nil)))
+                  (reset! thread-ref (:id it))
+                  (swap! state assoc
+                         :messages (or (try (session/resume stores (:id it))
+                                            (catch Exception _ nil)) [])
+                         :redo [])
+                  (flash! (str "opened " (:short it))))
+
               :models
               (do (save-settings! (assoc-in @settings-cfg [:chat :provider] (:id it))
                                   [:chat :provider])
@@ -1092,7 +1165,11 @@
                       (dialog-activate!)
 
                       :else
-                      (swap! dialog #(dialog/apply-action % action)))
+                      (do (swap! dialog #(dialog/apply-action % action))
+                          ;; The sessions picker refills its rows per tab: This
+                          ;; folder vs All, the same split nodecode's /sessions has.
+                          (when (= :sessions (:kind @dialog))
+                            (swap! dialog assoc :items (session-rows (:tab @dialog)) :selected 0))))
                     true)
                 false))))
         clear-draft!

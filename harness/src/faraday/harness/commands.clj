@@ -61,12 +61,14 @@
         :action-id :quit)
    (cmd "/redo" ["/forward"] :action "Return to the branch the last rewind left."
         :action-id :redo :headless? true)
+   (cmd "/resume" [] :input "Open a session by id, or the picker when blank." :action-id :resume :placeholder "thread id (blank: picker)")
    (cmd "/restore" ["/load"] :input "Restore a jolt image into this session."
         :action-id :restore :placeholder "path (default: .faraday/session/snapshot.jimg)")
    (cmd "/run" [] :input "Run a task or a loop manifest end to end."
         :action-id :run :placeholder "task-id or manifest.edn")
    (cmd "/settings" ["/preferences" "/options"] :dialog "Browse and change settings."
         :sheet-id :settings)
+   (cmd "/sessions" ["/resume-picker"] :dialog "Pick a session to open." :sheet-id :sessions)
    (cmd "/snapshot" [] :action "Save the live session as a jolt image."
         :action-id :snapshot :headless? true)
    (cmd "/spawn" [] :input "Fan out subagents from a loop manifest."

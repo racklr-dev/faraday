@@ -127,6 +127,32 @@
   [stores thread-id]
   (memory/restore (:memory stores) thread-id))
 
+(defn list-sessions
+  "The sessions this store holds, oldest activity first: [{:id :short :turns}].
+  The picker's This-folder tab lists these."
+  [stores]
+  (mapv (fn [t]
+          {:id (:thread-id t) :short (short-thread-id (:thread-id t)) :turns (:last-seq t)})
+        (ledger/threads (:ledger stores))))
+
+(defn all-sessions
+  "Every session under `root` and its sibling project roots (each
+  <root>/.faraday/session/ledger.db), oldest first, tagged with :folder — the
+  picker's All tab. Capped at 200 so a huge tree cannot flood the sheet."
+  [root]
+  (let [parent (or (.getParent (java.io.File. root)) root)
+        dirs (into [root]
+                   (keep (fn [d]
+                           (let [p (str d "/.faraday/session/ledger.db")]
+                             (when (.exists (java.io.File. p)) d)))
+                         (try (seq (.listFiles (java.io.File. parent)))
+                              (catch Exception _ nil))))]
+    (take 200
+         (mapcat (fn [d]
+                  (let [st (open d)]
+                    (mapv (fn [s] (assoc s :folder d)) (list-sessions st))))
+                 dirs))))
+
 (defn salient
   "The remembered (salient) facts for thread-id: a map fact-key -> value."
   [stores thread-id]

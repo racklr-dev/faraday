@@ -32,8 +32,8 @@
 (check "empty prefix matches everything"
         (count cmds/builtin-commands)
         (count (cmds/match-commands "")))
-(check "prefix /se matches settings"
-        ["/settings"]
+(check "prefix /se matches sessions and settings"
+        ["/sessions" "/settings"]
         (mapv :name (cmds/match-commands "se")))
 (check "prefix /mod matches models only"
         ["/models"]

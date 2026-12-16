@@ -240,6 +240,16 @@
             {}
             (sql/query (:conn ledger) "select name, value from pointers order by name" []))))
 
+(defn threads
+  "Every thread id the ledger holds, oldest activity first, as
+  [{:thread-id :last-seq}] — the enumeration a session picker lists."
+  [ledger]
+  (locking (:lock ledger)
+    (mapv (fn [row] {:thread-id (:thread_id row) :last-seq (:last_seq row)})
+          (sql/query (:conn ledger)
+                     "select thread_id, last_seq from threads order by last_seq"
+                     []))))
+
 (defn close!
   "Flush and close the ledger. Idempotent: a second close is a no-op."
   [ledger]

@@ -8,8 +8,14 @@
             [faraday.harness.bootstrap :as bootstrap]
             [faraday.harness.boot-heal :as boot-heal]
             [faraday.harness.config :as config]
+            [faraday.calculus.clamp :as clamp]
             [faraday.harness.exec :as exec]
             [faraday.ensemble :as ensemble]
+            [faraday.harness.log]
+            [faraday.harness.worker :as worker]
+            [otel.sdk :as sdk]
+            [otel.exporter.stdout :as stdout]
+            [otel.trace :as trace]
             [faraday.harness.session :as session]
             [faraday.harness.flake :as flake]
             [faraday.harness.tools :as tools]
@@ -39,7 +45,9 @@
             (if v
               (recur (next as) (assoc m (keyword k) v))
               (recur (nnext as) (assoc m (keyword k) (second as)))))
-          (recur (next as) m))))))
+          (if (= "-c" a)
+            (recur (next as) (assoc m :c "true"))
+            (recur (next as) m)))))
 
 (defn- default-mounts
   "Host dirs the operator's config lives in, mounted read-only at the sandbox
@@ -115,6 +123,39 @@
        :stderr (str "no snapshot at " path)
        :error (str "no snapshot at " path)})))
 
+(def ^:private otel-log (str (System/getProperty "user.home") "/.cache/faraday/otel.log"))
+(def ^:private otel (sdk/init! {:service-name "faraday-harness"
+                                :processor :simple
+                                :exporter (stdout/json-exporter {:writer (fn [s] (spit otel-log (str s "\n") :append true))})}))
+(def ^:private tracer (sdk/tracer "faraday.harness"))
+
+(defn project-db?
+  "Whether a .faraday/harness.db stands in dir or any ancestor of it — the
+  question setup-chat asks before auto-initializing a fresh directory. False
+  when the walk reaches the filesystem root without finding one."
+  [dir]
+  (loop [d (.getCanonicalFile (java.io.File. dir))]
+    (let [db (java.io.File. (java.io.File. d ".faraday") "harness.db")]
+      (cond
+        (.isFile db) true
+        (nil? (.getParentFile d)) false
+        :else (recur (.getParentFile d))))))
+
+(defn ensure-project!
+  "Initialize root in place when no .faraday/harness.db stands in it or any
+  ancestor — a subdirectory of an initialized project still walks up to its
+  root and is left alone. A no-op then, the whole init sequence otherwise
+  (see faraday.harness.main/init-project!). setup-chat calls this before the
+  project lookup, so the first `faraday chat` in a fresh directory works the
+  way `faraday init` followed by `faraday chat` would, without the operator
+  having to know the incantation."
+  [root]
+  (when-not (project-db? root)
+    ((requiring-resolve 'faraday.harness.main/init-project!) root)
+    (binding [*out* *err*]
+      (println "faraday: no project here — initialized" root)))
+  root)
+
 (defn setup-chat
   "Build the chat opts + cleanup handles from flags. Returns {:opts :thread-id
   :close}. faraday.harness.console embeds these same opts in the chat mode, so
@@ -132,11 +173,13 @@
                  (binding [*out* *err*]
                    (println "⚠ faraday: cell loader —" (ex-message e)))))
         full-cfg (config/load-config {})
+        _ (tools/set-tool-result-limit! (:tool-result-limit full-cfg))
         sandbox-cfg (config/resolve-sandbox full-cfg)
         mounts (merge-mounts (default-mounts)
                              (config/resolve-mounts full-cfg)
                              (mount-flags args))
         root (.getCanonicalPath (java.io.File. (System/getProperty "user.dir")))
+        _ (ensure-project! root)
         proj-root (tools/find-root root)
         stores (delay (try (session/open root) (catch Exception _ nil)))
         thread-id (if-let [given (:thread flags)]
@@ -147,13 +190,19 @@
                           (throw (ex-info (str "no session matches thread id " (pr-str given)
                                                "; pass the full id (printed on exit) or its trailing short form")
                                           {}))))
-                    (session/default-thread-id))
+                    (or (when (or (:c flags) (:continue flags))
+                          ;; -c / --continue: open the newest session begun in
+                          ;; this folder without asking — nodecode's -c.
+                          (when-let [ss (seq (session/list-sessions @stores))]
+                            (:id (last ss))))
+                        (session/default-thread-id)))
         ;; the TUI's boot indicator: the sandbox warm runs in the background and
         ;; streams its stages into this atom (faraday.harness.app reads
         ;; :boot-state out of the chat opts). nil when there is no VM to warm,
         ;; so the indicator settles straight to "● ready".
         boot-state (atom (when (= "sandbox" exec-mode) {}))
         sandbox (when (= "sandbox" exec-mode)
+                  (trace/with-span [_sp worker/tracer "sandbox.boot" {}]
                   (ensemble/sandbox-exec-factory {:workspace (System/getProperty "user.dir")
                                          :mounts mounts
                                          :packages (:apk-packages sandbox-cfg)
@@ -180,7 +229,7 @@
                                          :on-progress (fn [stage]
                                                         (swap! boot-state assoc
                                                                :stage (name stage)
-                                                               :error nil))}))
+                                                               :error nil))})))
         ;; capture the guest serial console + libkrun logs so a failed boot is
         ;; visible in ~/.cache/faraday/boot.log, not a silent hang. Ensure the
         ;; dir exists first: the runner redirects its output to this path and
@@ -306,10 +355,19 @@
 
                 (= "eval_self" name)
                  (try
-                   (let [r (host/eval-string (str (:code args)))
-                         _ (self/validate-harness!)
-                         _ (self/checkpoint! (some-> @stores :dir))]
-                     {:status :ok :exit 0 :stdout (pr-str r) :stderr ""})
+                   ;; bounded: a self-edit that hangs (an infinite loop, a
+                   ;; blocking call) reports :timeout instead of pinning the
+                   ;; turn thread; the form may still be running in the
+                   ;; background, so validate/checkpoint are skipped on timeout
+                   (let [fut (future (host/eval-string (str (:code args))))
+                         r (deref fut 30000 ::timeout)]
+                     (if (= r ::timeout)
+                       {:status :error :exit 124
+                        :error "eval_self timed out after 30s (not persisted): the form may still be running — simplify it or run it via run_shell"}
+                       (do
+                         (self/validate-harness!)
+                         (self/checkpoint! (some-> @stores :dir))
+                         {:status :ok :exit 0 :stdout (pr-str r) :stderr ""})))
                    (catch Exception e
                      ;; fail fast: a broken self-edit is never checkpointed, so
                      ;; the persisted world image stays the last good epoch
@@ -341,7 +399,7 @@
                            (when-let [_p (skill/load-bundle-for-tool proj-root name)]
                              (tools/skill-exec name args))
                            (tools/dispatch @hd proj-root @pool-ref name args))))
-        opts (cond-> {:exec exec :session @stores :thread-id thread-id
+        opts (cond-> {:exec (fn [n a] (trace/with-span [_sp tracer (str "tool." n) {:tool n}] (clamp/clamp-result (exec n a) (tools/tool-result-limit)))) :session @stores :thread-id thread-id
                       :cwd root :proj-root proj-root :harness hd :board board
                       :boot-context boot-context
                       :add-egress! (when sandbox (:add-egress! sandbox))
@@ -377,12 +435,23 @@
   faraday.harness.console/run!). Flags as before: --model, --base-url, --system,
   --wrap, --max-turns, --exec sandbox|shell, --thread ID, --mount host:guest[:ro|rw]."
   [args]
-  (let [{:keys [opts close thread-id pool-ref]} (setup-chat args)]
+  (let [{:keys [opts close thread-id pool-ref]} (setup-chat args)
+        ;; the quit seam: console/run! hands the live session back here so the
+        ;; quit path can drain a running turn before closing (see below)
+        session-ref (atom nil)]
     (if-not (tui/usable-terminal?)
       (println "faraday chat needs a real terminal (stdin/stdout are not a tty).")
       (do
         ((requiring-resolve 'faraday.harness.console/run!)
-         {:chat-opts opts :pool-ref pool-ref})
+         {:chat-opts opts :pool-ref pool-ref :session-ref session-ref})
+        ;; Quit drain: a TUI that exits mid-turn leaves its turn running; stop
+        ;; it at the next step boundary and let it persist its ledger BEFORE the
+        ;; stores close and the agent pool shuts down - a turn outliving
+        ;; shutdown-agents has its next future submission rejected (the
+        ;; RejectedExecutionException that used to crash quitting sessions).
+        (when-let [drain! (:drain! @session-ref)]
+          (when (= :timeout (drain!))
+            (println "faraday: a turn was still running past the drain budget; it will stop at its next step")))
         (close)
         (let [resume-args (loop [as (seq args) acc []]
                             (if-not as
