@@ -536,6 +536,9 @@
                             (when (< ms splash/total-ms)
                               (reset! splash-ms ms))))))
         last-title (atom nil)
+        ;; the active top-level view: :chats is the transcript, the rest are the
+        ;; console's tabs rendered as read-only lists (F1-F7 switch).
+        view (atom :chats)
         _ (tui/every! 100
                       (fn []
                         ;; the spinner animates during a turn, and the boot
@@ -1258,6 +1261,16 @@
                                   false)))
 
                             (k/match? ev "ctrl+x") (do (copy-last-answer!) true)
+                            ;; F1-F7 switch the top-level view across the shared
+                            ;; route table's pages, the TUI half of the console's
+                            ;; clickable tab bar.
+                            (some (fn [n]
+                                    (when (k/match? ev (str "f" n))
+                                      (reset! view (nth [:chats :runs :sandboxes :cells :workflows
+                                                         :board :settings] (dec n)))
+                                      true))
+                                  (range 1 8))
+                            true
                             (k/match? ev "ctrl+p") (do (recall! :prev) true)
                             (k/match? ev "ctrl+n") (do (recall! :next) true)
                             ;; fold mouse reporting off so the terminal's native
@@ -1267,10 +1280,27 @@
                                 (k/match? ev "pgup") (k/match? ev "pgdn")
                                 (k/match? ev "home") (k/match? ev "end"))
                             (do (transcript-scroll! ev follow?) true)))}
-         (views/transcript-area {:messages messages :thinking thinking
-                                 :answer answer :eval eval :expanded expanded
-                                 :wrap wrap :splash-frame (splash/frame-at @splash-ms)
-                                 :cols @cols :rows (live-rows)})
+         (views/tab-bar {:view @view :on-select (fn [p] (reset! view p))})
+         (if (= @view :chats)
+           (views/transcript-area {:messages messages :thinking thinking
+                                   :answer answer :eval eval :expanded expanded
+                                   :wrap wrap :splash-frame (splash/frame-at @splash-ms)
+                                   :cols @cols :rows (live-rows)})
+           (views/list-view
+            (case @view
+              :sandboxes {:title "sandboxes"
+                          :items (try (mapv str (pool-info)) (catch Exception _ ["pool info unavailable"]))
+                          :footer "live VM pool"}
+              :cells {:title "cells"
+                      :items (cells/cells-lines (cells/read-cells (:memory stores)))
+                      :footer "standing notes — cell_add / cell_drop edit them"}
+              :board {:title "board"
+                      :items (mapv (fn [r] (str (:status r) " · " (:title r)))
+                                   (taskboard/board-rows (board-tasks)))
+                      :footer "kanban — /board opens the sheet"}
+              :runs {:title "runs" :items ["no runs yet — /run starts one"] :footer nil}
+              :workflows {:title "workflows" :items ["no workflows yet"] :footer nil}
+              {:title (name @view) :items [] :footer nil})))
          (views/status-bar {:busy? busy? :tick @tick
                             :messages messages :thinking thinking :answer answer
                             :boot (some-> (:boot-state opts) deref)

@@ -8,6 +8,7 @@
   reaching into the rest of the tree - the view layer of the model/view/update
   split the harness TUI is being moved onto."
   (:require [faraday.harness.render :as render]
+            [faraday.board.routes :as br]
             [faraday.harness.splash :as splash]
             [faraday.harness.status :as status]
             [faraday.themes :as themes]))
@@ -117,3 +118,30 @@
                                            :ctx ctx
                                            :model model})
             :color (themes/color :chrome) :hexpand true}]])
+
+(defn tab-bar
+  "The tab bar across the top of the TUI: one clickable button per route in the
+  shared board route table — the same table the console's tab bar renders, so
+  the two surfaces cannot drift. The active tab is highlighted. Props: view
+  on-select (fn [page-key])."
+  [{:keys [view on-select]}]
+  [:hbox {:bg (themes/color :chrome-bar) :spacing 1 :padding [0 0 0 1]}
+   (for [r br/routes]
+     ^{:key (:page r)}
+     [:button {:label (str (when (= (:page r) view) "▸ ") (:label r))
+               :on-click (fn [_] (on-select (:page r)))
+               :bold (= (:page r) view)
+               :color (themes/color (if (= (:page r) view) :accent :chrome))}])])
+
+(defn list-view
+  "A read-only list for the non-chat tabs: a title line, one line per item,
+  and an optional footer hint. Props: title items (strings) footer."
+  [{:keys [title items footer]}]
+  [:vbox {:vexpand true :spacing 0 :padding [0 0 0 1]}
+   [:label {:label (str title) :color (themes/color :accent) :bold true}]
+   (for [^int i (range (count items))] ; keep indices stable for hiccup
+     ^{:key i}
+     [:label {:label (str "  " (nth items i)) :color (themes/color :chrome)}])
+   (when footer
+     ^{:key :footer}
+     [:label {:label (str "  " footer) :color (themes/color :muted) :dim true}])])
