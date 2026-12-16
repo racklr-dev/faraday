@@ -548,8 +548,9 @@
                               (reset! splash-ms ms))))))
         last-title (atom nil)
         ;; the active top-level view: :chats is the transcript, the rest are the
-        ;; console's tabs rendered as read-only lists (F1-F7 switch).
-        view (atom :chats)
+        ;; console's tabs rendered as read-only lists (F1-F7 / ctrl+arrows / tab
+        ;; clicks switch). r/atom so a switch repaints the tree.
+        view (r/atom :chats)
         _ (tui/every! 100
                       (fn []
                         ;; the spinner animates during a turn, and the boot
