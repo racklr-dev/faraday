@@ -365,10 +365,10 @@
                    ;; so a hung self-edit stops pinning a core instead of running
                    ;; on forever in the background.
                    (let [res (atom ::timeout)
-                         t (doto (Thread. (fn [] (try (reset! res (host/eval-string (str (:code args))))
-                                                      (catch Throwable _ nil)))
-                                        .setDaemon)
-                             .start)]
+                         t (Thread. (fn [] (try (reset! res (host/eval-string (str (:code args))))
+                                                (catch Throwable _ nil))))]
+                     (.setDaemon t)
+                     (.start t)
                      (.join t 30000)
                      (when (.isAlive t) (.interrupt t))
                      (let [r @res]
@@ -450,6 +450,16 @@
         ;; the quit seam: console/run! hands the live session back here so the
         ;; quit path can drain a running turn before closing (see below)
         session-ref (atom nil)]
+    ;; Signal-safe quit: SIGTERM/SIGINT/SIGHUP/SIGQUIT all run the runtime's
+    ;; shutdown hooks, but the drain below only runs on the normal return path
+    ;; of run!. This hook drains the live session on any of those signals, so a
+    ;; turn is stopped at its next step boundary and persisted before the
+    ;; process dies. SIGKILL is the kernel's and nobody can catch it.
+    (try (.addShutdownHook (Runtime/getRuntime)
+                           (Thread. (fn []
+                                      (when-let [d (:drain! @session-ref)] (d)))
+                                      "faraday-quit-drain"))
+         (catch Throwable _ nil))
     (if-not (tui/usable-terminal?)
       (println "faraday chat needs a real terminal (stdin/stdout are not a tty).")
       (do

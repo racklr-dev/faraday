@@ -26,6 +26,7 @@
             [faraday.ledger :as ledger]
             [faraday.contracts :as contracts]
             [faraday.harness.exec :as exec]
+            [faraday.harness.views :as views]
             [faraday.memory :as memory]
             [faraday.memo :as memo]
             [faraday.bdd.seal-steps :as seal-steps]
@@ -64,6 +65,7 @@
             [faraday.bdd.mycelium-steps :as mycelium-steps]
             [faraday.bdd.workflow-tools-steps :as workflow-tools-steps]
             [faraday.bdd.scheduler-steps :as scheduler-steps]
+            [faraday.bdd.tuiview-steps :as tuiview-steps]
             [faraday.bdd.convergence-steps :as convergence-steps]
             [faraday.bdd.terminal-steps :as terminal-steps]
             [faraday.bdd.status-steps :as status-steps]
@@ -509,6 +511,31 @@
       ;; drain! joins the turn's future, which cannot finish while the tool is
       ;; blocked, so the drain runs on its own thread and the next step releases
       ;; the tool; the sentinel distinguishes done from timeout
+      (let [{:keys [sess]} @ctx]
+        (swap! ctx assoc :drain
+               (future (let [r ((:drain! sess))] (if (= :timeout r) :timeout :done))))
+        true))]
+   [#"^Given board rows carrying a nil status$"
+    (fn []
+      (swap! ctx assoc :board-rows [{:status nil :title "orphan"} {:status :doing :title "a"}])
+      true)]
+   [#"^When I render the board view$"
+    (fn []
+      (swap! ctx assoc :board-html
+             (try [:ok (pr-str (faraday.harness.views/board-view {:rows (:board-rows @ctx)}))]
+                  (catch Throwable t [:err (str t)])))
+      true)]
+   [#"^Then the render does not throw and the nil column is labelled \?$"
+    (fn []
+      (let [[kind out] (:board-html @ctx)]
+        (assert! (= :ok kind) (str "board render faulted: " out))
+        (assert! (str/includes? out "?") "nil column not labelled ?")
+        true))]
+   [#"^And a shutdown hook drains the session on the signal$"
+    (fn []
+      ;; a shutdown hook runs drain! on its own thread; mirror that so the next
+      ;; step can release the tool and assert the drain finished with the turn
+      ;; stopped — the signal path must stop the turn exactly like ctrl-c does
       (let [{:keys [sess]} @ctx]
         (swap! ctx assoc :drain
                (future (let [r ((:drain! sess))] (if (= :timeout r) :timeout :done))))
@@ -1037,4 +1064,4 @@
   (str/replace s #"^\^(Given|When|Then) " "^(?:Given|When|Then|And) "))
 
 (def defs
-  (mapv (fn [[pat f]] [(re-pattern (any-kw (str pat))) f]) (reduce into raw-defs [llm-steps/defs models-steps/defs guard-steps/defs webfetch-steps/defs grep-steps/defs ensemble-steps/defs tui-steps/defs mycelium-steps/defs convergence-steps/defs status-steps/defs thought-steps/defs batching-steps/defs headless-steps/defs sandbox-steps/defs terminal-steps/defs fanout-steps/defs harness-steps/defs cycle-steps/defs console-steps/defs cells-steps/defs loader-steps/defs marketplace-steps/defs shareable-steps/defs surface-steps/defs roadmap-steps/defs flake-steps/defs worlds-steps/defs seal-steps/defs projection-steps/defs clamp-steps/defs ui-steps/defs workflow-tools-steps/defs scheduler-steps/defs])))
+  (mapv (fn [[pat f]] [(re-pattern (any-kw (str pat))) f]) (reduce into raw-defs [llm-steps/defs models-steps/defs guard-steps/defs webfetch-steps/defs grep-steps/defs ensemble-steps/defs tui-steps/defs mycelium-steps/defs convergence-steps/defs status-steps/defs thought-steps/defs batching-steps/defs headless-steps/defs sandbox-steps/defs terminal-steps/defs fanout-steps/defs harness-steps/defs cycle-steps/defs console-steps/defs cells-steps/defs loader-steps/defs marketplace-steps/defs shareable-steps/defs surface-steps/defs roadmap-steps/defs flake-steps/defs worlds-steps/defs seal-steps/defs projection-steps/defs clamp-steps/defs ui-steps/defs workflow-tools-steps/defs scheduler-steps/defs tuiview-steps/defs])))

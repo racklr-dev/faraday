@@ -160,7 +160,7 @@
      (for [[status ^int ci] (map vector (keys cols) (range))]
        ^{:key status}
        [:vbox {:spacing 0}
-        [:label {:label (str (name status)) :color (themes/color :accent) :bold true}]
+        [:label {:label (str (name (or status :?))) :color (themes/color :accent) :bold true}]
         (for [^int i (range (count (get cols status)))]
           ^{:key i}
           [:label {:label (str "  " (:title (nth (get cols status) i)))
