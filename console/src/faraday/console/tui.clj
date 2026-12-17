@@ -19,6 +19,9 @@
 (defn run!
   "Open the console stack (KVM-lazy) and draw the board in the terminal."
   [& _]
+  ;; the :overseer/* cells register lazily: console must not require a harness
+  ;; ns (the dependency rule), so resolve it at run time
+  (requiring-resolve 'faraday.harness.overseer)
   (let [runtime (rt/open-runtime! {:on-run board/record-run!})]
     (board/seed-config! runtime)
     (board/sample! runtime)

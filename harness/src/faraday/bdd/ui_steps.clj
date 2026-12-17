@@ -23,6 +23,32 @@
 
 (defn- console-url [] (or (System/getenv "FARADAY_CONSOLE_URL") "http://127.0.0.1:8787"))
 
+(defn- console-up?
+  "True when something answers on the console port."
+  []
+  (try (with-open [s (java.net.Socket.)]
+         (.connect s (java.net.InetSocketAddress. "127.0.0.1" 8787) 300)
+         true)
+       (catch Exception _ false)))
+
+(defn- start-console!
+  "Spawn `faraday serve` when the dashboard port is down and wait for it to
+  answer, so the BUI steps drive a real server. Stores the process for the
+  teardown step. No-op when the port is already up (a running gateway)."
+  []
+  (when-not (console-up?)
+    (let [pb (doto (ProcessBuilder. [(faraday-bin) "serve"])
+               (.redirectErrorStream true))
+          proc (.start pb)]
+      (swap! ctx assoc :console-proc proc)
+      (let [t0 (System/currentTimeMillis)]
+        (loop []
+          (when-not (console-up?)
+            (when (> (- (System/currentTimeMillis) t0) 30000)
+              (throw (ex-info "console serve never came up on 8787" {})))
+            (Thread/sleep 300)
+            (recur)))))))
+
 (defn- goldens [f] (str (System/getProperty "user.home") "/projects/jolt/faraday/spec/goldens/" f))
 
 (defn- wait-screen!
@@ -82,6 +108,9 @@
    ;; -- BUI: console web app -------------------------------------------------
    [#"^Given the console web app is serving$"
     (fn []
+      ;; boot the real dashboard (faraday serve) if the port is not already up,
+      ;; wait for it to answer, then drive it through the Playwright driver
+      (start-console!)
       (let [a (bui-ad/new-bui)
             c (p/start a {:argv ["node" (str (System/getProperty "user.home") "/projects/jolt/jolt-ui-test/drivers/playwright_driver.js")]})]
         (p/perform a c {:verb :goto :url (console-url)})
@@ -108,4 +137,6 @@
         true))]
    [#"^Then the console web app is torn down$"
     (fn [] (do (when-let [c (:bctx @ctx)] (p/stop (:bui @ctx) c))
-               (swap! ctx dissoc :bui :bctx) true))]])
+               (when-let [pr (:console-proc @ctx)]
+                 (try (.destroy pr) (catch Exception _ nil)))
+               (swap! ctx dissoc :bui :bctx :console-proc) true))]])

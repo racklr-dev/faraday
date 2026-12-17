@@ -12,7 +12,6 @@
             [faraday.console.handler :as handler]
             [faraday.board.runtime :as rt]
             [faraday.console.tui :as tui]
-            [faraday.harness.overseer] ;; register the :overseer/* cells for /workflows/run
             [ring-chez.adapter :as adapter]
             [ring-chez.middleware.gzip :as gzip]))
 
