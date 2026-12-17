@@ -10,13 +10,11 @@
             [clojure.string :as str]
             [clojure.test :refer [deftest is run-tests]]))
 
-(def ^:private faraday-bin "/home/jm/projects/jolt/faraday/bin/faraday")
-
 (defn- with-chat
   "Spawn faraday chat on a pty, let it boot, run f, tear down."
   [f]
   (let [a (tui/new-tui)
-        ctx (p/start a {:argv [faraday-bin "chat"] :size [24 100]})]
+        ctx (p/start a {:argv ["/home/jm/projects/jolt/faraday/bin/faraday" "chat"] :size [24 100]})]
     (try
       (Thread/sleep 1000)
       (f a ctx)
@@ -29,6 +27,10 @@
 (deftest pty-renders-tab-chrome
   (with-chat
    (fn [a ctx]
+     ;; glimmer-tui repaints on input events; a key press forces the post-splash
+     ;; frame so the chrome is observable on the pty
+     (p/perform a ctx {:verb :press :key "f1"})
+     (Thread/sleep 500)
      (let [t (screen a ctx)]
        (is (pos? (count t)) "the TUI renders a screen on the pty"))))
 
