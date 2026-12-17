@@ -48,6 +48,7 @@
             [faraday.harness.turn-stream :as turn-stream]
             [faraday.harness.turn-persist :as turn-persist]
             [faraday.harness.cells :as cells]
+            [faraday.harness.promote :as promote]
             [faraday.harness.self :as self]
             [faraday.harness.loop :as loop]
             [faraday.harness.worker :as worker]
@@ -72,8 +73,8 @@
 ;; The tab bar's accelerators: page -> key, overridable per operator via
 ;; settings [:chat :tab-keys]. tab-pages is the cycle order for ctrl+arrows.
 (def default-tab-keys {:chats "f1" :runs "f2" :sandboxes "f3" :cells "f4"
-                       :workflows "f5" :board "f6" :settings "f7"})
-(def tab-pages [:chats :runs :sandboxes :cells :workflows :board :settings])
+                       :workflows "f5" :board "f6" :settings "f7" :promote "f8"})
+(def tab-pages [:chats :runs :sandboxes :cells :workflows :board :settings :promote])
 
 (defn- cycle-page
   "The page d steps from `v` around the tab cycle (wraps both ways)."
@@ -1332,6 +1333,11 @@
              (views/board-view {:rows (taskboard/board-rows (board-tasks))})
              (views/list-view
               (case @view
+                :promote {:title "promote"
+                          :items (let [ps (promote/promotables (:memory stores))]
+                                   (concat (mapv (fn [c] (str "cell " (:id c) " " (:title c))) (:cells ps))
+                                           (mapv (fn [w] (str "workflow " (:id w))) (:workflows ps))))
+                          :footer "promote a cell clj or a workflow — same seam as the console"}
                 :sandboxes {:title "sandboxes"
                             :items (try (mapv str (pool-info)) (catch Exception _ ["pool info unavailable"]))
                             :footer "live VM pool"}

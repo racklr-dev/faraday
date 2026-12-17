@@ -8,7 +8,7 @@
             [faraday.harness.views :as views]
             [faraday.harness.workflows :as wf]
             [clojure.string :as str]
-            [clojure.test :refer [deftest is testing run-tests]]))
+            [clojure.test :refer [deftest is run-tests]]))
 
 (def ^:private faraday-bin "/home/jm/projects/jolt/faraday/bin/faraday")
 
