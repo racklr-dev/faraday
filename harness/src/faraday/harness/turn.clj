@@ -77,7 +77,7 @@
   "One line describing a finished tool run, then its output. Used both for the
   model's next turn and for the transcript."
   [e]
-  (str "tool " (:name e) " finished with status " (name (:status e))
+  (str "tool " (:name e) " finished with status " (name (or (:status e) :?))
        (when (some? (:exit e)) (str ", exit " (:exit e)))
        (when (seq (:error e)) (str ", error: " (:error e)))
        ":\n" (or (:text e) "")))

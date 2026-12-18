@@ -661,7 +661,7 @@
                     (str/join
                      "\n"
                      (map (fn [e]
-                            (str (name (:role e)) ": "
+                            (str (name (or (:role e) :?)) ": "
                                  (str/trim (str (or (:content e) (:text e) (:name e) "")))))
                           prefix))
                     summarize (or (:summarize opts)
@@ -1350,7 +1350,7 @@
                             :items (mapv (fn [k] (str (name k) " — default workflow"))
                                          (keys wf/default-workflows))
                             :footer "run_workflow takes these manifests"}
-                {:title (name @view) :items [] :footer nil}))))
+                {:title (name (or @view :home)) :items [] :footer nil}))))
          (views/status-bar {:busy? busy? :tick @tick
                             :messages messages :thinking thinking :answer answer
                             :boot (some-> (:boot-state opts) deref)
