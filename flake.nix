@@ -68,6 +68,19 @@
           null;
 
       cedar-lib = pkgs: "${cedar-shim pkgs}/lib/libcedar_policy.so";
+
+      # Native shared objects faraday's tree dlopens by bare soname at
+      # runtime: sqlite3 (jolt-lang/db), z + zstd (ring-chez-adapter), ncursesw
+      # (glimmer-tui). A nix-built jolt cannot open the host's copies (host
+      # glibc vs nix glibc), so these are nix-provided and exported on
+      # LD_LIBRARY_PATH.
+      native-libs = pkgs: [
+        pkgs.sqlite
+        pkgs.zlib
+        pkgs.zstd
+        pkgs.ncurses
+        pkgs.openssl
+      ];
     in
     {
       # `nix build .#jolt` / `nix run .#jolt` — the jolt toolchain faraday runs on.
@@ -82,6 +95,20 @@
         {
           jolt = j;
           default = j;
+          # faraday CLI: the repo's bin/faraday behind a wrapper that puts the
+          # nix-built jolt, the cedar shim and the dlopen'd native libs on its
+          # env, so it runs with no devShell, no vendored .so and no host jolt.
+          faraday =
+            pkgs.runCommand "faraday-cli" { } ''
+              mkdir -p $out/bin
+              cat > $out/bin/faraday <<'WRAP'
+#!/bin/sh
+export PATH="${j}/bin:$PATH"
+export LD_LIBRARY_PATH="$HOME/.local/lib:${pkgs.lib.makeLibraryPath (native-libs pkgs)}''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+${if cedar == null then "" else "export JOLT_CEDAR_LIB=\"${cedar-lib pkgs}\"\n"}exec ${self}/bin/faraday "$@"
+WRAP
+              chmod +x $out/bin/faraday
+            '';
         }
         // (if cedar == null then { } else { libcedar = cedar; })
       );
@@ -93,19 +120,7 @@
       devShells = forAllSystems (
         system: pkgs:
         let
-          # Native shared objects faraday's tree dlopens by bare soname at
-          # runtime: sqlite3 (jolt-lang/db), z + zstd (ring-chez-adapter),
-          # ncursesw (glimmer-tui). A nix-built jolt cannot open the host's
-          # copies (host glibc vs nix glibc), so these are nix-provided and
-          # exported on LD_LIBRARY_PATH — which also lands in the sandbox's
-          # dev-env.sh when a microVM layers this shell in.
-          native-libs = [
-            pkgs.sqlite
-            pkgs.zlib
-            pkgs.zstd
-            pkgs.ncurses
-            pkgs.openssl
-          ];
+          libs = native-libs pkgs;
           cedar = cedar-shim pkgs;
         in
         {
@@ -119,11 +134,11 @@
               pkgs.clj-kondo
               pkgs.jq
             ]
-            ++ native-libs
+            ++ libs
             ++ (if cedar == null then [ ] else [ cedar ]);
 
             shellHook = ''
-              export LD_LIBRARY_PATH=${pkgs.lib.makeLibraryPath native-libs}''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
+              export LD_LIBRARY_PATH=${pkgs.lib.makeLibraryPath libs}''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
               export JOLT_LIBKRUN_INIT=/usr/local/lib/krun-init
             ''
             + (if cedar == null then "" else "export JOLT_CEDAR_LIB=${cedar-lib pkgs}\n")
@@ -133,6 +148,11 @@
           };
         }
       );
+
+      # `nix run .#faraday` — the installed CLI without installing anything.
+      apps = forAllSystems (system: _pkgs: {
+        faraday = { type = "app"; program = "${self.packages.${system}.faraday}/bin/faraday"; };
+      });
 
       formatter = forAllSystems (system: _pkgs: nixpkgs.legacyPackages.${system}.nixfmt);
     };
