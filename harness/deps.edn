@@ -40,7 +40,7 @@
 
         racklr-dev/tbd
         {:git/url "https://github.com/racklr-dev/tbd"
-         :git/sha "c19350d92755ed29fcae63141be0f611a9da006f"}
+         :git/sha "351dfd1eaf37765c17ef47341ea1baf069243cb5"}
 
         jlt-commons/writ
         {:git/url "https://github.com/jlt-commons/writ"
@@ -55,7 +55,7 @@
         ;; (core.clj's :selection-spans ctx + render.clj's wash pass), and a
         ;; git sha resolves an old checkout from gitlibs that has no such API.
         ;; Repoint to the git pin once the wash is committed and pushed.
-        {:local/root "../../glimmer-tui"}
+        {:git/url "https://github.com/racklr-dev/glimmer-tui" :git/sha "410027a384d927d011e23bbeeb12bd05c6e1ab07"}
 
         racklr-dev/graph-viz
         ;; local root: renders a writ behaviour graph or mycelium manifest to
