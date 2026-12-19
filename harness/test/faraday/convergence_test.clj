@@ -285,4 +285,34 @@
   (check "the whole-file re-read was cached, not re-executed" true
          (>= (count (filter :cached? (:messages @state))) 1)))
 
+;; -- APPLICATION PATH: a tool that keeps erroring is refused, not re-run ------
+;; Exact dedup keys on args; a weak model re-issuing a failing call with
+;; varying args must be refused once the tool's error count hits the cap.
+(let [execs (atom 0)
+      state (atom {})
+      n (atom 0)
+      call (fn [_msgs]
+             (let [k (swap! n inc)]
+               {:tool-call {:name "run_jolt" :args {:code (str "x" k)}}}))
+      exec (fn [_name _args] (swap! execs inc) {:status :error :error "Unable to resolve symbol: glimmer.ratom" :stderr ""})]
+  (turn/run-turn! {:call call :exec exec :system "you are an agent" :max-turns 10}
+                  state [{:role :user :content "eval this"}])
+  (check "the failing tool was refused after the error cap" true
+         (boolean (some (fn [m] (and (= :tool-result (:role m))
+                            (re-find #"errored call to run_jolt" (str (:text m) (:error m)))))
+               (:messages @state))))
+  (check "the failing tool was not re-run every turn" true (< @execs @n))
+  (check "the refusal named the tool and the count" true
+         (some (fn [m] (and (= :tool-result (:role m))
+                            (clojure.string/includes? (str (:text m) (:error m)) "errored call to run_jolt")))
+               (:messages @state))))
+
+(check "error-refusal-decision under the cap allows" :allow (cg/error-refusal-decision 2))
+(check "error-refusal-decision at the cap refuses" :refuse (cg/error-refusal-decision 3))
+(check "error-refusal-decision respects a custom cap" :allow (cg/error-refusal-decision 2 4))
+(check "default error-refusal cap is 3" 3 cg/default-error-refusal-cap)
+(check "error-refusal-note names the tool and the count" true
+       (and (clojure.string/includes? (cg/error-refusal-note "run_jolt" 3) "run_jolt")
+            (clojure.string/includes? (cg/error-refusal-note "run_jolt" 3) "3")))
+
 (println "ALL PASS convergence_test")

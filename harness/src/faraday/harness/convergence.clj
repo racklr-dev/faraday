@@ -63,6 +63,29 @@
        "and ignored the 'act on it' note. Stop re-reading — edit a file or give "
        "your final answer now."))
 
+(def default-error-refusal-cap
+  "Consecutive errored calls to one tool before the loop refuses further calls
+  to it, so a weak model that keeps re-issuing a failing call is stopped rather
+  than nudged. The reflection nudge (faraday.agent.failure) is advisory and a
+  weak model ignores it; this refuses. Monotonic: once refused, the refusal is
+  a no-progress call that climbs the read-cap to convergence." 3)
+
+(defn error-refusal-decision
+  "Whether a fresh call to a tool should be refused for want of an error cap:
+  :allow while the tool's consecutive-error count is under the cap, :refuse at
+  or past it. Pure — the loop owns the count."
+  ([count] (error-refusal-decision count default-error-refusal-cap))
+  ([count cap]
+   (if (>= (or count 0) cap) :refuse :allow)))
+
+(defn error-refusal-note
+  "The refusal handed back when a tool has errored `count` times this turn: name
+  the tool and the count, demand a different approach or the answer. Pure."
+  [name count]
+  (str "this is the " count "th errored call to " name " this turn — stop "
+       "re-running it. Change the approach (fix the code/args, use a different "
+       "tool) or give your final answer with what is blocking you."))
+
 ;; -- early act-now nudge for a pure-read agent ---------------------------------
 ;; The stall branch only bites AFTER the turn progressed, so an agent that never
 ;; mutates slipped all the way to the read-cap force (30). This nudges much

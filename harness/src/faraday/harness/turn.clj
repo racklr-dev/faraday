@@ -381,6 +381,7 @@
         ;; convergence on a pure-read marathon regardless of progress; the dedup
         ;; cap escalates a cached repeat the model keeps re-issuing.
         read-cap (or (:read-cap opts) cg/default-read-cap)
+        error-refusal-cap (or (:error-refusal-cap opts) cg/default-error-refusal-cap)
         read-nudge-cap (or (:read-nudge-cap opts) cg/default-read-nudge)
         dedup-cap (or (:dedup-cap opts) cg/default-dedup-cap)
         rescue-turns (or rescue-turns cg/default-rescue-turns)
@@ -395,6 +396,7 @@
                                        :policy policy*})
         seen (atom {})
         fuzzy-memo (atom {})
+        error-counts (atom {})
         mutates? (fn [name args]
                    (if (contains? #{"run_shell" "shell" "exec"} name)
                      (guard/mutating-shell? (:argv args))
@@ -463,7 +465,10 @@
                       ;; fresh call: guard, exec, record. Remember the outcome so a
                       ;; repeat short-circuits; a successful non-read-only tool may
                       ;; have changed state, so it drops the memo.
-                      (let [refusal (and guard (guard {:name name :args args} es))
+                      (let [ecount (get @error-counts name 0)
+                            refusal (or (when (= :refuse (cg/error-refusal-decision ecount error-refusal-cap))
+                                          (cg/error-refusal-note name ecount))
+                                        (and guard (guard {:name name :args args} es)))
                             res1 (if refusal {:status :error :error refusal} (exec name args))
                             [res-final call1 re1 call2 re2]
                             (if (and (true? (:retryable? res1)) (not (:interrupted? res1)))
@@ -478,15 +483,17 @@
                               [res1 (mk-call) (live-entry! (mk-result res1)) nil nil])]
                         (cond
                           (= :ok (:status res-final))
+                          (do (swap! error-counts dissoc name)
                           (if (tools/read-only-tools name)
                             (do (swap! seen assoc key {:ok true :result (or re2 re1)})
                                 (when-let [fk (cg/fuzzy-read-key name args)]
                                   (swap! fuzzy-memo assoc fk (or re2 re1))))
                             (when (mutates? name args)
                               (reset! seen {})
-                              (reset! fuzzy-memo {})))
+                              (reset! fuzzy-memo {}))))
                           (= :error (:status res-final))
-                          (swap! seen assoc key {:ok false :error (:error res-final)}))
+                          (do (swap! seen assoc key {:ok false :error (:error res-final)})
+                              (swap! error-counts update name (fnil inc 0))))
                         (if re2
                           [call1 re1 call2 re2]
                           [call1 re1])))))))
