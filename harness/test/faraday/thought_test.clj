@@ -32,14 +32,19 @@
        ["aaa bbb" "ccc"]
        (th/rows "aaa bbb ccc" 7))
 
-(check "segments lead with the header, then the folded tail"
-       [{:t :line :role :thought :kind :thought-head :text "Thinking…"}
-        {:t :line :role :thought :kind :thought-row :text "three"}
-        {:t :line :role :thought :kind :thought-row :text "four"}
-        {:t :line :role :thought :kind :thought-row :text "five"}
-        {:t :line :role :thought :kind :thought-row :text "six"}]
-       (vec (th/segments {:text "one\ntwo\nthree\nfour\nfive\nsix"
-                          :live? true :cols 40})))
+(let [segs (vec (th/segments {:text "one\ntwo\nthree\nfour\nfive\nsix"
+                              :live? true :cols 40}))]
+  (check "segments lead with the header" "Thinking…" (:text (nth segs 0)))
+  (check "the folded tail is the last four rows"
+         ["three" "four" "five" "six"]
+         (map :text (rest segs)))
+  (check "tail rows carry markdown spans" true (every? (fn [s] (:spans s)) (rest segs))))
+
+(check "inline bold styles inside the slab"
+       true
+       (boolean
+        (some (fn [s] (:strong (:style s)))
+              (:spans (second (vec (th/segments {:text "**b**" :cols 40})))))))
 
 (check "expand seats a carried thought ahead of its answer"
        [{:role :thinking :text "hm"} {:role :assistant :content "a" :thinking "hm"}]

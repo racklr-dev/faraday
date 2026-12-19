@@ -362,7 +362,7 @@
                        :color (themes/color :heading) :bold true
                        :padding [0 1 0 1]}]]
     (let [{:keys [role kind text spans checked? num]} seg]
-      (if (and (= role :assistant) (seq spans))
+      (if (and (#{:assistant :thought} role) (seq spans))
         (spans-hiccup role kind (line-prefix role kind checked? num) spans)
         [:label (assoc (line-style role kind)
                        :label (str (line-prefix role kind checked? num) text))]))))
@@ -377,7 +377,7 @@
   (when (= :line (:t seg))
     (let [prefix (line-prefix role kind checked? num)
           base (line-style role kind)]
-      (if (and (= role :assistant) (seq spans))
+      (if (and (#{:assistant :thought} role) (seq spans))
         (when (and (empty? prefix) (= 1 (count spans)))
           (let [s (first spans)]
             {:text (:text s)
