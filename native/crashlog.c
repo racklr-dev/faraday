@@ -17,6 +17,7 @@
  */
 #define _GNU_SOURCE
 #include <signal.h>
+#include <sys/resource.h>
 #include <unistd.h>
 #include <fcntl.h>
 #include <malloc.h>
@@ -94,6 +95,12 @@ int faraday_crashlog_install(const char *path) {
     sigaction(sigs[i], &sa, NULL);
   /* glibc: print a warning AND abort at the point of heap corruption */
   mallopt(M_CHECK_ACTION, 3);
+  /* Raise our own core limit so the next fatal signal drops a bt-able core
+   * regardless of the launching shell's ulimit -c (hard limit is unlimited). */
+  struct rlimit rl;
+  rl.rlim_cur = RLIM_INFINITY;
+  rl.rlim_max = RLIM_INFINITY;
+  setrlimit(RLIMIT_CORE, &rl);
   g_installed = 1;
   return 1;
 }
