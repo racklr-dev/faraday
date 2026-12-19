@@ -103,6 +103,21 @@
   #{"read_page" "board" "cell_registry" "task_list" "task_show" "scope_list" "hook_list" "hooks_for" "sandbox_status" "read_file"
     "grep" "outline" "list_tools" "cells" "cell_show" "loop_get" "snapshot" "restore" "improvements" "improvement_show" "session_recall"})
 
+(def validation-command-patterns
+  #"(\btest\b|\bspec\b|screenshot|drive[-_]shots|ui[-_]test|jolt-ui-test|\blint\b|integration|functional|--test|-test\b|_test\b|/test|-M:shots)")
+
+(defn validation-tool?
+  "True when a tool invocation is validation work — tests, screenshots, linters,
+  integration/functional runs — rather than productive editing. Validation
+  stdout is buffered to a collapsible slab (and subject to the validation
+  budget) instead of dripping live into the transcript's :eval stream, which is
+  what clobbers the TUI when a shotter grinds through every view. Matched on the
+  command/code text; a conservative first cut, tuned per project later." 
+  [name args]
+  (let [argv (or (:argv args) [])
+        s (str (str/join " " (map str argv)) " " (or (:code args) ""))]
+    (boolean (re-find validation-command-patterns s))))
+
 (declare tool-specs)
 
 (defn validate-tool-args
