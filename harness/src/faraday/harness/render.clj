@@ -419,6 +419,13 @@
             :color (themes/color :muted)
             :on-click #(toggle-expanded! expanded k)}])
 
+(defn- fold-vbox
+  "A vbox whose `header` always shows and whose `body` shows only when the fold
+  is `open?`. A closed fold's nil body is dropped, so reconcile never sees a nil
+  child (a nil hiccup has no :tag/:spec and crashes compile!)."
+  [open? header body]
+  (into [:vbox {:spacing 0}] (remove nil? [header (when open? body)])))
+
 (defn- assistant-segs-hiccup
   "An assistant entry's segments as hiccup: long code blocks keep their fold
   header, and runs of plain :line segments collapse into one multi-line label
@@ -436,9 +443,9 @@
             (recur (next segs) (inc code-idx)
                    (conj out
                          (if (and (not last-assistant?) (> lines 12))
-                           [:vbox {:spacing 0}
-                            (fold-header expanded k open? (str "code · " lines " lines"))
-                            (when open? (segment-hiccup seg))]
+                           (fold-vbox open?
+                                      (fold-header expanded k open? (str "code · " lines " lines"))
+                                      (segment-hiccup seg))
                            (segment-hiccup seg)))))
 
           (= :line (:t seg))
@@ -527,19 +534,18 @@
     :tool-step
     (let [{:keys [call result]} e
           open? (contains? @expanded i)]
-      [:vbox {:spacing 0}
-       (fold-header expanded i open? (tool-step-summary call result))
-       (when open?
-         [:vbox {:spacing 0}
-          (into [:vbox {:spacing 0}]
-                (line-segs-hiccup (entry-segments call wrap)))
-          (tool-result-body result wrap)])])
+      (fold-vbox open?
+                 (fold-header expanded i open? (tool-step-summary call result))
+                 [:vbox {:spacing 0}
+                  (into [:vbox {:spacing 0}]
+                        (line-segs-hiccup (entry-segments call wrap)))
+                  (tool-result-body result wrap)]))
 
     :tool-result
     (let [open? (contains? @expanded i)]
-      [:vbox {:spacing 0}
-       (fold-header expanded i open? (tool-result-summary e))
-       (when open? (tool-result-body e wrap))])
+      (fold-vbox open?
+                 (fold-header expanded i open? (tool-result-summary e))
+                 (tool-result-body e wrap)))
 
     :assistant
     (let [segs (entry-segments e wrap)
@@ -548,11 +554,10 @@
         ;; an older long answer collapses whole; the latest one stays open to read
         (let [k [i :assistant]
               open? (contains? @expanded k)]
-          [:vbox {:spacing 0}
-           (fold-header expanded k open? (assistant-summary segs (seg-line-count segs)))
-           (when open?
-             (into [:vbox {:spacing 0}]
-                   (assistant-segs-hiccup expanded last-assistant? i segs)))])
+          (fold-vbox open?
+                     (fold-header expanded k open? (assistant-summary segs (seg-line-count segs)))
+                     (into [:vbox {:spacing 0}]
+                           (assistant-segs-hiccup expanded last-assistant? i segs))))
         (into [:vbox {:spacing 0}]
               (assistant-segs-hiccup expanded last-assistant? i segs))))
 
