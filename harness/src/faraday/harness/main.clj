@@ -24,6 +24,7 @@
             [faraday.harness.image :as image]
             [faraday.harness.headless :as headless]
             [faraday.harness.exit-log :as exit-log]
+            [faraday.harness.crashlog :as crashlog]
             [faraday.harness.tools :as tools]
             [clojure.data.json :as json]
             [clojure.edn :as edn]
@@ -534,6 +535,9 @@
   ;; ~/.cache/faraday/exit.log - a SIGKILL still leaves nothing (the kernel's
   ;; doing), but every teardown and every SIGHUP/SIGQUIT is now attributed
   (exit-log/install! (first args))
+  ;; arm the native crashdump: a glibc abort or SIGSEGV now leaves a backtrace in
+  ;; ~/.cache/faraday/crash.log instead of dying silently (nc-B076)
+  (crashlog/install!)
   (try
     (let [args (vec args)]
       (if (empty? args)

@@ -17,7 +17,7 @@ LIBDIR ?= $(HOME)/.local/lib
 JOLT_CEDAR_DIR ?= $(HOME)/projects/jolt/jolt-cedar
 CEDAR_SO := native/libcedar_policy.so
 
-.PHONY: all cedar libkrun libkrun-fork sudoers install uninstall spec check triangulate test ci deps clean kondo
+.PHONY: all cedar crashlog libkrun libkrun-fork sudoers install uninstall spec check triangulate test ci deps clean kondo
 
 # Default: nothing to build (faraday is source-run via jolt), so `make` just
 # verifies the CLI launcher is in place and shows the targets.
@@ -32,6 +32,15 @@ cedar:
 	  command -v cargo >/dev/null 2>&1 || { echo "cargo not found — build $(JOLT_CEDAR_DIR)/native and copy the .so to $(CEDAR_SO)"; exit 1; }; \
 	  cd $(JOLT_CEDAR_DIR)/native && cargo build --release && \
 	  cp target/release/libcedar_policy.so $(CURDIR)/$(CEDAR_SO); fi
+
+# Build the crashdump shim (native/crashlog.c -> native/libfaraday_crashlog.so).
+# It arms sigaction handlers that write a backtrace to ~/.cache/faraday/crash.log
+# on SIGSEGV/SIGABRT/SIGBUS/SIGFPE/SIGILL/SIGQUIT, and mallopt(M_CHECK_ACTION,3)
+# so glibc aborts at the point of heap corruption. faraday.harness.crashlog loads
+# it at boot; if it is absent, crash logging is simply not armed.
+crashlog:
+	@cc -shared -fPIC -O2 -g -o native/libfaraday_crashlog.so native/crashlog.c \
+	  && echo "native/libfaraday_crashlog.so built"
 
 # One password prompt: grant NOPASSWD for the microVM rootfs seeding commands
 # so `faraday chat` boots its sandbox silently. Remove: sudo rm /etc/sudoers.d/faraday-microvm
@@ -87,6 +96,15 @@ install: cedar libkrun sudoers
 uninstall:
 	@rm -f $(BINDIR)/faraday
 	@echo "removed $(BINDIR)/faraday"
+
+# Nix-based install: build the flake's faraday wrapper (nix jolt + cedar shim +
+# native libs on its env, no host jolt or vendored .so needed) and symlink it
+# into $(BINDIR). `nix run .#faraday` runs it without installing.
+nix-install:
+	@nix build .#faraday
+	@mkdir -p $(BINDIR)
+	@ln -sf $(CURDIR)/result/bin/faraday $(BINDIR)/faraday
+	@echo "installed $(BINDIR)/faraday -> nix build .#faraday"
 
 # Lint every module's source + test tree with clj-kondo (the "ruff" step).
 # Gates on :unresolved-namespace — an obsolete reference like the old
