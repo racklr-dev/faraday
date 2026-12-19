@@ -37,7 +37,7 @@
 (let [deps (read-string (slurp "deps.edn"))
       sha (get-in deps [:deps 'racklr-dev/glimmer-tui :git/sha])]
   (check "the glimmer-tui pin carries the terminal-protocol surface"
-         "fe9b0c8bf77ec72678e84528f281e4296050e725"
+         "410027a384d927d011e23bbeeb12bd05c6e1ab07"
          sha)
   ;; Phase 1.1: the console lifecycle no longer prints ?1049 by hand — the fork
   ;; owns entering and leaving the alternate screen — so the pin must carry the
