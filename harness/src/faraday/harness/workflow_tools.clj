@@ -17,8 +17,10 @@
 (ns faraday.harness.workflow-tools
   (:require [faraday.harness :as h]
             [faraday.harness.writ-mycelium :as wm]
+            [faraday.harness.mycelium-cells :as mc]
             [faraday.bus :as bus]
             [mycelium.core :as myc]
+            [mycelium.cell :as cell]
             [mycelium.workflow :as wf]
             [clojure.string :as str]
             [clojure.java.io :as io]))
@@ -354,15 +356,22 @@
         input (cond-> (or (:input args) {}) (seq inbox-msgs) (assoc :inbox inbox-msgs))]
     (if-not (map? m)
       (err "workflow_run: :manifest or :name required")
-      (let [gate (gate-workflow m)]
-        (if-not (:ok gate)
-          (err (str "workflow failed its gate: graph=" (pr-str (:graph-errors gate))
-                    " manifest=" (pr-str (:manifest-errors gate))))
-          (let [r (run-bounded m {:input input
-                                  :timeout-ms (or (:timeout-ms args) default-timeout-ms)})]
-            (if (= :ok (:status r))
-              (ok (pr-str (select-keys (:result r) [:mycelium/trace :outcome])))
-              (err (:error r)))))))))
+      (let [missing (mc/missing-cell-ids m (cell/list-cells))]
+        (if (seq missing)
+          ;; the gate would fail with mycelium's bare "Cell X not found in
+          ;; registry"; name the ids here and point at cell_register instead
+          (err (str "workflow references unregistered cells: " (pr-str missing)
+                    " — a manifest's :cells resolve against the mycelium"
+                    " registry; register handlers with the cell_register tool"))
+          (let [gate (gate-workflow m)]
+            (if-not (:ok gate)
+              (err (str "workflow failed its gate: graph=" (pr-str (:graph-errors gate))
+                        " manifest=" (pr-str (:manifest-errors gate))))
+              (let [r (run-bounded m {:input input
+                                      :timeout-ms (or (:timeout-ms args) default-timeout-ms)})]
+                (if (= :ok (:status r))
+                  (ok (pr-str (select-keys (:result r) [:mycelium/trace :outcome])))
+                  (err (:error r)))))))))))
 
 ;; -- the tool specs -----------------------------------------------------------
 ;; Shaped like tools.clj's tool-specs entries so the chat router can fold them

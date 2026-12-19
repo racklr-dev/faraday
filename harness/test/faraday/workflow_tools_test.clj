@@ -7,6 +7,10 @@
             [clojure.test :refer [deftest is]]
             [clojure.string :as str]))
 
+;; jolt futures run on non-daemon pool threads; flip them daemon so a
+;; test that spawns one (the bounded-runner hang cell) exits with the script
+(do (require (quote jolt.host)) (jolt.host/agent-threads-daemon!))
+
 ;; a cell that hangs forever, so the bounded runner's timeout is exercised
 (defmethod cell/cell-spec :wt-test/hang [_]
   {:id :wt-test/hang

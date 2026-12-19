@@ -23,6 +23,7 @@
             [faraday.webfetch :as wf]
             [faraday.harness.cells :as cells]
             [faraday.cells.loader :as cell-loader]
+            [faraday.harness.mycelium-cells :as mc]
             [faraday.harness.loop :as loop]
             [faraday.harness.image :as image]
             [faraday.harness.llm :as llm]
@@ -181,6 +182,18 @@
         root (.getCanonicalPath (java.io.File. (System/getProperty "user.dir")))
         _ (ensure-project! root)
         proj-root (tools/find-root root)
+        ;; the mycelium cell registry: cells persisted under
+        ;; .faraday/mycelium-cells re-register here, so every session's workflow
+        ;; manifests resolve their :cells. A cell whose body no longer resolves
+        ;; is skipped (logged) — boot never crashes over a cell.
+        _ (try (let [r (mc/reload-persisted! proj-root println)]
+                 (when (seq (:loaded r))
+                   (binding [*out* *err*]
+                     (println "faraday: mycelium cells:"
+                              (str/join ", " (map str (:loaded r)))))))
+               (catch Exception e
+                 (binding [*out* *err*]
+                   (println "⚠ faraday: mycelium cells —" (ex-message e)))))
         stores (delay (try (session/open root) (catch Exception _ nil)))
         thread-id (if-let [given (:thread flags)]
                     (do

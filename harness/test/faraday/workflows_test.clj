@@ -9,6 +9,10 @@
             [faraday.mycelium-gate]
             [faraday.harness.workflows :as wf]))
 
+;; jolt futures run on non-daemon pool threads; flip them daemon so the
+;; start! test's deref'd run does not pin process exit
+(do (require (quote jolt.host)) (jolt.host/agent-threads-daemon!))
+
 (def manifest
   "The gate's two-cell pipeline: double x, then add ten."
   {:cells {:start :math/double :add :math/add-ten}

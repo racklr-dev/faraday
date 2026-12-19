@@ -14,7 +14,9 @@
             [faraday.ensemble :as ensemble]
             [faraday.mycelium :as fm]
             [faraday.harness.workflow-tools :as wt]
+            [faraday.harness.mycelium-cells :as mc]
             [mycelium.core :as myc]
+            [mycelium.cell :as mcell]
             [faraday.agent.projection :as projection]
             [faraday.calculus.clamp :as clamp]
             [clojure.string :as str]))
@@ -98,7 +100,7 @@
          (str "  " (str/join " " cmd)))))
 
 (def read-only-tools
-  #{"read_page""board" "task_list" "task_show" "scope_list" "hook_list" "hooks_for" "sandbox_status" "read_file"
+  #{"read_page" "board" "cell_registry" "task_list" "task_show" "scope_list" "hook_list" "hooks_for" "sandbox_status" "read_file"
     "grep" "outline" "list_tools" "cells" "cell_show" "loop_get" "snapshot" "restore" "improvements" "improvement_show" "session_recall"})
 
 (declare tool-specs)
@@ -181,6 +183,13 @@
       "workflow_show" (wt/tool-workflow-show root args)
       "workflow_run" (wt/tool-workflow-run hd root args)
       "workflow_drain" (wt/tool-workflow-drain hd root args)
+
+      ;; the mycelium cell-registry tools (faraday.harness.mycelium-cells):
+      ;; the bridge that lets a manifest's :cells resolve — register a
+      ;; command/script/value cell live + persisted, list, unregister
+      "cell_register" (mc/tool-cell-register root args)
+      "cell_unregister" (mc/tool-cell-unregister root args)
+      "cell_registry" (mc/tool-cell-registry root args)
 
       "hook_list"
       (let [p (current-project hd root)
@@ -429,6 +438,11 @@
           timeout-ms (or (:timeout-ms args) wt/default-timeout-ms)]
       (when-not (and (map? manifest) (contains? manifest :cells))
         (throw (ex-info "run_workflow: :manifest must be {:cells {..} :pipeline [..]}" {})))
+      (when-let [missing (seq (mc/missing-cell-ids manifest (mcell/list-cells)))]
+        (throw (ex-info (str "run_workflow: cells not registered: " (pr-str missing)
+                             " — a manifest's :cells resolve against the mycelium"
+                             " registry; register handlers with cell_register")
+                        {:missing missing})))
       (let [r (wt/run-bounded manifest {:input input :timeout-ms timeout-ms})]
         (if (= :timeout (:status r))
           (do (bus/publish! :workflow/run-finished
@@ -625,7 +639,8 @@
 (defn all-tool-specs
   "The static tool-specs plus any loaded skill and cell tools."
   []
-  (vec (concat tool-specs wt/workflow-tool-specs (skill-tool-specs) (cell-tool-specs))))
+  (vec (concat tool-specs wt/workflow-tool-specs mc/cell-tool-specs
+               (skill-tool-specs) (cell-tool-specs))))
 
 (defn skill-exec
   "Run a loaded skill tool by name: (name args) -> the run_shell result shape."
