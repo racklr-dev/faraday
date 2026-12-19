@@ -14,7 +14,8 @@
             [faraday.board :as board]
             [faraday.board.runtime :as rt]
             [faraday.board.views.glimmer :as gv]
-            [faraday.board.routes :as br]))
+            [faraday.board.routes :as br]
+            [clojure.stacktrace :as st]))
 
 (defn run!
   "Open the console stack (KVM-lazy) and draw the board in the terminal."
@@ -39,6 +40,7 @@
                             (spit (str (System/getProperty "user.home")
                                        "/.cache/faraday/tui-error.log")
                                   (str (System/currentTimeMillis) " " phase " "
-                                       (pr-str (str t)) "\n")
+                                       (pr-str (str t)) "\n"
+                                       (with-out-str (st/print-stack-trace t 14)))
                                   :append true)
                             (catch Exception _ nil)))))))

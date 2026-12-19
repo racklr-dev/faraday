@@ -12,7 +12,8 @@
             [faraday.board.runtime :as crt]
             [faraday.harness.app :as app]
             [faraday.harness.mouse :as mouse]
-            [clojure.string :as str]))
+            [clojure.string :as str]
+            [clojure.stacktrace :as st]))
 
 (defn app
   "The terminal surface: the chat component. The dashboard is served by the
@@ -55,7 +56,8 @@
                               (spit (str (System/getProperty "user.home")
                                          "/.cache/faraday/tui-error.log")
                                     (str (System/currentTimeMillis) " " phase " "
-                                         (pr-str (str t)) "\n")
+                                         (pr-str (str t)) "\n"
+                                         (with-out-str (st/print-stack-trace t 14)))
                                     :append true)
                               (catch Exception _ nil))))
         (finally
