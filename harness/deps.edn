@@ -50,6 +50,11 @@
         {:git/url "https://github.com/jolt-lang/db"
          :git/sha "b016f792d3b1856899686466ffb7fa00f686ed7a"}
 
+        jolt-lang/glimmer
+        ;; Local root: nil hiccups are skipped gracefully and warn with a
+        ;; stacktrace, so an accidental nil cannot kill the native TUI.
+        {:local/root "../../glimmer"}
+
         racklr-dev/glimmer-tui
         ;; local root, not the git pin: the selection wash lives in glimmer-tui
         ;; (core.clj's :selection-spans ctx + render.clj's wash pass), and a
