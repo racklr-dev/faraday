@@ -63,6 +63,60 @@
        "and ignored the 'act on it' note. Stop re-reading — edit a file or give "
        "your final answer now."))
 
+;; -- early act-now nudge for a pure-read agent ---------------------------------
+;; The stall branch only bites AFTER the turn progressed, so an agent that never
+;; mutates slipped all the way to the read-cap force (30). This nudges much
+;; earlier (8) and reminds it to batch independent reads — the two failures the
+;; 2026-12-19 transcript showed: serial single reads and late edit pressure.
+(def default-read-nudge
+  "Consecutive no-progress tool calls before a not-yet-progressed agent is told
+  to act. Well under the read-cap force (30): a nudge at 8 gives a weak model a
+  chance to convert reading into editing before the turn is forced to converge."
+  8)
+
+(def default-read-nudge-escapes
+  "How many 'act now' windows a pure-read agent gets before the read-cap force
+  takes over. Bounded so the nudge cannot loop."
+  2)
+
+(defn read-nudge-decision
+  "What the loop does on a no-progress streak for an agent that has NOT yet
+  progressed: :none until read-nudge, :nudge while escapes remain, :spent after
+  (the read-cap force at read-cap then ends the turn). Mirrors stall-action."
+  ([streak] (read-nudge-decision streak default-read-nudge default-read-nudge-escapes))
+  ([streak nudge-cap escape-limit]
+   (read-nudge-decision streak nudge-cap 0 escape-limit))
+  ([streak nudge-cap nudges escape-limit]
+   (cond
+     (< streak nudge-cap) :none
+     (< nudges escape-limit) :nudge
+     :else :spent)))
+
+(defn read-nudge-note
+  "The user-turn message the early-nudge branch injects: name the no-progress
+  streak, demand the edit if known, and remind the agent to batch independent
+  reads instead of one-per-turn. Pure."
+  [streak]
+  (str "You have made " streak " tool calls in a row without changing anything. "
+       "If you already know the edit, make it now. If your next steps are "
+       "independent reads, emit them all in ONE reply as a batch — never one "
+       "per turn. Do not read another single file next."))
+
+;; -- fuzzy re-read dedup --------------------------------------------------------
+;; Exact dedup keys on [name args]; a whole-file read of a path already read
+;; this turn is waste even when the args differ trivially. Range reads (:start
+;; :end), greps and shells are NOT fuzzy-deduped: a new range or pattern is new
+;; information.
+(defn fuzzy-read-key
+  "The near-duplicate dedup key for a whole-file read: [name path] for
+  read_file/outline with a :path and no :start/:end range; nil otherwise."
+  [name args]
+  (when (and (contains? #{"read_file" "outline"} name)
+             (string? (:path args))
+             (nil? (:start args))
+             (nil? (:end args)))
+    [name (:path args)]))
+
 (defn trailing-no-progress-streak
   "Count the trailing consecutive entries for which (progress-fn e) is false —
   the read-marathon signal, independent of whether the agent ever progressed.

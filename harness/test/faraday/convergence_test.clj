@@ -226,4 +226,63 @@
                (:messages @state)))
   (println (str "  (rescue also failed; total model calls " @counter ", ended on the honest note)")))
 
+;; -- read-nudge-decision / read-nudge-note -------------------------------------
+(check "read-nudge below the cap keeps going" :none (cg/read-nudge-decision 7))
+(check "read-nudge at the cap nudges" :nudge (cg/read-nudge-decision 8))
+(check "read-nudge with escapes spent is :spent" :spent (cg/read-nudge-decision 8 8 2 2))
+(check "read-nudge respects a custom cap" :nudge (cg/read-nudge-decision 4 4 0 2))
+(check "default read-nudge is well under the read-cap" true (< cg/default-read-nudge cg/default-read-cap))
+(check "read-nudge note names the streak" true
+       (clojure.string/includes? (cg/read-nudge-note 9) "9 tool calls"))
+(check "read-nudge note demands the edit" true
+       (clojure.string/includes? (cg/read-nudge-note 9) "make it now"))
+(check "read-nudge note demands batching" true
+       (clojure.string/includes? (cg/read-nudge-note 9) "ONE reply as a batch"))
+
+;; -- fuzzy-read-key --------------------------------------------------------------
+(check "fuzzy-read-key keys a whole-file read" ["read_file" "a.clj"] (cg/fuzzy-read-key "read_file" {:path "a.clj"}))
+(check "fuzzy-read-key skips a ranged read" nil (cg/fuzzy-read-key "read_file" {:path "a.clj" :start 1 :end 9}))
+(check "fuzzy-read-key keys an outline" ["outline" "a.clj"] (cg/fuzzy-read-key "outline" {:path "a.clj"}))
+(check "fuzzy-read-key skips grep" nil (cg/fuzzy-read-key "grep" {:path "a.clj" :pattern "x"}))
+(check "fuzzy-read-key skips a pathless read" nil (cg/fuzzy-read-key "read_file" {}))
+
+;; -- APPLICATION PATH: a pure-read agent is nudged to act early ------------------
+;; The stall branch never fires for an agent that never progresses, so the
+;; read-nudge branch must inject its note at the cap and stay bounded.
+(let [counter (atom 0)
+      nudges (atom 0)
+      state (atom {})
+      call (fn [msgs]
+             (let [n (swap! counter inc)
+                   hits (count (filter (fn [m] (clojure.string/includes? (str (:content m)) "make it now")) msgs))]
+               (when (> hits @nudges)
+                 (reset! nudges hits))
+               {:tool-call {:name "read_file" :args {:path (str "f" n ".txt")}}}))
+      exec (fn [_ _] {:status :ok :stdout "content" :stderr ""})]
+  (turn/run-turn! {:call call :exec exec :system "you are an agent"
+                   :max-turns 100 :read-cap 50 :read-nudge-cap 4}
+                  state [{:role :user :content "explore"}])
+  (check "the pure-read turn terminated" false (boolean (get state :busy)))
+  (check "the read-nudge fired before the read-cap" true (>= @nudges 1))
+  (check "the read-nudges are bounded (main loop + one rescue)" true (<= @nudges 4))
+  (println (str "  (pure-read model made " @counter " calls, saw " @nudges " read-nudges)")))
+
+;; -- APPLICATION PATH: a whole-file re-read is cached, not re-executed -----------
+;; Exact dedup keys on args; a second whole-file read of the SAME path with
+;; trivially different args must hit the fuzzy memo and skip exec.
+(let [execs (atom 0)
+      state (atom {})
+      n (atom 0)
+      call (fn [_msgs]
+             (let [k (swap! n inc)]
+               (if (= 1 k)
+                 {:tool-call {:name "read_file" :args {:path "a.txt"}}}
+                 {:tool-call {:name "read_file" :args {:path "a.txt" :note "x"}}})))
+      exec (fn [_name _args] (swap! execs inc) {:status :ok :stdout "content" :stderr ""})]
+  (turn/run-turn! {:call call :exec exec :system "you are an agent"
+                   :max-turns 10 :read-cap 50}
+                  state [{:role :user :content "read a.txt"}])
+  (check "the whole-file re-read was cached, not re-executed" true
+         (>= (count (filter :cached? (:messages @state))) 1)))
+
 (println "ALL PASS convergence_test")
