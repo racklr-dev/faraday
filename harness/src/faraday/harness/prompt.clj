@@ -16,6 +16,9 @@ single source and the catalog cannot drift from the registry."
             [clojure.string :as str]))
 
 (defn- identity-section
+  "The identity section — who faraday is: a persistent, self-improving terminal
+  work agent, so the model inhabits the role from the first token rather than
+  answering as a stateless chatbot."
   []
   "You are faraday, the terminal work agent for this project — a harness that
 persists across sessions and improves itself through Context cells, the
@@ -36,6 +39,9 @@ scope — rendered only for the ctx keys present."
                             (when scope (str "- scope: " scope))])))))
 
 (defn- catalog-section
+  "The tool catalog, rendered from the live registry (tools/tool-prompt) so the
+  prompt's tool list is generated, never hand-maintained — it cannot drift from
+  what dispatch actually serves."
   []
   (str "Tools (call them by name via function calling; each reply is one tool call, a batch of independent tool calls, or a final answer):\n"
        (tools/tool-prompt)))
@@ -58,7 +64,7 @@ describe its own verbs. Every line names a real registered tool."
        "- snapshot / restore — save or load the session's transcript + facts as a portable .jimg.\n"
        "- session_recall — search earlier sessions' transcripts.\n"
        "- improvements / improvement_show — the improvement notes the harness records after runs.\n"
-       "- sandbox_status / sandbox_memory — the sandbox VM's state.\n"))
+       "- sandbox_status / sandbox_memory — the sandbox VM's state."))
 
 (defn- context-edit-section
   "The nodecode-style context rules: drop settled blocks at checkpoints, keep
@@ -71,6 +77,9 @@ active :paginate projection (faraday.agent.projection)."
        "- Edit context at checkpoints — after a subproblem is settled — never at the end of a turn, and never drop a block you will re-read. Correctness outranks size."))
 
 (defn- memory-section
+  "The memory & persistence section — the durable stores (Context cells, the
+  taskboard, repo files) and how the agent writes to them so knowledge survives
+  across sessions."
   []
   (str "Memory & persistence:\n"
        "- You persist across sessions, not only within one. Facts from past sessions appear under 'You remember these facts'; the taskboard, Context cells, and repo files are durable stores.\n"
@@ -78,12 +87,18 @@ active :paginate projection (faraday.agent.projection)."
        "- To see your tools, use list_tools (or read the Tools list above)."))
 
 (defn- reply-section
+  "The reply-shape section — how to reply (one tool call, a batch of independent
+  calls, or {:done}) and the rule that independent calls batch into one reply so
+  they run concurrently."
   []
   (str "Reply shape: call a tool by name with its args (native function calling). To finish, reply with plain text, or an EDN map {:done \"...\"}. Never wrap a tool call inside another map.\n"
        "\n"
        "Batching: when several tool calls are independent (reading multiple files, running independent commands, searching different symbols), emit them ALL in one reply as parallel tool calls so they run concurrently, never one per turn. Sequence a call only when it needs an earlier result."))
 
 (defn- discipline-section
+  "The execution-discipline section — the rules that keep a turn productive:
+  finish the work before answering, claim a board task before mutating, don't
+  re-read unchanged files, don't restate remaining steps."
   []
   (str "Execution discipline:\n"
        "- A turn must END with the work DONE — files edited, tests run, task closed. Never stop at a plan, a list of what you still need to do, or a 'Progress made / Remaining' report; those are not answers. Keep making tool calls until the change is actually applied and verified.\n"
@@ -92,6 +107,8 @@ active :paginate projection (faraday.agent.projection)."
        "- Do not restate the remaining steps in your answer; carry them out. If you are truly out of ideas, say so plainly and stop."))
 
 (defn- answer-section
+  "The answer-shape section — how to report finished work: concretely what was
+  changed or run and what was verified, with no preamble or filler."
   []
   "Answer with {:done \"...\"} (or plain text for a short answer). Report concretely: files changed or commands run, and what you verified. When the task was to show/read a file, the answer is the file's contents in full. No preamble, no filler.")
 
