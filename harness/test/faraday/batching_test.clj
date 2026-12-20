@@ -69,4 +69,21 @@
        ["t-a" "t-b"]
        (map :name (turn/run-batch (fn [it] [{:name (str "t-" it)}]) ["a" "b"])))
 
+;; -- the batch actually runs concurrently, not serially ----------------------
+;; structural proof, not wall-clock timing: every item waits on a barrier that
+;; only opens once ALL items have arrived. A serial submit->deref->submit loop
+;; would leave item 1 alone at the barrier (timeout); run-batch submits every
+;; future up front (mapv submit) before derefing any, so all arrive and the
+;; barrier opens. If this passes, the batch genuinely overlapped.
+(let [n 3
+      barrier (java.util.concurrent.CyclicBarrier. n)
+      arrived (atom 0)
+      f (fn [it]
+          (swap! arrived inc)
+          (.await barrier 10 java.util.concurrent.TimeUnit/SECONDS)
+          [{:role :tool-result :name it}])
+      results (turn/run-batch f (map str (range n)))]
+  (check "a batch fans out: all items reached the barrier (true concurrency)" n (count results))
+  (check "every item arrived at the barrier" n @arrived))
+
 (println "ALL PASS batching_test")
