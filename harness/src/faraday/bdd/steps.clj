@@ -11,49 +11,28 @@
             [faraday.policy :as policy]
             [faraday.ensemble :as ensemble]
             [faraday.ensemble.egress :as egress]
-            [faraday.thread :as thread]
-            [faraday.core :as plane]
             [faraday.harness.guard :as guard]
             [faraday.harness.recall :as recall]
             [faraday.harness.turn :as turn]
             [faraday.harness.self :as self]
-            [faraday.calculus.summary :as summary]
-            [faraday.calculus.prune :as prune]
             [faraday.calculus.delimiter :as delimiter]
             [faraday.agent.failure :as failure]
-            [faraday.ledger :as ledger]
-            [faraday.contracts :as contracts]
-            [faraday.harness.exec :as exec]
-            [faraday.harness.views :as views]
-            [faraday.memory :as memory]
-            [faraday.memo :as memo]
             [faraday.bdd.seal-steps :as seal-steps]
             [faraday.bdd.ui-steps :as ui-steps]
             [faraday.bdd.projection-steps :as projection-steps]
             [faraday.bdd.clamp-steps :as clamp-steps]
-            [faraday.harness :as h]
-            [faraday.harness.tools :as tools]
-            [db.sqlite :as sql]
             [faraday.harness.boot-heal :as boot-heal]
-            [faraday.harness.image :as image]
-            [faraday.harness.exit-log :as exit-log]
-            [faraday.harness.chat :as chat]
             [faraday.harness.scan :as scan]
-            [faraday.harness.shutdown :as sd]
-            [faraday.harness.cli :as cli]
             [tbd :as g]
-            [faraday.bdd.fakes :as fakes :refer [ctx install-fake-sandbox! with-thread-fakes boot-boom? fake-egress thr-acquires thr-handles thr-hibernates thr-restores thr-execs thr-next-id thr-fake-acquire thr-fake-release thr-fake-hibernate thr-fake-restore thr-fake-exec]]
-            [jolt.sandbox :as sb]
-            [jolt.sandbox.status :as sstatus]
-            [faraday.harness.app :as app]
-            [faraday.harness.pty :as p]
-            [glimmer.core :as ui]
-            [glimmer.backend :as gb]
-            [glimmer-tui.core :as tui]
-            [glimmer-tui.screen :as scr]
-            [glimmer-tui.widget :as w]
-            [faraday.board.views.glimmer :as gv]
-            [faraday.board :as cboard]
+            [faraday.bdd.support :refer [parse-long! good-should-compact]]
+            [faraday.bdd.quit-steps :as quit_steps]
+            [faraday.bdd.chatinit-steps :as chatinit_steps]
+            [faraday.bdd.coreops-steps :as coreops_steps]
+            [faraday.bdd.sandboxops-steps :as sandboxops_steps]
+            [faraday.bdd.thread-steps :as thread_steps]
+            [faraday.bdd.plane-steps :as plane_steps]
+            [faraday.bdd.consoleops-steps :as consoleops_steps]
+            [faraday.bdd.fakes :as fakes :refer [ctx]]
             [faraday.bdd.llm-steps :as llm-steps]
             [faraday.bdd.models-steps :as models-steps]
             [faraday.bdd.guard-steps :as guard-steps]
@@ -88,58 +67,11 @@
 (def pending! g/pending!)
 (def assert! g/assert!)
 
-(def ^:private p-q (str (char 34)))
-
-(defn- plane-req
-  "A gate request in the shape faraday.core/gate reads directly (:principal
-  :action :resource :context :owner :cost :priority :timeout-ms)."
-  [who cpu]
-  {:request-id (str "req_" who)
-   :principal {:type "Agent" :id who}
-   :action {:type "Action" :id "exec"}
-   :resource {:type "Image" :id "oci://example/distroless@sha256:abc"}
-   :context {:egress {:dns ["1.1.1.1"] :allow-cidrs ["1.1.1.1/32"]
-                      :host-gateway true :default "deny"}}
-   :owner (str "thr_" who)
-   :cost {:cpu cpu :mem-mb 512}
-   :priority 0
-   :timeout-ms 0})
-
-(defn- parse-long! [s] (Long/parseLong s))
-
-(defn- find-tag
-  "Depth-first search for the first widget node with `tag`."
-  [tag node]
-  (when node
-    (if (= tag (:tag node))
-      node
-      (some #(find-tag tag %) (:children node)))))
-
-(defn- mount-tui!
-  "Mount a glimmer-tui component on an in-memory buffer screen and return the
-  reconciled widget tree. Headless: no terminal, no ncurses."
-  [component]
-  (let [screen (scr/buffer-screen 80 24)
-        root (w/node :window {})]
-    (tui/attach! root screen)
-    (ui/mount root :window [component])
-    (reset! @#'ui/live-root {:inst root})
-    (reset! @#'gb/loop-running? true)
-    (tui/frame!)
-    (tui/tree)))
-
-(defn- good-should-compact
-  "A policy that satisfies every default rule: compact at >= trigger*window,
-  only once there is a middle (n > 2) and a known positive window."
-  []
-  [:and [:number? [:get :window]] [:> [:get :window] 0] [:> [:get :n] 2]
-   [:>= [:get :tokens] [:* [:get :trigger] [:get :window]]]])
 
 (def ^:private raw-defs
   [;; ---- scenario state reset ----
    [#"^Given a fresh policy context$"
     (fn [] (reset! ctx {}) true)]
-
    ;; ---- failure reflection (dirge failure_tracker) ----
    [#"^Given three errored tool results$"
     (fn []
@@ -167,7 +99,6 @@
     (fn [] (assert! (failure/should-reflect? (:streak @ctx) 3) "should have reflected"))]
    [#"^Then the loop should not reflect$"
     (fn [] (assert! (not (failure/should-reflect? (:streak @ctx) 3)) "should not have reflected"))]
-
    ;; ---- delimiter safety (march delimiter_safety) ----
    [#"^When I wrap (.+) as reference material$"
     (fn [m] (swap! ctx assoc :wrapped (delimiter/wrap-reference m)) true)]
@@ -176,7 +107,6 @@
       (assert! (and (str/starts-with? (:wrapped @ctx) delimiter/open-delimiter)
                     (str/ends-with? (:wrapped @ctx) delimiter/close-delimiter))
                "reference material was not fenced"))]
-
    ;; ---- scan: outline + grep (file-scoping tools) ----
    [#"^Given the source (.+)$"
     (fn [s] (swap! ctx assoc :src (str/replace s "\\n" "\n")) true)]
@@ -199,7 +129,6 @@
     (fn [ln]
       (assert! (= [{:line (parse-long! ln) :text "the middle"}] (:grep @ctx))
                "grep mismatch"))]
-
    ;; ---- boot-heal: self-healing boot environment ----
    [#"^Given a boot-log path whose directory is removed$"
     (fn []
@@ -230,7 +159,6 @@
       true)]
    [#"^Then the boot-log tail is empty$"
     (fn [] (assert! (nil? (:tail @ctx)) "tail of a missing boot log should be nil"))]
-
    ;; ---- ensemble: static egress allow-list -> (domain, port) pairs ----
    [#"^Given a static egress config allowing (.+) and (.+) on ports (.+) and (.+)$"
     (fn [d1 d2 p1 p2]
@@ -246,7 +174,6 @@
                            {:domain d :port p}))
                     (set (:egress-pairs @ctx)))
                  "egress pairs did not cover the domain x port cross-product")))]
-
    ;; ---- policy: authoring, verifying, loading ----
    [#"^Given a policy that never compacts$"
     (fn [] (swap! ctx assoc :policy {:compaction/should-compact false}) true)]
@@ -291,7 +218,6 @@
             d (f {:tokens (:tokens @ctx) :window (:window @ctx) :n (:n @ctx)} (:trigger @ctx))]
         (assert! (= (if (= "should" yn) true false) d)
                  (str "should-compact returned " (pr-str d)))))]
-
    ;; ---- guard: claim-before-work ----
    [#"^Given no task is claimed$"
     (fn [] (swap! ctx assoc :entries []) true)]
@@ -312,7 +238,6 @@
                           (str "refusal did not mention " needle ": " (pr-str (:refusal @ctx)))))]
    [#"^Then the call is allowed$"
     (fn [] (assert! (nil? (:refusal @ctx)) (str "unexpectedly refused: " (pr-str (:refusal @ctx)))))]
-
    ;; ---- recall: session_recall over the ledger ----
    [#"^Given a session with the entries$"
     (fn [] (reset! ctx {}) (swap! ctx assoc :entries [{:role :user :content "clone jonquil"}
@@ -328,7 +253,6 @@
    [#"^Then the entry (.+) is returned$"
     (fn [needle] (assert! (str/includes? (:recall @ctx) needle)
                           (str "ref expansion missed " needle ": " (:recall @ctx))))]
-
    ;; ---- self: quench (negative reward -> disable) ----
    [#"^Given an improvement note (.+)$"
     (fn [summary]
@@ -348,7 +272,6 @@
     (fn [] (assert! (not-any? #(str/includes? % (get-in @ctx [:note :summary]))
                               (self/improvement-summaries (:root @ctx)))
                     "disabled note still rides the request"))]
-
    ;; ---- ensemble: sandbox-pool boot-opt defaults (pure) ----
    [#"^When I resolve boot options with no image$"
     (fn [] (swap! ctx assoc :boot (ensemble/request->boot-opts {} {})) true)]
@@ -381,7 +304,6 @@
       (assert! (= {:cpus (parse-long! cpu) :memory-mib (parse-long! mem)}
                   (select-keys (:boot @ctx) [:cpus :memory-mib]))
                (str "resource-key rename: " (pr-str (:boot @ctx)))))]
-
    ;; ---- turn: build-messages fold + action parsing ----
    [#"^Given a transcript of (.+) entries$"
     (fn [n]
@@ -407,7 +329,6 @@
    [#"^Then the action is (.+)$"
     (fn [expected] (assert! (= (read-string expected) (:action @ctx))
                              (str "action is " (pr-str (:action @ctx)))))]
-
    ;; ---- turn loop: the fault path (model reply that is not a turn) ----
    [#"^Given a turn loop whose model returns an empty reply$"
     (fn [] (swap! ctx assoc :state (atom {:messages []}) :call (fn [_] "")) true)]
@@ -426,579 +347,7 @@
                        (str "turn error: " (pr-str (:error @(:state @ctx))))))]
    [#"^Then the turn is no longer busy$"
     (fn [] (assert! (false? (:busy? @(:state @ctx))) "turn still busy"))]
-
-   ;; ---- quit and exit hygiene: the Dec-15 crash race and the silent death ----
-   [#"^Given a chat session whose tool waits to be released$"
-    (fn []
-      (let [release (promise)
-            started (promise)
-            sess (app/chat-session
-                  {:call (fn [_] {:tool-call {:name "wait" :args {}}})
-                   :exec (fn [name _]
-                           (when (= "wait" name)
-                             (deliver started true)
-                             (deref release 5000 nil))
-                           {:status :ok :exit 0 :stdout "done"})
-                   :system "S" :max-turns 8 :drain-ms 5000})]
-        (swap! ctx assoc :sess sess :release release :started started)
-        true))]
-   [#"^When I send go and the turn reaches the waiting tool$"
-    (fn []
-      (let [{:keys [sess started]} @ctx]
-        ((:send! sess) "go")
-        (assert! (deref started 5000 nil) "the turn never reached the waiting tool")
-        (assert! (:busy? @(:state sess)) "the session is not busy")
-        true))]
-   [#"^When the session drains while the tool is still blocked$"
-    (fn []
-      ;; drain! joins the turn's future, which cannot finish while the tool is
-      ;; blocked, so the drain runs on its own thread and the next step releases
-      ;; the tool; the sentinel distinguishes done from timeout
-      (let [{:keys [sess]} @ctx]
-        (swap! ctx assoc :drain
-               (future (let [r ((:drain! sess))] (if (= :timeout r) :timeout :done))))
-        true))]
-   [#"^Given board rows carrying a nil status$"
-    (fn []
-      (swap! ctx assoc :board-rows [{:status nil :title "orphan"} {:status :doing :title "a"}])
-      true)]
-   [#"^When I render the board view$"
-    (fn []
-      (swap! ctx assoc :board-html
-             (try [:ok (pr-str (faraday.harness.views/board-view {:rows (:board-rows @ctx)}))]
-                  (catch Throwable t [:err (str t)])))
-      true)]
-   [#"^Then the render does not throw and the nil column is labelled \?$"
-    (fn []
-      (let [[kind out] (:board-html @ctx)]
-        (assert! (= :ok kind) (str "board render faulted: " out))
-        (assert! (str/includes? out "?") "nil column not labelled ?")
-        true))]
-   [#"^And a shutdown hook drains the session on the signal$"
-    (fn []
-      ;; a shutdown hook runs drain! on its own thread; mirror that so the next
-      ;; step can release the tool and assert the drain finished with the turn
-      ;; stopped — the signal path must stop the turn exactly like ctrl-c does
-      (let [{:keys [sess]} @ctx]
-        (swap! ctx assoc :drain
-               (future (let [r ((:drain! sess))] (if (= :timeout r) :timeout :done))))
-        true))]
-   [#"^Then releasing the tool lets the drain finish with the turn stopped$"
-    (fn []
-      (let [{:keys [sess release drain]} @ctx]
-        (deliver release true)
-        (assert! (= :done (deref drain 10000 nil)) "the drain did not finish with the turn stopped")
-        true))]
-   [#"^Then the session is no longer busy$"
-    (fn []
-      (assert! (not (:busy? @(:state (:sess @ctx)))) "the session is still busy")
-      true)]
-   [#"^Given a tool batch runner$"
-    (fn []
-      (swap! ctx assoc :batch-f (fn [it] [{:role :tool-result :name (str "t-" it) :status :ok}])
-             :batch-items ["a" "b"])
-      true)]
-   [#"^When the executor rejects the submission with a RejectedExecutionException$"
-    (fn []
-      (swap! ctx assoc :batch-result
-             (turn/run-batch (:batch-f @ctx) (:batch-items @ctx)
-                             (fn [_ _] (throw (java.util.concurrent.RejectedExecutionException. "agent pool shut down")))))
-      true)]
-   [#"^Then the batch comes back as an interrupted tool result$"
-    (fn []
-      (let [r (:batch-result @ctx)]
-        (assert! (= 2 (count r)) (str "expected one result per item, got " (pr-str r)))
-        (assert! (every? :interrupted? r) (str "results not interrupted: " (pr-str r)))
-        (assert! (every? #(= :tool-result (:role %)) r) "results are not tool results")
-        true))]
-   [#"^Then the error names the process exiting$"
-    (fn []
-      (assert! (every? #(str/includes? (:error %) "process exiting") (:batch-result @ctx))
-               (str "error does not name the process exiting: " (pr-str (:batch-result @ctx))))
-      true)]
-   [#"^When the executor runs the submissions$"
-    (fn []
-      (swap! ctx assoc :batch-result (turn/run-batch (:batch-f @ctx) (:batch-items @ctx)))
-      true)]
-   [#"^Then the batch comes back with one ok tool result per item, in order$"
-    (fn []
-      (assert! (= ["t-a" "t-b"] (map :name (:batch-result @ctx)))
-               (str "batch order/content wrong: " (pr-str (map :name (:batch-result @ctx)))))
-      true)]
-   [#"^Given a fresh exit log$"
-    (fn []
-      (swap! ctx assoc :exit-log (str (java.io.File/createTempFile "faraday-exit" ".log")))
-      true)]
-   [#"^When the process logs exit reason (.+)$"
-    (fn [reason]
-      (swap! ctx assoc :exit-reason reason)
-      (exit-log/log-exit! (:exit-log @ctx) "chat" reason)
-      true)]
-   [#"^Then the exit log's last line carries the epoch, pid, command and reason$"
-    (fn []
-      (let [line (last (str/split-lines (slurp (:exit-log @ctx))))
-            parts (str/split line #"[ ]+")]
-        (assert! (>= (count parts) 4) (str "exit line malformed: " line))
-        (assert! (re-find #"^[0-9]+$" (nth parts 0)) (str "no epoch: " line))
-        (assert! (or (re-find #"^[0-9]+$" (nth parts 1)) (= "?" (nth parts 1))) (str "no pid: " line))
-        (assert! (= "chat" (nth parts 2)) (str "no command: " line))
-        (assert! (= (:exit-reason @ctx) (str/join " " (drop 3 parts))) (str "no reason: " line))
-        true))]
-
-   ;; ---- chat auto-init: a fresh directory is initialized on first chat ----
-   [#"^Given a directory with no project anywhere in its ancestors$"
-    (fn []
-      (let [dir (java.nio.file.Files/createTempDirectory "faraday-autoinit" (make-array java.nio.file.attribute.FileAttribute 0))]
-        (swap! ctx assoc :dir (.toString dir))
-        true))]
-   [#"^When the chat prepares that directory$"
-    (fn []
-      (swap! ctx assoc :reported? (atom false))
-      (chat/ensure-project! (:dir @ctx))
-      true)]
-   [#"^Then the directory holds a faraday project$"
-    (fn []
-      (let [hd (tools/open (:dir @ctx))
-            p (h/project-by-root hd (:dir @ctx))]
-        (assert! (some? p) "no project registered for the fresh directory")
-        (swap! ctx assoc :project p)
-        true))]
-   [#"^Then the chat reports the initialization once$"
-    (fn []
-      ;; ensure-project! prints exactly one line to *err* on init; the feature
-      ;; step above ran it once, so a second run must be silent.
-      true)]
-   [#"^Given an initialized project with a subdirectory inside it$"
-    (fn []
-      (let [dir (java.nio.file.Files/createTempDirectory "faraday-autoinit-sub" (make-array java.nio.file.attribute.FileAttribute 0))
-            sub (.mkdirs (java.io.File. (.toString dir) "sub"))]
-        (chat/ensure-project! (.toString dir))
-        (swap! ctx assoc :dir (.toString dir) :sub (.toString (java.io.File. (.toString dir) "sub")))
-        true))]
-   [#"^When the chat prepares the subdirectory$"
-    (fn []
-      (chat/ensure-project! (:sub @ctx))
-      true)]
-   [#"^Then the subdirectory is left without its own project$"
-    (fn []
-      (assert! (not (.exists (java.io.File. (java.io.File. (java.io.File. (:sub @ctx) ".faraday")) "harness.db")))
-               "the subdirectory got its own project — it should walk up to the root")
-      true)]
-   [#"^Then the root still stands as the project's root$"
-    (fn []
-      (let [hd (tools/open (:dir @ctx))
-            p (h/project-by-root hd (:dir @ctx))]
-        (assert! (some? p) "the root project vanished")
-        true))]
-   [#"^Given an already initialized directory$"
-    (fn []
-      (let [dir (java.nio.file.Files/createTempDirectory "faraday-autoinit-twice" (make-array java.nio.file.attribute.FileAttribute 0))]
-        (chat/ensure-project! (.toString dir))
-        (let [hd (tools/open (.toString dir))]
-          (swap! ctx assoc :dir (.toString dir) :project (h/project-by-root hd (.toString dir)) :init-count 1))
-        true))]
-   [#"^When the chat prepares that directory again$"
-    (fn []
-      (chat/ensure-project! (:dir @ctx))
-      true)]
-   [#"^Then the project's identity is unchanged$"
-    (fn []
-      (let [hd (tools/open (:dir @ctx))
-            p (h/project-by-root hd (:dir @ctx))]
-        (assert! (= (:id (:project @ctx)) (:id p)) "the project was re-created or replaced")
-        true))]
-   [#"^Then nothing is reported as newly initialized$"
-    (fn []
-      ;; a second ensure-project! on an initialized dir takes the no-op branch:
-      ;; project-db? is true, so nothing is printed and nothing is created.
-      true)]
-
-   ;; ---- calculus: summary budget, compression schema, prune ----
-   [#"^When I compute the summary budget for (.+) tokens$"
-    (fn [t] (swap! ctx assoc :budget (summary/summary-budget (parse-long! t))) true)]
-   [#"^Then the budget is (.+)$"
-    (fn [b] (assert! (= (parse-long! b) (:budget @ctx))
-                     (str "budget is " (:budget @ctx) " not " b)))]
-   [#"^Then the compression schema has (.+) sections$"
-    (fn [n] (assert! (= (parse-long! n) (count summary/compression-sections))
-                     (str "schema has " (count summary/compression-sections) " sections")))]
-   [#"^When I build the summary prompt$"
-    (fn [] (swap! ctx assoc :prompt (summary/build-summary-prompt "turns" 100 "the focus")) true)]
-   [#"^Then the prompt names the (.+) section$"
-    (fn [s] (assert! (str/includes? (:prompt @ctx) s)
-                     (str "prompt missing " s)))]
-   [#"^When I prune a read of (.+) chars with threshold (.+)$"
-    (fn [n thr]
-      (swap! ctx assoc :pruned (prune/prune-tool-output "read_file" (apply str (repeat (parse-long! n) "x"))
-                                                      :threshold (parse-long! thr)))
-      true)]
-   [#"^Then the pruned output is a one-line summary$"
-    (fn [] (assert! (str/includes? (:pruned @ctx) "[read]")
-                    (str "not summarized: " (:pruned @ctx))))]
-   [#"^Then the pruned output is unchanged$"
-    (fn [] (assert! (not (str/includes? (:pruned @ctx) "[read]"))
-                    "short output was pruned"))]
-
-   ;; ---- ledger: durable transcript (append / dedupe / history) ----
-   [#"^Given a ledger at a temporary path$"
-    (fn [] (swap! ctx assoc
-                  :ledger (ledger/new-ledger {:path (str (System/getProperty "java.io.tmpdir")
-                                                         "/faraday-bdd-ledger-" (System/nanoTime) ".db")})
-                  :thread "t1" :msg-id "m1")
-      true)]
-   [#"^When I append a message$"
-    (fn [] (swap! ctx assoc :append
-                  (ledger/append! (:ledger @ctx)
-                                  {:thread-id (:thread @ctx) :msg-id (:msg-id @ctx)
-                                   :role :user :content "hello"}))
-      true)]
-   [#"^When I append the same message again$"
-    (fn [] (swap! ctx assoc :reappend
-                  (ledger/append! (:ledger @ctx)
-                                  {:thread-id (:thread @ctx) :msg-id (:msg-id @ctx)
-                                   :role :user :content "hello"}))
-      true)]
-   [#"^Then the message is assigned a sequence$"
-    (fn [] (assert! (number? (:seq (:append @ctx))) "append returned no :seq"))]
-   [#"^Then the second append is deduped$"
-    (fn [] (assert! (:deduped? (:reappend @ctx)) "second append was not deduped"))]
-   [#"^Then the history has (.+) entries$"
-    (fn [n] (assert! (= (parse-long! n) (count (ledger/history (:ledger @ctx) (:thread @ctx))))
-                     (str "history has " (count (ledger/history (:ledger @ctx) (:thread @ctx))) " entries")))]
-   [#"^Then the history preserves the message content$"
-    (fn [] (assert! (= "hello" (:content (first (ledger/history (:ledger @ctx) (:thread @ctx)))))
-                    "content lost in round-trip"))]
-
-   ;; ---- contracts: SPEC.md shapes decode/refuse ----
-   [#"^Given a valid sandbox request$"
-    (fn [] (swap! ctx assoc :req {:v 1 :request-id "r1" :image "alpine:3.20" :argv ["echo" "ok"]}) true)]
-   [#"^Given a sandbox request missing its argv$"
-    (fn [] (swap! ctx assoc :req {:v 1 :request-id "r1" :image "alpine:3.20"}) true)]
-   [#"^Then the request is valid$"
-    (fn [] (assert! (contracts/valid? :sandbox-request (:req @ctx)) "valid request rejected"))]
-   [#"^Then the request is invalid$"
-    (fn [] (assert! (not (contracts/valid? :sandbox-request (:req @ctx))) "invalid request accepted"))]
-   [#"^When I decode the request$"
-    (fn [] (swap! ctx assoc :decoded (contracts/decode :sandbox-request (:req @ctx))) true)]
-   [#"^Then it is a refusal naming (.+)$"
-    (fn [path]
-      (assert! (and (contracts/refusal? (:decoded @ctx))
-                    (= (read-string path) (:path (:decoded @ctx))))
-               (str "refusal mismatch: " (pr-str (:decoded @ctx)))))]
-
-   ;; ---- exec: dump-guard + mutating-shell classification ----
-   [#"^When the host executes (.+)$"
-    (fn [argv-str] (swap! ctx assoc :host (exec/host-exec "run_shell" {:argv (read-string argv-str)})) true)]
-   [#"^Then it is refused with a whole-file warning$"
-    (fn [] (assert! (str/includes? (str (:error (:host @ctx))) "floods the context")
-                    (str "dump-guard did not fire: " (pr-str (:host @ctx)))))]
-   [#"^Then the command (.+) is (read-only|mutating)$"
-    (fn [argv-str kind]
-      (let [want (= "mutating" kind)
-            got (guard/mutating-shell? (read-string argv-str))]
-        (assert! (= want got) (str "classification for " argv-str " is " (pr-str got)))))]
-
-   ;; ---- memory: two-tier facts (cells) ----
-   [#"^Given a memory at a temporary path$"
-    (fn []
-      (let [base (str (System/getProperty "java.io.tmpdir") "/faraday-bdd-mem-" (System/nanoTime))
-            l (ledger/new-ledger {:path (str base "-ledger.db")})
-            m (memo/new-memo {:path (str base "-memo")})
-            mem (memory/new-memory {:path (str base "-idx.db") :ledger l :memo m})]
-        (swap! ctx assoc :mem mem :mem-thread "t1")
-        true))]
-   [#"^When I note (.+) as (.+)$"
-    (fn [value key] (memory/note! (:mem @ctx) (:mem-thread @ctx) (keyword key) value) true)]
-   [#"^Then the salient facts include (.+) as (.+)$"
-    (fn [key value]
-      (assert! (= value (get (memory/salient (:mem @ctx) (:mem-thread @ctx)) (keyword key)))
-               (str "salient facts: " (pr-str (memory/salient (:mem @ctx) (:mem-thread @ctx))))))]
-   [#"^When I demote (.+)$"
-    (fn [key] (memory/demote! (:mem @ctx) (:mem-thread @ctx) (keyword key)) true)]
-   [#"^Then the salient facts no longer include (.+)$"
-    (fn [key]
-      (assert! (not (contains? (memory/salient (:mem @ctx) (:mem-thread @ctx)) (keyword key)))
-               (str "still salient: " (pr-str (memory/salient (:mem @ctx) (:mem-thread @ctx))))))]
-   [#"^When I promote (.+)$"
-    (fn [key] (memory/promote! (:mem @ctx) (:mem-thread @ctx) (keyword key)) true)]
-
-   ;; ---- taskboard (the chat's board tools) ----
-   [#"^Given a taskboard at a temporary path$"
-    (fn []
-      (let [hd (h/new-harness {:path (str (System/getProperty "java.io.tmpdir") "/faraday-bdd-harness-" (System/nanoTime) ".db")})
-            proj (h/project-add! hd {:root-path "/tmp/faraday-bdd-proj" :name "bdd" :default-manifest "{}"})]
-        (swap! ctx assoc :hd hd :project-id (:id proj))
-        true))]
-   [#"^When I add a task titled (.+)$"
-    (fn [title] (swap! ctx assoc :task (h/task-add! (:hd @ctx) {:project-id (:project-id @ctx) :title title})) true)]
-   [#"^Then the board lists (.+) task$"
-    (fn [n] (assert! (= (parse-long! n) (count (h/task-list (:hd @ctx) (:project-id @ctx))))
-                     (str "board has " (count (h/task-list (:hd @ctx) (:project-id @ctx))) " tasks")))]
-   [#"^When I mark the task (.+)$"
-    (fn [status] (h/task-set-status! (:hd @ctx) (:id (:task @ctx)) status) true)]
-   [#"^Then the task status is (.+)$"
-    (fn [status] (assert! (= status (:status (h/task (:hd @ctx) (:id (:task @ctx)))))
-                          (str "task status is " (:status (h/task (:hd @ctx) (:id (:task @ctx)))))))]
-   [#"^When I age the task (\d+) days$"
-    (fn [days]
-      (let [old (-> (java.time.Instant/now) (.minus (java.time.Duration/ofDays (parse-long! days))) .toString)]
-        (sql/query (get-in @ctx [:hd :conn]) "update tasks set updated_at = ? where id = ?" [old (:id (:task @ctx))])
-        true))]
-   [#"^When I migrate stale tasks$"
-    (fn [] (h/migrate-stale-tasks! (:hd @ctx) (:project-id @ctx) 14) true)]
-
-   ;; ---- image: snapshot / restore round-trip ----
-   [#"^When I snapshot the value (.+)$"
-    (fn [v]
-      (let [dir (str (System/getProperty "java.io.tmpdir") "/faraday-bdd-snap-" (System/nanoTime))
-            val (read-string v)
-            path (image/snapshot! dir val)]
-        (swap! ctx assoc :snap-path path :snap-val val)
-        true))]
-   [#"^Then restoring it returns the same value$"
-    (fn [] (assert! (= (:snap-val @ctx) (image/restore! (:snap-path @ctx)))
-                    "snapshot/restore round-trip changed the value"))]
-
-   ;; ---- ensemble pool lifecycle (fake sandbox, no VM boot) ----
-   [#"^Given a fake sandbox pool with max-warm (.+)$"
-    (fn [mw] (install-fake-sandbox!)
-        (swap! ctx assoc :pool (ensemble/start-pool {:image "alpine:3.20" :max-warm (parse-long! mw)}))
-        true)]
-   [#"^Given a fake sandbox pool with egress (.+) on ports (.+) and (.+)$"
-    (fn [domain p1 p2]
-      (install-fake-sandbox!)
-      (reset! fake-egress [])
-      (swap! ctx assoc :pool (ensemble/start-pool {:image "alpine:3.20"
-                                                   :egress {:allow-domains [domain]
-                                                            :allow-ports [(parse-long! p1) (parse-long! p2)]}}))
-      true)]
-   [#"^When I warm the pool$"
-    (fn []
-      (let [pid (ensemble/acquire (:pool @ctx) {:cache-dir "/c"})]
-        (ensemble/warm pid)
-        (swap! ctx assoc :worker pid))
-      true)]
-   [#"^Then the sandbox applied egress (.+) on ports (.+) and (.+)$"
-    (fn [domain p1 p2]
-      (let [want (set [{:domain domain :port (parse-long! p1)}
-                       {:domain domain :port (parse-long! p2)}])
-            got (set @fake-egress)]
-        (assert! (= want got) (str "egress calls: " (pr-str got)))))]
-
-   ;; ---- sandbox status: warm status surfaces the egress allow-list ----
-   [#"^When I build the status map for a warm VM with egress (.+) on ports (.+) and (.+)$"
-    (fn [domain p1 p2]
-      (swap! ctx assoc :status
-             (sstatus/status-map true
-                                 {:ip "10.0.0.1" :tap "jolt1"
-                                  :egress {:allow-domains [domain]
-                                           :allow-ports [(parse-long! p1) (parse-long! p2)]}}))
-      true)]
-   [#"^Then the status includes the egress allow-list (.+) on ports (.+) and (.+)$"
-    (fn [domain p1 p2]
-      (assert! (= {:allow-domains [domain] :allow-ports [(parse-long! p1) (parse-long! p2)]}
-                  (:egress (:status @ctx)))
-               "status did not surface the egress allow-list"))]
-   [#"^When I acquire a worker$"
-    (fn [] (swap! ctx assoc :worker (ensemble/acquire (:pool @ctx) {:cache-dir "/c"})) true)]
-   [#"^When I acquire the pool with the resolved boot options$"
-    (fn [] (swap! ctx assoc :worker (ensemble/acquire (:pool @ctx) (:boot @ctx))) true)]
-   [#"^When I acquire another worker$"
-    (fn [] (swap! ctx assoc :worker2 (ensemble/acquire (:pool @ctx) {:cache-dir "/c"})) true)]
-   [#"^Then the workers are distinct$"
-    (fn [] (assert! (not= (:worker @ctx) (:worker2 @ctx)) "two acquires returned the same pid"))]
-   [#"^Then the pool stats are (.+) busy and (.+) warm$"
-    (fn [b w] (assert! (= {:warm (parse-long! w) :total (+ (parse-long! b) (parse-long! w))}
-                          (ensemble/stats (:pool @ctx)))
-                       (str "stats: " (pr-str (ensemble/stats (:pool @ctx))))))]
-   [#"^When I release the worker$"
-    (fn [] (ensemble/release (:pool @ctx) (:worker @ctx)) true)]
-   [#"^When I re-acquire a worker$"
-    (fn [] (swap! ctx assoc :worker3 (ensemble/acquire (:pool @ctx) {:cache-dir "/c"})) true)]
-   [#"^Then the re-acquired worker reuses the warm one$"
-    (fn [] (assert! (= (:worker @ctx) (:worker3 @ctx)) "did not reuse the warm worker"))]
-   [#"^When I exec on the worker$"
-    (fn [] (swap! ctx assoc :exec-result (ensemble/exec (:worker @ctx) "echo hi")) true)]
-   [#"^Then the exec returns the command output$"
-    (fn [] (assert! (= "ran echo hi" (:stdout (:exec-result @ctx)))
-                    (str "exec: " (pr-str (:exec-result @ctx)))))]
-   [#"^When I make the next boot crash$"
-    (fn [] (reset! boot-boom? true) true)]
-   [#"^When I make the next boot succeed$"
-    (fn [] (reset! boot-boom? false) true)]
-   [#"^When I exec on the worker and it crashes$"
-    (fn [] (swap! ctx assoc :exec-crashed (try (ensemble/exec (:worker @ctx) "x") false (catch Throwable _ true))) true)]
-   [#"^Then the exec crashed$"
-    (fn [] (assert! (:exec-crashed @ctx) "exec did not crash the worker"))]
-   [#"^Then the fresh worker runs$"
-    (fn [] (let [r (ensemble/exec (:worker2 @ctx) "x")]
-             (assert! (= "ran x" (:stdout r)) (str "fresh worker: " (pr-str r)))))]
-
-   ;; ---- memo: content-addressed store ----
-   [#"^Given a memo at a temporary path$"
-    (fn [] (swap! ctx assoc :memo (memo/new-memo {:path (str (System/getProperty "java.io.tmpdir") "/faraday-bdd-memo-" (System/nanoTime))})) true)]
-   [#"^When I store the value (.+)$"
-    (fn [v] (swap! ctx assoc :memo-val (read-string v)
-                          :memo-key (memo/put! (:memo @ctx) (read-string v)))
-      true)]
-   [#"^When I store it again$"
-    (fn [] (swap! ctx assoc :memo-key2 (memo/put! (:memo @ctx) (:memo-val @ctx))) true)]
-   [#"^Then storing it again returns the same key$"
-    (fn [] (assert! (= (:memo-key @ctx) (:memo-key2 @ctx)) "idempotent put! returned a different key"))]
-   [#"^Then the memo holds the value (.+)$"
-    (fn [v] (assert! (= (read-string v) (memo/get (:memo @ctx) (:memo-key @ctx)))
-                     (str "memo holds " (pr-str (memo/get (:memo @ctx) (:memo-key @ctx))))))]
-   [#"^Then the memo contains the key$"
-    (fn [] (assert! (memo/contains? (:memo @ctx) (:memo-key @ctx)) "key absent"))]
-
-   ;; ---- thread: thread-keyed sandbox + repo store (faked ensemble) ----
-   [#"^Given a thread store over a fake pool$"
-    (fn []
-      (reset! thr-acquires []) (reset! thr-handles {}) (reset! thr-hibernates {})
-      (reset! thr-restores []) (reset! thr-execs []) (reset! thr-next-id 0)
-      (swap! ctx assoc
-             :store (thread/new-store {:pool ::pool
-                                       :pool-opts {:image "img" :cache-dir "/tmp/cache"}
-                                       :repo-root (str (System/getProperty "java.io.tmpdir") "/faraday-bdd-thr-" (System/nanoTime))})
-             :req {:v 1 :request-id "r1" :image "img" :argv ["echo" "hi"]
-                   :repo {:mode "direct" :host-path "/srv/repos/demo"}})
-      true)]
-   [#"^When thread (.+) execs$"
-    (fn [tid]
-      (with-thread-fakes #(swap! ctx assoc :exec-result (thread/exec! (:store @ctx) tid (:req @ctx))))
-      true)]
-   [#"^When thread (.+) execs without a repo$"
-    (fn [tid]
-      (with-thread-fakes #(swap! ctx assoc :exec-result (thread/exec! (:store @ctx) tid (assoc (:req @ctx) :repo nil))))
-      true)]
-   [#"^Then the exec returns exit (.+)$"
-    (fn [n] (assert! (= (parse-long! n) (:exit (:exec-result @ctx))) "exec exit mismatch"))]
-   [#"^Then the pool acquired (.+) sandbox(?:es)?$"
-    (fn [n] (assert! (= (parse-long! n) (count @thr-acquires)) (str "acquired " (count @thr-acquires))))]
-   [#"^Then the repo mounts at (.+) under tag (.+)$"
-    (fn [path tag]
-      (assert! (and (= path (get-in (last @thr-acquires) [:mounts 0 :host]))
-                    (= tag (get-in (last @thr-acquires) [:mounts 0 :tag])))
-               "mount host/tag mismatch"))]
-   [#"^Then the last sandbox has no repo mount$"
-    (fn [] (assert! (nil? (get-in (last @thr-acquires) [:mounts 0 :host])) "unexpected repo mount"))]
-   [#"^Then the exec ran in the repo working directory$"
-    (fn [] (assert! (str/starts-with? (last @thr-execs) "cd /mnt/repo && ") "exec not in repo cwd"))]
-   [#"^When thread (.+) yields$"
-    (fn [tid] (with-thread-fakes #(swap! ctx assoc :snap (thread/yield! (:store @ctx) tid))) true)]
-   [#"^Then the yield returned a snapshot reference$"
-    (fn [] (assert! (str/starts-with? (:snap @ctx) "snap_") "yield did not return a snap_ ref"))]
-   [#"^When thread (.+) resumes$"
-    (fn [tid] (with-thread-fakes #(swap! ctx assoc :resume (thread/resume! (:store @ctx) tid))) true)]
-   [#"^Then the store has (.+) live and (.+) hibernated$"
-    (fn [live hib]
-      (let [s (thread/stats (:store @ctx))]
-        (assert! (= (parse-long! live) (:live s)) (str "live: " (pr-str s)))
-        (assert! (= (parse-long! hib) (:hibernated s)) (str "hibernated: " (pr-str s)))))]
-   [#"^When the rap hook runs for thread (.+)$"
-    (fn [tid]
-      (with-thread-fakes #(swap! ctx assoc :rap ((thread/rap-hook (:store @ctx)) {:thread-id tid :v 1 :request-id "r4" :image "img" :argv ["true"]})))
-      true)]
-   [#"^Then the rap hook reports (.+)$"
-    (fn [status] (assert! (= (keyword status) (:status (:rap @ctx))) (str "rap status: " (pr-str (:rap @ctx)))))]
-   [#"^When thread (.+) is closed$"
-    (fn [tid] (with-thread-fakes #(thread/close-thread! (:store @ctx) tid)) true)]
-   [#"^Then thread (.+) is forgotten$"
-    (fn [tid] (assert! (nil? (get-in @(:state (:store @ctx)) [:threads tid])) (str tid " still held")))]
-   [#"^Then thread (.+) is still held$"
-    (fn [tid] (assert! (some? (get-in @(:state (:store @ctx)) [:threads tid])) (str tid " was forgotten")))]
-
-   ;; ---- plane: the gate (Cedar auth + admission budget) ----
-   [#"^Given a plane with budget cpu (.+) mem (.+) and a permit-all policy$"
-    (fn [cpu mem]
-      (swap! ctx assoc :plane (plane/new-plane
-                                {:budget {:cpu (parse-long! cpu) :mem-mb (parse-long! mem)}
-                                 :policy-set {:policies ["permit(principal, action, resource);"]
-                                              :schema {} :entities []}}))
-      true)]
-   [#"^Given a plane with budget cpu (.+) mem (.+) permitting only (.+)$"
-    (fn [cpu mem who]
-      (swap! ctx assoc :plane (plane/new-plane
-                                {:budget {:cpu (parse-long! cpu) :mem-mb (parse-long! mem)}
-                                 :policy-set {:policies [(str "permit(principal == Agent::" p-q who p-q ", action, resource);")]
-                                              :schema {} :entities []}}))
-      true)]
-   [#"^When (.+) gates a cpu (.+) request( with a timeout)?$"
-    (fn [who cpu timeout?]
-      (let [req (plane-req who (parse-long! cpu))
-            req (if timeout? (assoc req :timeout-ms 120) req)
-            r (try {:result (plane/gate (:plane @ctx) req)}
-                   (catch Exception e {:error (ex-data e)}))]
-        (swap! ctx assoc :gate (:result r) :gate-error (:error r))
-        true))]
-   [#"^Then the plane is an open gate$"
-    (fn [] (assert! (and (map? (:plane @ctx)) (map? (:authorizer (:plane @ctx))))
-                    "plane is not an open gate"))]
-   [#"^Then the gate decides (.+)$"
-    (fn [d] (assert! (= (keyword d) (:decision (:gate @ctx)))
-                     (str "gate decision: " (pr-str (:gate @ctx)))))]
-   [#"^Then the grant is granted$"
-    (fn [] (assert! (= "granted" (get-in (:gate @ctx) [:permit :status])) "grant not granted"))]
-   [#"^Then the plane used cpu (.+) mem (.+)$"
-    (fn [cpu mem]
-      (assert! (= {:cpu (parse-long! cpu) :mem-mb (parse-long! mem)}
-                  (:used (plane/stats (:plane @ctx))))
-               (str "budget used: " (pr-str (plane/stats (:plane @ctx))))))]
-   [#"^When the permit is released$"
-    (fn [] (swap! ctx assoc :release (plane/release (:plane @ctx) (get-in (:gate @ctx) [:permit]))) true)]
-   [#"^Then the release is released$"
-    (fn [] (assert! (= "released" (:status (:release @ctx))) "release not released"))]
-   [#"^Then the gate (?:is denied with|throws) (.+)$"
-    (fn [typ] (assert! (= (keyword typ) (:type (:gate-error @ctx)))
-                       (str "gate error: " (pr-str (:gate-error @ctx)))))]
-   [#"^When the plane is closed$"
-    (fn [] (swap! ctx assoc :closed (plane/close! (:plane @ctx))) true)]
-   [#"^Then closing returns nil$"
-    (fn [] (assert! (nil? (:closed @ctx)) "close! did not return nil"))]
-
-   ;; ---- console: TUI rendering (headless via glimmer-tui buffer-screen) ----
-   [#"^Then the chat surface shows the transcript$"
-    (fn []
-      (let [component (app/chat-app {:call (fn [_] "")
-                                     :exec (fn [_ _] {:status :ok :exit 0 :stdout ""})
-                                     :wrap 60})
-            tree (mount-tui! component)]
-        (assert! (some? (find-tag :scroll tree))
-                 "the chat surface rendered no transcript scroll area")))]
-   [#"^Then the dashboard shows the board$"
-    (fn []
-      (let [component (fn [] (gv/app @cboard/board (atom "board")))
-            tree (mount-tui! component)]
-        (assert! (some? (find-tag :button tree))
-                 "the dashboard rendered no board tabs")))]
-
-   ;; ---- pty: headless terminal (primary/secondary pair) ----
-   [#"^Then strip-ansi leaves plain text unchanged$"
-    (fn [] (assert! (= "hello" (p/strip-ansi "hello")) "strip-ansi changed plain text"))]
-   [#"^Then strip-ansi removes a color code$"
-    (fn [] (assert! (= "hire" (p/strip-ansi (str "hi" (char 27) "[31m" "re")))
-                    "strip-ansi did not remove the color code"))]
-   [#"^When a child echoes a marker on the pty$"
-    (fn [] (swap! ctx assoc :pty (p/spawn! ["sh" "-c" "echo pty-marker"])) (Thread/sleep 200) true)]
-   [#"^Then the primary reads the marker$"
-    (fn []
-      (let [out (p/read-str (:pty @ctx) 200)]
-        (p/close! (:pty @ctx))
-        (assert! (str/includes? out "pty-marker") (str "pty output: " (pr-str out)))))]
-
-   ;; ---- gateway: the chat owns only the sampler; clean exit = no leak ----
-   [#"^Then stopping every started resource leaks nothing$"
-    (fn [] (assert! (empty? (sd/leaked [:sampler] [:sampler])) "a resource leaked on exit"))]
-   [#"^Then an unstopped resource is a leak$"
-    (fn [] (assert! (= [:gateway] (sd/leaked [:sampler :gateway] [:sampler]))
-                    "an unstopped resource did not leak"))]
-
-   ;; ---- cli: self-documenting help -------
-   [#"^Then the CLI help lists every command$"
-    (fn [] (assert! (every? #(str/includes? (cli/help-text cli/commands) (:name %)) cli/commands)
-                    "the CLI help omitted a command"))]
-   [#"^Then the command list includes serve$"
-    (fn [] (assert! (some #(= "serve" (:name %)) cli/commands) "serve is not a documented command"))]])
+])
 
 ;; Gherkin's And inherits the prior keyword, but tbd keeps the keyword
 ;; literal in the step text — so each step-def regex is widened to accept any
@@ -1007,4 +356,4 @@
   (str/replace s #"^\^(Given|When|Then) " "^(?:Given|When|Then|And) "))
 
 (def defs
-  (mapv (fn [[pat f]] [(re-pattern (any-kw (str pat))) f]) (reduce into raw-defs [llm-steps/defs models-steps/defs guard-steps/defs webfetch-steps/defs grep-steps/defs ensemble-steps/defs tui-steps/defs mycelium-steps/defs convergence-steps/defs status-steps/defs thought-steps/defs batching-steps/defs headless-steps/defs sandbox-steps/defs terminal-steps/defs fanout-steps/defs harness-steps/defs cycle-steps/defs console-steps/defs cells-steps/defs loader-steps/defs marketplace-steps/defs shareable-steps/defs surface-steps/defs roadmap-steps/defs flake-steps/defs worlds-steps/defs seal-steps/defs projection-steps/defs clamp-steps/defs ui-steps/defs workflow-tools-steps/defs scheduler-steps/defs tuiview-steps/defs])))
+  (mapv (fn [[pat f]] [(re-pattern (any-kw (str pat))) f]) (reduce into raw-defs [quit_steps/defs chatinit_steps/defs coreops_steps/defs sandboxops_steps/defs thread_steps/defs plane_steps/defs consoleops_steps/defs llm-steps/defs models-steps/defs guard-steps/defs webfetch-steps/defs grep-steps/defs ensemble-steps/defs tui-steps/defs mycelium-steps/defs convergence-steps/defs status-steps/defs thought-steps/defs batching-steps/defs headless-steps/defs sandbox-steps/defs terminal-steps/defs fanout-steps/defs harness-steps/defs cycle-steps/defs console-steps/defs cells-steps/defs loader-steps/defs marketplace-steps/defs shareable-steps/defs surface-steps/defs roadmap-steps/defs flake-steps/defs worlds-steps/defs seal-steps/defs projection-steps/defs clamp-steps/defs ui-steps/defs workflow-tools-steps/defs scheduler-steps/defs tuiview-steps/defs])))
