@@ -56,10 +56,8 @@
         {:local/root "../../glimmer"}
 
         racklr-dev/glimmer-tui
-        ;; local root, not the git pin: the selection wash lives in glimmer-tui
-        ;; (core.clj's :selection-spans ctx + render.clj's wash pass), and a
-        ;; git sha resolves an old checkout from gitlibs that has no such API.
-        ;; Repoint to the git pin once the wash is committed and pushed.
+        ;; git pin: the selection wash (core.clj's :selection-spans ctx +
+        ;; render.clj's wash pass) shipped in 410027a on racklr-dev's main.
         {:git/url "https://github.com/racklr-dev/glimmer-tui" :git/sha "410027a384d927d011e23bbeeb12bd05c6e1ab07"}
 
         racklr-dev/graph-viz
