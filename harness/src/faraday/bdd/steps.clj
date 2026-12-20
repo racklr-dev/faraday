@@ -42,6 +42,7 @@
             [faraday.harness.shutdown :as sd]
             [faraday.harness.cli :as cli]
             [tbd :as g]
+            [faraday.bdd.fakes :as fakes :refer [ctx install-fake-sandbox! with-thread-fakes boot-boom? fake-egress thr-acquires thr-handles thr-hibernates thr-restores thr-execs thr-next-id thr-fake-acquire thr-fake-release thr-fake-hibernate thr-fake-restore thr-fake-exec]]
             [jolt.sandbox :as sb]
             [jolt.sandbox.status :as sstatus]
             [faraday.harness.app :as app]
@@ -86,62 +87,6 @@
 
 (def pending! g/pending!)
 (def assert! g/assert!)
-
-(defonce ^:private ctx (atom {}))
-
-(defonce ^:private fakes-installed? (atom false))
-
-(defonce ^:private boot-boom? (atom false))
-
-(defonce ^:private fake-egress (atom []))
-
-(defn- install-fake-sandbox!
-  "Swap jolt.sandbox/* for in-memory fakes so the OTP pool lifecycle is spec-able
-  without booting a VM. Idempotent for the (sequential, short-lived) spec
-  process; the real boot is covered by the sandbox e2e tests, mirroring
-  hyperjay's fake-warp split. make-sandbox throws while boot-boom? is set, so a
-  crash-isolation scenario can kill a worker mid-boot."
-  []
-  (when-not @fakes-installed?
-    (alter-var-root #'sb/make-sandbox
-                    (constantly (fn [opts] (if @boot-boom? (throw (ex-info "boot died" {})) {:fake true :opts opts}))))
-    (alter-var-root #'sb/warm! (constantly (fn [h] :warm)))
-    (alter-var-root #'sb/exec (constantly (fn [h cmd & _] {:stdout (str "ran " cmd) :stderr "" :exit 0})))
-    (alter-var-root #'sb/status (constantly (fn [h] {:warm? true :ip "10.0.0.1" :tap "jolt1"})))
-    (alter-var-root #'sb/add-egress! (constantly (fn [h req] (swap! fake-egress conj req) req)))
-    (alter-var-root #'sb/close! (constantly (fn [h] :closed)))
-    (reset! fakes-installed? true)))
-
-;; ---- thread fakes: faraday.ensemble redefined per-step (with-redefs) so the
-;; thread store is spec-able without KVM. Scoped per step, so ensemble.feature
-;; scenarios (which call the real ensemble/*) are unaffected.
-(def ^:private thr-acquires (atom []))
-(def ^:private thr-handles (atom {}))
-(def ^:private thr-hibernates (atom {}))
-(def ^:private thr-restores (atom []))
-(def ^:private thr-execs (atom []))
-(def ^:private thr-next-id (atom 0))
-
-(defn- thr-fake-acquire [_ boot-opts]
-  (let [id (str "h" (swap! thr-next-id inc))]
-    (swap! thr-acquires conj boot-opts)
-    (swap! thr-handles assoc id id)
-    id))
-(defn- thr-fake-release [_ pid] :released)
-(defn- thr-fake-hibernate [_ pid]
-  (let [snap (str "snap_" pid)] (swap! thr-hibernates assoc snap pid) snap))
-(defn- thr-fake-restore [_ snap]
-  (swap! thr-restores conj snap) (get @thr-hibernates snap))
-(defn- thr-fake-exec [_ cmd & _]
-  (swap! thr-execs conj cmd) {:exit 0 :stdout "ok" :stderr ""})
-
-(defn- with-thread-fakes [f]
-  (with-redefs [ensemble/acquire thr-fake-acquire
-                ensemble/release thr-fake-release
-                ensemble/hibernate thr-fake-hibernate
-                ensemble/restore thr-fake-restore
-                ensemble/exec thr-fake-exec]
-    (f)))
 
 (def ^:private p-q (str (char 34)))
 
