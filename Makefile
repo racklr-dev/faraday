@@ -17,7 +17,7 @@ LIBDIR ?= $(HOME)/.local/lib
 JOLT_CEDAR_DIR ?= $(HOME)/projects/jolt/jolt-cedar
 CEDAR_SO := native/libcedar_policy.so
 
-.PHONY: all cedar crashlog libkrun libkrun-fork sudoers install uninstall spec check triangulate test ci deps clean kondo
+.PHONY: all cedar crashlog libkrun libkrun-fork sudoers install uninstall spec check triangulate test ci deps clean kondo docs
 
 # Default: nothing to build (faraday is source-run via jolt), so `make` just
 # verifies the CLI launcher is in place and shows the targets.
@@ -214,6 +214,12 @@ test: kondo
 	cd harness && $(JOLT) run test/faraday/theme_picker_test.clj
 	cd harness && $(JOLT) run test/faraday/theme_picker_integration_test.clj
 	cd mycelium && $(JOLT) run test/faraday/mycelium_gate_test.clj
+
+# Generate docs/behaviours.md: one mermaid behaviour flowchart per
+# @covered-by-writ Gherkin feature, plus the writ behaviour graph of any spec
+# that defines one. Automatic from spec/ — rerun whenever features change.
+docs:
+	cd harness && $(JOLT) run -m faraday.harness.behaviour-docs ../spec ../docs/behaviours.md
 
 # Full gate: lint, then unit tests, then the spec, then the writ laws.
 ci: test spec check
