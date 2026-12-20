@@ -416,7 +416,7 @@
                            :max-tokens (or max-tokens 600)})]
         (when (:handler proj)
           (activate! (assoc proj :id (str (or label "task") ":" key))))
-        (cond-> request
-          (:messages proj) (assoc :messages (:messages proj))
-          (:tools proj) (assoc :tools (wire-tools (:tools proj)))
-          true (assoc :projection-provenance (:provenance proj)))))))
+        (-> request
+            (assoc :messages (:messages proj))
+            (assoc :tools (wire-tools (:tools proj)))
+            (assoc :projection-provenance (:provenance proj)))))))
