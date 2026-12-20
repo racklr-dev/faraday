@@ -49,6 +49,21 @@
 (defn- ok [s] {:status :ok :exit 0 :stdout (str s) :stderr ""})
 (defn- err [s] {:status :error :exit 1 :stdout "" :stderr (str s) :error (str s)})
 
+(defn- projection-tool-dispatch
+  "Dispatch a tool backed by the active context projection. handler-key selects
+  the closure on the projection record (:handler for read_page, :edit-handler
+  for context_edit); tool-name labels the no-projection error. Both projection
+  tools share this shape — run the handler, fold in :next-page, or explain the
+  missing projection."
+  [handler-key tool-name args]
+  (let [p (projection/current)]
+    (if-let [h (handler-key p)]
+      (let [r (h args)]
+        (ok (str (:content r)
+                  (when-let [np (:next-page r)]
+                    (str "\n\nnext-page: " np)))))
+      (err (str tool-name ": no active projection — run the task with :projection :paginate")))))
+
 (def ^:private tool-result-limit-atom
   "The live tool-result ceiling (characters), settable from config
   (:tool-result-limit) at chat setup. Defaults to clamp/default-limit so entry
@@ -217,30 +232,10 @@
             hs (h/resolve-hooks hd (:id p) (or (:rel-path args) ""))]
         (ok (pr-str (select-keys hs [:scope :hooks-vector]))))
 
-      "read_page"
-      ;; the active projection's read_page handler (a closure over the
-      ;; ephemeral pages + memo): page / batch / section / memo-span forms.
-      ;; The ledger is never read here — the memo is the recovery index and
-      ;; the pages are ephemeral (recomputable from the ledger).
-      (let [p (projection/current)]
-        (if-let [h (:handler p)]
-          (let [r (h args)]
-            (ok (str (:content r)
-                     (when-let [np (:next-page r)]
-                       (str "\n\nnext-page: " np)))))
-          (err "read_page: no active projection — run the task with :projection :paginate")))
-
-      "context_edit"
-      ;; the active projection's context_edit handler (a closure over the
-      ;; pages + the shared drop-state atom): drop / keep / recall / list.
-      ;; The ledger is never touched; drops are lossless (recall verbatim).
-      (let [p (projection/current)]
-        (if-let [h (:edit-handler p)]
-          (let [r (h args)]
-            (ok (str (:content r)
-                     (when-let [np (:next-page r)]
-                       (str "\n\nnext-page: " np)))))
-          (err "context_edit: no active projection — run the task with :projection :paginate")))
+      ;; read_page + context_edit are both projection-backed: dispatch through
+      ;; the shared helper (handler-key picks :handler vs :edit-handler).
+      "read_page" (projection-tool-dispatch :handler "read_page" args)
+      "context_edit" (projection-tool-dispatch :edit-handler "context_edit" args)
 
       (err (str "unknown tool " (pr-str name))))
     (catch Exception e
@@ -640,22 +635,12 @@
     :desc "run a mycelium workflow: an EDN manifest {:cells {ref cell-id} :pipeline [ref..]} over :input data, invoking each cell's handler in pipeline order (first ref must be :start)"
     :args "{:manifest {:cells {:start :some/cell} :pipeline [:start]} :input {:x 1}}"
     :parameters (req {:manifest {:type "object"} :input {:type "object"}} ["manifest"])}
-   {:name "read_page"
-    :desc "read one page of the active context projection (page 0 = TOC) — works only while a :projection :paginate run is active"
-    :args "{:page 3} | {:page 3 :batch 3} | {:section \"Security\"} | {:memo \"<key>\" :offset 0 :len 512}"
-    :parameters (obj {:page {:type "integer"}
-                      :batch {:type "integer"}
-                      :section {:type "string"}
-                      :memo {:type "string"}
-                      :offset {:type "integer"}
-                      :len {:type "integer"}})}
-
-   {:name "context_edit"
-    :desc "edit the active context projection's working set (needs :projection :paginate): {:op \"drop\" :pages [2 3]} removes settled pages, {:op \"keep\" :pages [...] } keeps only the listed pages, {:op \"recall\" :pages [...] } returns dropped pages verbatim, {:op \"list\"} shows active vs dropped"
-    :args "{\"op\": \"drop\", \"pages\": [2,3]} | {:op \"keep\" :pages [0 1]} | {:op \"recall\" :pages [2]} | {:op \"list\"}"
-    :parameters (obj {:op {:type "string"}
-                      :page {:type "integer"}
-                      :pages {:type "array" :items {:type "integer"}}})}])
+   ;; read_page + context_edit are single-sourced from faraday.agent.projection
+   ;; (the owner of the wire specs the model sees); the catalog entries here
+   ;; reference those same constants so the two can't drift. The merged desc
+   ;; keeps the paginate precondition AND the form examples.
+   (assoc projection/read-page-tool-spec :desc "read one page of the active context projection (page 0 = TOC) — works only while a :projection :paginate run is active: {:page n}, {:page n :batch k}, {:section \"Title\"}, or {:memo key :offset 0 :len 512} for a raw ledger span")
+   (assoc projection/context-edit-tool-spec :desc "edit the active context projection's working set (needs :projection :paginate): {:op \"drop\" :pages [2 3]} removes settled pages, {:op \"keep\" :pages [...] } keeps only the listed pages, {:op \"recall\" :pages [...] } returns dropped pages verbatim, {:op \"list\"} shows active vs dropped")])
 
 (defn skill-tool-specs
   "The loaded skill tools as tool-spec maps (name/desc/args/parameters)."
