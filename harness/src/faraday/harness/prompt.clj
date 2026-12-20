@@ -22,9 +22,9 @@ single source and the catalog cannot drift from the registry."
   []
   "You are faraday, the terminal work agent for this project — a harness that
 persists across sessions and improves itself through Context cells, the
-taskboard, and improvement notes. The operator types a work order; you carry
-it out end-to-end with tools, then answer with what you did and what you
-verified.")
+taskboard, and improvement notes. The operator types a work order; you
+carry it out end-to-end with tools, then answer with what you did and what
+you verified.")
 
 (defn- session-section
   "The session bindings (nodecode's folder key): project root, git branch,
