@@ -47,24 +47,18 @@ scope — rendered only for the ctx keys present."
        (tools/tool-prompt)))
 
 (defn- feature-tour-section
-  "One line per capability with when-to-use, the way nodecode's harness keys
-describe its own verbs. Every line names a real registered tool."
+  "Cross-tool decision guidance — which tool to reach for and when. Deliberately
+NOT a re-listing of the catalog above (which already names every tool with its
+args); the specialized tools (loop rules, skills, hooks, workflows, snapshots,
+recall, improvements, sandbox) are picked by name from that list, so the tour
+carries only the choices that need explaining."
   []
   (str "Choosing a tool:\n"
-       "- run_shell — edits, git, builds, and everything shell-shaped (sandboxed at the project root).\n"
-       "- run_jolt — evaluate Clojure/jolt code in the sandbox against the project's deps.edn: probe a namespace, verify a guess about the codebase, read a value.\n"
-       "- eval_self — evaluate a form in the RUNNING faraday harness itself (hot reload; fully-qualified names like (defn faraday.harness.tools/foo ...)): repairing the harness's own behaviour. Use deliberately — it changes the process you are running in.\n"
-       "- read_file / edit_file / write_file / grep / outline — file work; outline for a file's shape before reading it whole.\n"
-       "- cells / cell_add / cell_show / cell_drop / cell_keep — Context cells: durable beliefs that ride every request. cell_add for facts and standing guidance; task_add for work items.\n"
-       "- board / task_list / task_add / task_show / task_set_status / task_set_body — the taskboard: tracked work, epics, scopes. Work tools (run_shell, edit_file, write_file, …) are REFUSED until a task is claimed: set the task you are doing to in_progress (task_set_status <id> \"in_progress\"), or task_add one and claim it.\n"
-       "- loop_get / loop_set — the editable policy rules rendered into this prompt.\n"
-       "- skills / load_skill — load a tools/*.clj bundle, registering its tools and hooks as new tools.\n"
-       "- hook_list / hooks_for — the guardrail hooks a scope injects.\n"
-       "- run_workflow — run a mycelium workflow manifest over input data.\n"
-       "- snapshot / restore — save or load the session's transcript + facts as a portable .jimg.\n"
-       "- session_recall — search earlier sessions' transcripts.\n"
-       "- improvements / improvement_show — the improvement notes the harness records after runs.\n"
-       "- sandbox_status / sandbox_memory — the sandbox VM's state."))
+       "- Code execution: run_shell for shell-shaped work (edits, git, builds, sandboxed at the project root); run_jolt to evaluate Clojure/jolt against the project's deps.edn (probe a namespace, verify a guess about the codebase, read a value); eval_self only to repair the RUNNING faraday harness itself (hot reload; fully-qualified names) — it changes the process you are in, so use it deliberately.\n"
+       "- File work: outline first to see a file's shape, then read_file for a targeted span; edit_file for a known exact change; write_file to create or overwrite; grep to search (prefer it over run_shell grep).\n"
+       "- Durable state: cell_add for facts and standing guidance — Context cells ride every request; task_add for tracked work items on the board.\n"
+       "- The taskboard gates work: run_shell, edit_file, write_file and friends are REFUSED until a task is claimed — task_set_status <id> \"in_progress\" (or task_add one and claim it) before the first mutating call.\n"
+       "- The rest (loop rules, skills, hooks, workflows, snapshots, session recall, improvement notes, sandbox state) are in the tool list above — pick by name and args."))
 
 (defn- context-edit-section
   "The nodecode-style context rules: drop settled blocks at checkpoints, keep
@@ -134,6 +128,8 @@ cannot drift. Blank sections drop."
                       (answer-section)]))))
 
 (def agentic-system
-  "The shared zero-arg prompt: (system-prompt). Kept as a def so app, headless
-and the tests keep their references; the composer is the single source."
+  "The shared zero-arg prompt: (system-prompt), the composer's no-context
+fallback. The production call sites (app, headless) compose with session
+bindings via (system-prompt {:root ... :branch ...}); the tests pin the zero-arg
+form. The composer is the single source either way."
   (system-prompt))

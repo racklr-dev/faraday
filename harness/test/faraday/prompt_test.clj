@@ -42,6 +42,16 @@
                    (str/includes? s "- scope: src"))))
 (check-true "no Session section without ctx"
             (not (str/includes? prompt/agentic-system "Session:")))
+(check-true "root-only composition renders Session with no branch line (headless wiring)"
+            (let [s (prompt/system-prompt {:root "/proj"})]
+              (and (str/includes? s "Session:")
+                   (str/includes? s "- project root: /proj")
+                   (not (str/includes? s "- git branch:")))))
+(check-true "root+branch composition renders both (app wiring)"
+            (let [s (prompt/system-prompt {:root "/proj" :branch "main"})]
+              (and (str/includes? s "- project root: /proj")
+                   (str/includes? s "- git branch: main")
+                   (not (str/includes? s "- scope:")))))
 
 ;; -- catalog comes from the live registry -------------------------------------
 (doseq [{:keys [name]} (tools/all-tool-specs)]

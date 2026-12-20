@@ -476,7 +476,7 @@
                                      (catch Exception _ nil)))
                           uncommitted (bootstrap/git-uncommitted-lines cwd)]
                       (system-with-context
-                       (or (:system opts) prompt/agentic-system)
+                       (or (:system opts) (prompt/system-prompt {:root cwd :branch branch}))
                        (cond-> []
                          (:boot-context opts) (into (:boot-context opts))
                          (:sandbox-context opts) (conj (:sandbox-context opts))
