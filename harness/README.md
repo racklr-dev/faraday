@@ -112,6 +112,19 @@ ladder the agent loop will run.
     cd harness && jolt run test/faraday/model_proposer_test.clj
     cd harness && jolt run test/faraday/config_test.clj
 
+## Generated docs
+
+Two docs are generated from a single source of truth — never hand-maintained, so
+they cannot drift from the code. Regenerate with `make docs` (repo root):
+
+- `../docs/behaviours.md` — one mermaid behaviour flowchart per `@covered-by-writ`
+  Gherkin feature in `spec/`, drawn by `writ.spec/mermaid`
+  (`faraday.harness.behaviour-docs/render!`).
+- `../docs/tools.md` — the full tool catalog (name, description, args shape, JSON
+  schema) rendered from the live registry `faraday.harness.tools/all-tool-specs`
+  (`faraday.harness.behaviour-docs/render-tools!`). The same registry feeds the
+  agentic system prompt's tool list, so prompt and docs share one source.
+
 ## Status
 
 Implemented and tested: DB CRUD, prefix-nested scope hook resolution, the

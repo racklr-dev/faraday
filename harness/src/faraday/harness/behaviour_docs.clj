@@ -40,7 +40,7 @@
   ([] (render! nil nil))
   ([dir out]
    (let [dir (or dir "../spec")
-         out (or out "docs/behaviours.md")
+         out (or out "../docs/behaviours.md")
          files (feature-files dir)
          feats (map (fn [f] (parse-feature (slurp (io/file dir f)))) files)
          md (StringBuilder.)]
@@ -66,7 +66,7 @@
   never drift from the code. out defaults to docs/tools.md."
   ([] (render-tools! nil))
   ([out]
-   (let [out (or out "docs/tools.md")
+   (let [out (or out "../docs/tools.md")
          specs (tools/all-tool-specs)
          md (StringBuilder.)]
      (.append md "# Faraday tools\n\n")

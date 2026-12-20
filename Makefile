@@ -219,7 +219,6 @@ test: kondo
 # @covered-by-writ Gherkin feature) and docs/tools.md (the tool catalog from
 # the live registry). Automatic — rerun whenever features or tools change.
 docs:
-	cd harness && $(JOLT) run -m faraday.harness.behaviour-docs ../spec ../docs/behaviours.md
 	cd harness && $(JOLT) run -m faraday.harness.behaviour-docs
 
 # Full gate: lint, then unit tests, then the spec, then the writ laws.
