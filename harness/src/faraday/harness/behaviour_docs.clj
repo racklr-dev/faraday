@@ -52,6 +52,7 @@
         name (:name f)
         scenarios (:scenarios f)
         buf (StringBuilder.)]
+    (.append buf "flowchart TD\n")
     (.append buf (str "    " fid "[\"Feature: " (q name) "\"]\n"))
     (doseq [[j s] (map-indexed vector scenarios)]
       (let [sid (str "f" i "s" j)
