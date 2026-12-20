@@ -336,9 +336,9 @@
                     (let [toc {:heading nil
                                :text (toc-body {:pages content-pages
                                                 :label label})}]
-                      (let [all (map-indexed (fn [i pg] (assoc pg :index i))
-                                             (cons toc content-pages))]
-                        (attach-breadcrumbs {:pages all :memo-key key :bytes bytes}))))))
+                      (attach-breadcrumbs {:pages (map-indexed (fn [i pg] (assoc pg :index i))
+                                                               (cons toc content-pages))
+                                          :memo-key key :bytes bytes})))))
         task-text (or (:text task)
                       (str "Work from the projected document \"" label
                            "\". Page 0 is the table of contents."))

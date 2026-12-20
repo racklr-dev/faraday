@@ -313,14 +313,14 @@
                        "model" (mp/model-proposer {:model (flag flags :model)
                                                        :base-url (flag flags :base-url)})
                        (throw (ex-info "unknown proposer (want budget|model)"
-                                       {:proposer proposer-kind})))]
-        (let [summary (sup/improve! {:root root
-                                     :task-id task-id
-                                     :n (parse-long* (flag flags :n))
-                                     :proposer proposer})]
-          (fipp/pprint summary)
-          (term/notify! (str "faraday improve " task-id " complete"))
-          summary)))))
+                                       {:proposer proposer-kind})))
+        summary (sup/improve! {:root root
+                               :task-id task-id
+                               :n (parse-long* (flag flags :n))
+                               :proposer proposer})]
+    (fipp/pprint summary)
+    (term/notify! (str "faraday improve " task-id " complete"))
+    summary))))
 
 ;; -- config: the resolved settings.json surface ---------------------------------
 
