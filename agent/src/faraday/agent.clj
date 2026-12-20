@@ -42,9 +42,11 @@
   the fanout/ledger path uses (java.time.Instant, java.util.UUID,
   java.io.File)."
   []
-  (str (java.time.Instant/now))
-  (str (java.util.UUID/randomUUID))
-  (str (java.io.File. (System/getProperty "java.io.tmpdir")))
+  ;; touch each class so jolt installs its lazy provider now, single-threaded,
+  ;; instead of racing on first use inside the futures below
+  (java.time.Instant/now)
+  (java.util.UUID/randomUUID)
+  (java.io.File. (System/getProperty "java.io.tmpdir"))
   nil)
 
 (defn- append-entry!

@@ -244,8 +244,8 @@
   [runner requests]
   ;; jolt installs JDK class providers lazily; touch the classes fanout uses
   ;; here, single-threaded, so the futures below do not race on first use.
-  (str (java.time.Instant/now))
-  (str (java.util.UUID/randomUUID))
+  (java.time.Instant/now)
+  (java.util.UUID/randomUUID)
   (mapv deref (mapv (fn [r] (future (run-sandbox! runner r))) requests)))
 
 (defn close-runner!
