@@ -215,11 +215,12 @@ test: kondo
 	cd harness && $(JOLT) run test/faraday/theme_picker_integration_test.clj
 	cd mycelium && $(JOLT) run test/faraday/mycelium_gate_test.clj
 
-# Generate docs/behaviours.md: one mermaid behaviour flowchart per
-# @covered-by-writ Gherkin feature, plus the writ behaviour graph of any spec
-# that defines one. Automatic from spec/ — rerun whenever features change.
+# Generate docs/behaviours.md (one mermaid behaviour flowchart per
+# @covered-by-writ Gherkin feature) and docs/tools.md (the tool catalog from
+# the live registry). Automatic — rerun whenever features or tools change.
 docs:
 	cd harness && $(JOLT) run -m faraday.harness.behaviour-docs ../spec ../docs/behaviours.md
+	cd harness && $(JOLT) run -m faraday.harness.behaviour-docs
 
 # Full gate: lint, then unit tests, then the spec, then the writ laws.
 ci: test spec check

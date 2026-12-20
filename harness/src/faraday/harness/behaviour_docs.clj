@@ -1,10 +1,12 @@
-;; faraday.harness.behaviour-docs — generate docs/behaviours.md: the actual writ
-;; behaviour graphs of every @covered-by-writ spec namespace, drawn by
-;; writ.spec/mermaid (a behaviour spec's graph as stateDiagram-v2, a state
-;; graph's as its state mermaid). Automatic: `make docs` regenerates from spec/.
+;; faraday.harness.behaviour-docs — generate docs/behaviours.md and docs/tools.md.
+;; behaviours.md: the actual writ behaviour graphs of every @covered-by-writ spec
+;; namespace, drawn by writ.spec/mermaid. tools.md: the tool catalog rendered from
+;; the live registry (tools/all-tool-specs), so docs never drift from the code.
+;; Automatic: `make docs` regenerates from spec/ and the registry.
 ;;   Run: cd harness && jolt -m faraday.harness.behaviour-docs [spec-dir] [out-md]
 (ns faraday.harness.behaviour-docs
   (:require [writ.spec :as writ]
+            [faraday.harness.tools :as tools]
             [clojure.string :as str]
             [clojure.java.io :as io])
   (:import [java.io File]))
@@ -58,5 +60,30 @@
      (spit out (.toString md))
      out)))
 
+(defn render-tools!
+  "Write docs/tools.md from the live tool registry — one section per tool with
+  its description, args shape, and JSON-schema parameters. Generated, so docs
+  never drift from the code. out defaults to docs/tools.md."
+  ([] (render-tools! nil))
+  ([out]
+   (let [out (or out "docs/tools.md")
+         specs (tools/all-tool-specs)
+         md (StringBuilder.)]
+     (.append md "# Faraday tools\n\n")
+     (.append md "Auto-generated from the live tool registry (`tools/all-tool-specs`). Regenerate with `make docs`.\n")
+     (doseq [{:keys [name desc args parameters]} specs]
+       (.append md (str "\n## " name "\n\n"))
+       (.append md (str desc "\n\n"))
+       (when args
+         (.append md (str "Args: `" args "`\n\n")))
+       (when parameters
+         (.append md (str "Parameters:\n\n```json\n"))
+         (.append md (pr-str parameters))
+         (.append md "\n```\n")))
+     (.mkdirs (.getParentFile (io/file out)))
+     (spit out (.toString md))
+     out)))
+
 (defn -main [& [dir out]]
-  (println "wrote" (render! dir out)))
+  (println "wrote" (render! dir out))
+  (println "wrote" (render-tools!)))
