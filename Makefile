@@ -165,6 +165,9 @@ test: kondo
 	cd agent && $(JOLT) run test/faraday/mycelium_sandbox_test.clj
 	cd calculus && $(JOLT) run test/faraday/calculus/mdmin_test.clj
 	cd calculus && $(JOLT) run test/faraday/calculus/clamp_test.clj
+	cd calculus && $(JOLT) run test/faraday/calculus/budget_test.clj
+	cd calculus && $(JOLT) run test/faraday/calculus/summary_test.clj
+	cd calculus && $(JOLT) run test/faraday/calculus/delimiter_test.clj
 	cd agent && $(JOLT) run test/faraday/projection_test.clj
 	cd harness && $(JOLT) run test/faraday/chat_test.clj
 	cd harness && $(JOLT) run test/faraday/stream_test.clj
