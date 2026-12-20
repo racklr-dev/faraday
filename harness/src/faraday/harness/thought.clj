@@ -65,6 +65,27 @@
               [e]))
           messages))
 
+(def pane-rows
+  "How many wrapped rows the live reasoning pane shows: more than the settled
+  card's tail, so the stream is readable as it arrives."
+  14)
+
+(defn pane-segments
+  "The live reasoning pane as render segments: a header row, then the last
+  `pane-rows` markdown-parsed, reflowed rows of the thought so far. Pure, like
+  segments, so the pane is testable without a terminal."
+  [{:keys [text cols] :as _e}]
+  (lazy-seq
+   (cons {:t :line :role :thought :kind :thought-head :text "Reasoning · live"}
+         (map (fn [line]
+                {:t :line :role :thought :kind :thought-row
+                 :text (md/spans-text line)
+                 :spans line})
+              (take-last pane-rows
+                         (remove #(str/blank? (md/spans-text %))
+                                 (md/wrap-spans (md/parse-inline (str text))
+                                                (max 1 (int cols)))))))))
+
 (defn segments
   "One thought as render segments: the header row, then the folded tail. The
   tail rows are markdown-parsed and reflowed, so inline **bold**/`code`/etc

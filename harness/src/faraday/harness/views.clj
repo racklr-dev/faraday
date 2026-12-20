@@ -8,26 +8,42 @@
   reaching into the rest of the tree - the view layer of the model/view/update
   split the harness TUI is being moved onto."
   (:require [faraday.harness.render :as render]
+            [faraday.harness.thought :as thought]
             [faraday.board.routes :as br]
             [faraday.harness.splash :as splash]
             [faraday.harness.status :as status]
             [faraday.themes :as themes]))
+
+(defn reasoning-pane
+  "The dedicated live reasoning pane: a slab above the transcript showing the
+  thought as it streams - markdown-styled, the last `thought/pane-rows` rows -
+  so the operator can follow the reasoning while it arrives. nil when there is
+  no live thought."
+  [{:keys [thinking wrap]}]
+  (when (seq thinking)
+    [:box {:bg (themes/color :code-slab) :hexpand true}
+     [:vbox {:spacing 0 :padding [0 1 0 1]}
+      (map render/segment-hiccup
+           (thought/pane-segments {:text thinking :cols wrap}))]]))
 
 (defn transcript-area
   "The scrolling transcript region. With no messages yet it shows the splash;
   otherwise the cached transcript view. Props: messages thinking answer eval
   expanded wrap splash-frame cols rows."
   [{:keys [messages thinking answer eval expanded wrap splash-frame cols rows]}]
-  [:scroll {:orientation :vertical :vexpand true}
-   (if (empty? messages)
-     [:splash {:frame splash-frame
-               :welcome? true
-               ;; the full terminal width: the widget centres the strike in
-               ;; whatever rect it is given, so a narrower request would put
-               ;; the word left of the screen's own centre
-               :width-request (or cols 92)
-               :height-request (max splash/ch (- (or rows 24) 6))}]
-     (render/transcript-view-cached messages thinking answer eval expanded wrap))])
+  [:vbox {:spacing 0 :vexpand true}
+   (when (seq thinking)
+     (reasoning-pane {:thinking thinking :wrap wrap}))
+   [:scroll {:orientation :vertical :vexpand true}
+    (if (empty? messages)
+      [:splash {:frame splash-frame
+                :welcome? true
+                ;; the full terminal width: the widget centres the strike in
+                ;; whatever rect it is given, so a narrower request would put
+                ;; the word left of the screen's own centre
+                :width-request (or cols 92)
+                :height-request (max splash/ch (- (or rows 24) 6))}]
+      (render/transcript-view-cached messages thinking answer eval expanded wrap))]])
 
 (defn status-bar
   "The status row above the composer: a spinner while a turn runs, or the boot

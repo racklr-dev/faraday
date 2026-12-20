@@ -71,4 +71,11 @@
          true
          (boolean (some (fn [e] (= :thinking (:role e))) (th/expand (:messages st))))))
 
+(let [segs (vec (th/pane-segments
+                 {:text (apply str (interpose "\n" (map (fn [i] (str "row" i)) (range 30))))
+                  :cols 40}))]
+  (check "the live pane leads with its own header" "Reasoning · live" (:text (nth segs 0)))
+  (check "the pane folds to pane-rows" th/pane-rows (count (rest segs)))
+  (check "pane rows carry markdown spans" true (every? (fn [s] (:spans s)) (rest segs))))
+
 (println "ALL THOUGHT TESTS PASSED")
