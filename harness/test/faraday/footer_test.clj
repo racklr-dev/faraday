@@ -6,13 +6,8 @@
 (ns faraday.footer-test
   (:require [faraday.harness.render :as render]))
 
-(defn check [label expected got]
-  (if (= expected got)
-    (println (str "PASS " label))
-    (do (println (str "FAIL " label))
-        (println (str "  expected " (pr-str expected)))
-        (println (str "  got      " (pr-str got)))
-        (System/exit 1))))
+(require (quote [faraday.test-harness :as th]))
+(def check th/check)
 
 ;; -- token humanization -------------------------------------------------------
 (check "human-tokens under 1000 stays as-is" "999" (render/human-tokens 999))

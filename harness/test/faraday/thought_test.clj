@@ -5,13 +5,8 @@
   (:require [faraday.harness.thought :as th]
             [faraday.harness.stream :as s]))
 
-(defn check [label expected got]
-  (if (= expected got)
-    (println (str "PASS " label))
-    (do (println (str "FAIL " label))
-        (println (str "  expected " (pr-str expected)))
-        (println (str "  got      " (pr-str got)))
-        (System/exit 1))))
+(require (quote [faraday.test-harness :as ths]))
+(def check ths/check)
 
 (check "a thought still arriving says so" "Thinking…" (th/header true))
 (check "a settled thought does not" "Thought" (th/header false))

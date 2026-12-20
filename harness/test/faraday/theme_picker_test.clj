@@ -7,13 +7,8 @@
   (:require [faraday.themes :as themes]
             [faraday.harness.theme-picker :as tp]))
 
-(defn check [label expected got]
-  (if (= expected got)
-    (println (str "PASS " label))
-    (do (println (str "FAIL " label))
-        (println (str "  expected " (pr-str expected)))
-        (println (str "  got      " (pr-str got)))
-        (System/exit 1))))
+(require (quote [faraday.test-harness :as th]))
+(def check th/check)
 
 (defn- tmp-file [suffix content]
   (doto (java.io.File/createTempFile "tp-themes" suffix) (spit content)))

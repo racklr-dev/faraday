@@ -9,13 +9,8 @@
             [faraday.harness.stream :as stream]
             [faraday.harness.terminal :as term]))
 
-(defn check [label expected got]
-  (if (= expected got)
-    (println (str "PASS " label))
-    (do (println (str "FAIL " label))
-        (println (str "  expected " (pr-str expected)))
-        (println (str "  got      " (pr-str got)))
-        (System/exit 1))))
+(require (quote [faraday.test-harness :as th]))
+(def check th/check)
 
 ;; -- notify-text -----------------------------------------------------------------
 (check "a completion notifies with the answer"

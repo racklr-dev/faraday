@@ -7,13 +7,8 @@
             [clojure.data.json :as json]
             [clojure.string :as str]))
 
-(defn check [label expected got]
-  (if (= expected got)
-    (println (str "PASS " label))
-    (do (println (str "FAIL " label))
-        (println (str "  expected " (pr-str expected)))
-        (println (str "  got      " (pr-str got)))
-        (System/exit 1))))
+(require (quote [faraday.test-harness :as th]))
+(def check th/check)
 
 ;; -- flattening ----------------------------------------------------------------
 (let [m {:providers {:deepseek {:base-url "https://api.deepseek.com/v1"
