@@ -122,7 +122,7 @@
   sequence, so the model acts on the specific task instead of giving up."
   [args]
   (if-let [id (not-empty (str (:id args)))]
-    (str "No task is claimed. To set " id " to " (str (:status args))
+    (str "No task is claimed. To set " id " to " (:status args)
          ", first claim it: " (pr-str {:id id :status "in_progress"})
          ", then " (pr-str {:id id :status (str (:status args))}) ".")
     (str "No task is claimed. " no-claimed-task-hint)))

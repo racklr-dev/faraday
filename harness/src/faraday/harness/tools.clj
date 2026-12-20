@@ -437,7 +437,7 @@
       (if-not (.isFile f)
         (assoc (err (str "outline: " path " does not exist")) :progress? false)
         (let [forms (scan/outline-forms (slurp f))]
-          (assoc (ok (str (count forms) " top-level forms in " (str (:path args)) "\n"
+          (assoc (ok (str (count forms) " top-level forms in " (:path args) "\n"
                           (str/join "\n" (map (fn [{:keys [start end head name]}]
                                                 (format "%4d..%-4d %-10s %s" start end head (or name "")))
                                               forms))))
