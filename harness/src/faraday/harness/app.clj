@@ -20,7 +20,6 @@
             [faraday.calculus.budget :as ctx]
             [faraday.harness.dialog :as dialog]
             [faraday.harness.exec :as exec]
-            [faraday.harness.guard :as guard]
             [faraday.harness.jev :as jev]
             [faraday.bus :as bus]
             [faraday.harness.llm :as llm]
@@ -31,7 +30,6 @@
             [faraday.harness.settings :as settings]
             [faraday.harness.status :as status]
             [faraday.harness.prompt :as prompt]
-            [faraday.harness.stream :as stream]
             [faraday.harness.terminal :as term]
             [faraday.harness.taskboard :as taskboard]
             [faraday.harness.workflows :as wf]
@@ -75,11 +73,6 @@
 (def default-tab-keys {:chats "f1" :runs "f2" :sandboxes "f3" :cells "f4"
                        :workflows "f5" :board "f6" :settings "f7" :promote "f8"})
 (def tab-pages [:chats :runs :sandboxes :cells :workflows :board :settings :promote])
-
-(defn- cycle-page
-  "The page d steps from `v` around the tab cycle (wraps both ways)."
-  [v d]
-  (nth tab-pages (mod (+ (.indexOf tab-pages v) d) (count tab-pages))))
 
 ;; -- colours -----------------------------------------------------------------
 ;; All colours resolve through faraday.themes/color at paint time; this file

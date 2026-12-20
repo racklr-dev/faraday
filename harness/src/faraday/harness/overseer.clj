@@ -18,13 +18,6 @@
   feeds it from the bus; the workflow's judge recomputes it from the chain."
   (atom {}))
 
-(defn- chain-events
-  "The improvement-chain events, oldest first: sealed generations, rollbacks,
-  and workflow finishes that carry a status."
-  []
-  (filter #{:image/generation-sealed :image/generation-rolled-back}
-          (map :topic (bus/events))))
-
 (defmethod cell/cell-spec :overseer/observe [_]
   {:id :overseer/observe
    :handler (fn [_resources data]

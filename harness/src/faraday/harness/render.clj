@@ -90,6 +90,9 @@
             :code {:t :code :lines (:lines blk)}))
         (md/parse-blocks (str text))))
 
+;; Test-pinned: chat_test.clj reaches this via #'render/markdown-lines (the
+;; "simple highlighter shape the tests pin"), so kondo's unused-private-var
+;; analysis (which doesn't see #' refs in tests) must not be trusted alone here.
 (defn- markdown-lines
   "The per-line view of markdown-segments: [[kind text] ...], a code block
   flattening to :code lines. This is the simple highlighter shape the tests pin;

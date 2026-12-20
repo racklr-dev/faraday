@@ -8,7 +8,6 @@
 ;; tests). Scenario state rides a shared atom, like hyperjay's loom/warp atom.
 (ns faraday.bdd.steps
   (:require [clojure.string :as str]
-            [clojure.data.json :as json]
             [faraday.policy :as policy]
             [faraday.ensemble :as ensemble]
             [faraday.ensemble.egress :as egress]
@@ -18,7 +17,6 @@
             [faraday.harness.recall :as recall]
             [faraday.harness.turn :as turn]
             [faraday.harness.self :as self]
-            [faraday.calculus.budget :as budget]
             [faraday.calculus.summary :as summary]
             [faraday.calculus.prune :as prune]
             [faraday.calculus.delimiter :as delimiter]

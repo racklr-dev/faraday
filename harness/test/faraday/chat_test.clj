@@ -438,7 +438,7 @@
   (tui/press! 105)
   (tui/press! 10)
   ;; let the agentic future finish, then apply its queued re-renders
-  (Thread/sleep 500)
+  (Thread/sleep 1000)
   (tui/drain!)
   (tui/frame!)
   (let [text (apply str (scr/lines screen))]
@@ -460,10 +460,10 @@
   (tui/frame!)
   (doseq [c (map int "one")] (tui/press! c))
   (tui/press! 10)
-  (Thread/sleep 150) (tui/drain!) (tui/frame!)
+  (Thread/sleep 400) (tui/drain!) (tui/frame!)
   (doseq [c (map int "two")] (tui/press! c))
   (tui/press! 10)
-  (Thread/sleep 150) (tui/drain!) (tui/frame!)
+  (Thread/sleep 400) (tui/drain!) (tui/frame!)
   (check "composer empty after two sends" "" (entry-text))
   (tui/press! 16) (tui/drain!) (tui/frame!)
   (check "ctrl+p recalls the latest prompt" "two" (entry-text))

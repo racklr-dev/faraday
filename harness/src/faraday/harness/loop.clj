@@ -4,8 +4,7 @@
 ;; hardcoded in app/agentic-system; only the editable surface is data.
 (ns faraday.harness.loop
   (:require [clojure.edn :as edn]
-            [clojure.java.io :as io]
-            [clojure.string :as str]))
+            [clojure.java.io :as io]))
 
 (def default-loop
   "The built-in loop manifest. :rules are the working rules injected into the

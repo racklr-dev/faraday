@@ -9,8 +9,7 @@
 ;; workflow-state->board, reassignment-brief, cell-input->sandbox-request and
 ;; cell-input->boot-opts.
 (ns faraday.bdd.mycelium-steps
-  (:require [clojure.set :as set]
-            [clojure.string :as str]
+  (:require [clojure.string :as str]
             [faraday.mycelium :as myc]
             [faraday.mycelium-gate :as gate]
             [tbd :as g]))

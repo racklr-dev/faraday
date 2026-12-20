@@ -26,10 +26,7 @@
 (defn- fail! [msg data]
   (throw (ex-info msg (assoc data :faraday.rap/error true))))
 
-(defn- non-empty-string! [v field]
-  (when-not (and (string? v) (seq v))
-    (fail! (str (name field) " must be a non-empty string") {:field field :value v}))
-  v)
+
 
 (defn- next-id!
   "Allocate the next sub- id from the server's monotonic sub-seq."

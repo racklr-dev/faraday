@@ -42,13 +42,6 @@
 (defn- argv->cmd [argv]
   (str/join " " (map sh-quote argv)))
 
-(defn- rm-rf! [path]
-  (when (.exists (File. path))
-    (let [r (shell/sh "rm" "-rf" "--" path)]
-      (when-not (zero? (:exit r))
-        (fail! "rm -rf failed" {:path path :stderr (:err r)}))))
-  nil)
-
 (defn- repo-path [root thread-id]
   (str root "/" (str/replace thread-id #"[^A-Za-z0-9._-]" "_")))
 

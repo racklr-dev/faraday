@@ -4,8 +4,7 @@
    atoms, the dialog atom, the CLI opts, and the flash! toast fn) instead of
    closing over the whole chat-app environment, so the update layer can be
    lifted out of the component one group at a time."
-  (:require [clojure.string :as str]
-            [faraday.harness.config :as config]
+  (:require [faraday.harness.config :as config]
             [faraday.harness.llm :as llm]
             [faraday.harness.settings :as settings]))
 

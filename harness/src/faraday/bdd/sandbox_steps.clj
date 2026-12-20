@@ -19,13 +19,6 @@
     (spit f (json/write-str m))
     f))
 
-(defn- resolve-from
-  "Resolve the sandbox surface from a settings map, the way the chat does."
-  [settings]
-  (let [f (write-settings settings)
-        cfg (config/load-config {:settings-file f :auth-file "/nonexistent"})]
-    [cfg (config/resolve-sandbox cfg)]))
-
 (defn- fake-factory
   "A factory whose :reconfigure! records what it was asked for instead of
   booting a VM. {:asked atom, :factory map}."

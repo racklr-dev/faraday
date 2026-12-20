@@ -14,8 +14,7 @@
 ;; eval_self, a mycelium manifest, or a human edit all feed the same seam.
 (ns faraday.harness.seal
   (:require [faraday.harness.self :as self]
-            [faraday.harness.seal-core :as sc]
-            [faraday.bus :as bus]))
+            [faraday.harness.seal-core :as sc]))
 
 (defn seal-if-better!
   "Prove-and-seal: run the canaries, then seal generation n carrying m as its

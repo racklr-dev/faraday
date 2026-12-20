@@ -15,7 +15,6 @@
             [faraday.mycelium :as fm]
             [faraday.harness.workflow-tools :as wt]
             [faraday.harness.mycelium-cells :as mc]
-            [mycelium.core :as myc]
             [mycelium.cell :as mcell]
             [faraday.agent.projection :as projection]
             [faraday.calculus.clamp :as clamp]
