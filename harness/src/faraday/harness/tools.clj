@@ -231,6 +231,18 @@
                        (str "\n\nnext-page: " np)))))
           (err "read_page: no active projection — run the task with :projection :paginate")))
 
+      "context_edit"
+      ;; the active projection's context_edit handler (a closure over the
+      ;; pages + the shared drop-state atom): drop / keep / recall / list.
+      ;; The ledger is never touched; drops are lossless (recall verbatim).
+      (let [p (projection/current)]
+        (if-let [h (:edit-handler p)]
+          (let [r (h args)]
+            (ok (str (:content r)
+                     (when-let [np (:next-page r)]
+                       (str "\n\nnext-page: " np)))))
+          (err "context_edit: no active projection — run the task with :projection :paginate")))
+
       (err (str "unknown tool " (pr-str name))))
     (catch Exception e
       (err (str (or (ex-message e) "tool failed"))))))]
@@ -637,7 +649,14 @@
                       :section {:type "string"}
                       :memo {:type "string"}
                       :offset {:type "integer"}
-                      :len {:type "integer"}})}])
+                      :len {:type "integer"}})}
+
+   {:name "context_edit"
+    :desc "edit the active context projection's working set (needs :projection :paginate): {:op \"drop\" :pages [2 3]} removes settled pages, {:op \"keep\" :pages [...] } keeps only the listed pages, {:op \"recall\" :pages [...] } returns dropped pages verbatim, {:op \"list\"} shows active vs dropped"
+    :args "{\"op\": \"drop\", \"pages\": [2,3]} | {:op \"keep\" :pages [0 1]} | {:op \"recall\" :pages [2]} | {:op \"list\"}"
+    :parameters (obj {:op {:type "string"}
+                      :page {:type "integer"}
+                      :pages {:type "array" :items {:type "integer"}}})}])
 
 (defn skill-tool-specs
   "The loaded skill tools as tool-spec maps (name/desc/args/parameters)."
