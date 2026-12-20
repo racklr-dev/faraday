@@ -50,7 +50,7 @@ describe its own verbs. Every line names a real registered tool."
        "- eval_self — evaluate a form in the RUNNING faraday harness itself (hot reload; fully-qualified names like (defn faraday.harness.tools/foo ...)): repairing the harness's own behaviour. Use deliberately — it changes the process you are running in.\n"
        "- read_file / edit_file / write_file / grep / outline — file work; outline for a file's shape before reading it whole.\n"
        "- cells / cell_add / cell_show / cell_drop / cell_keep — Context cells: durable beliefs that ride every request. cell_add for facts and standing guidance; task_add for work items.\n"
-       "- board / task_list / task_add / task_show / task_set_status / task_set_body — the taskboard: tracked work, epics, scopes.\n"
+       "- board / task_list / task_add / task_show / task_set_status / task_set_body — the taskboard: tracked work, epics, scopes. Work tools (run_shell, edit_file, write_file, …) are REFUSED until a task is claimed: set the task you are doing to in_progress (task_set_status <id> \"in_progress\"), or task_add one and claim it.\n"
        "- loop_get / loop_set — the editable policy rules rendered into this prompt.\n"
        "- skills / load_skill — load a tools/*.clj bundle, registering its tools and hooks as new tools.\n"
        "- hook_list / hooks_for — the guardrail hooks a scope injects.\n"
@@ -87,6 +87,7 @@ active :paginate projection (faraday.agent.projection)."
   []
   (str "Execution discipline:\n"
        "- A turn must END with the work DONE — files edited, tests run, task closed. Never stop at a plan, a list of what you still need to do, or a 'Progress made / Remaining' report; those are not answers. Keep making tool calls until the change is actually applied and verified.\n"
+       "- Claim before you change: work tools are refused until a board task is in_progress. Claim the task you are doing (task_set_status <id> \"in_progress\") or create one (task_add) and claim it BEFORE the first mutating call — an unclaimed change is untracked work.\n"
        "- Do not re-read a file you have already read unless a prior edit or command changed it. If you know the edit, make it now.\n"
        "- Do not restate the remaining steps in your answer; carry them out. If you are truly out of ideas, say so plainly and stop."))
 
