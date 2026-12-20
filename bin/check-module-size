@@ -1,26 +1,51 @@
 #!/usr/bin/env bash
 # Enforce the module-limit-500-lines rule: no source file may exceed 500 lines
-# of code (comments and blank lines excluded). Files over the limit are listed
-# and the gate fails, so the rule cannot creep back. Run from the repo root.
+# of code (comments and blank lines excluded).
+#
+# RATCHET: the files listed in .module-size-baseline are grandfathered — known
+# violators being decomposed under the module-limit-500-lines epic. Any file
+# OVER the limit that is NOT in the baseline fails the gate, so the rule cannot
+# creep back onto new code. As a baselined file is decomposed under 500 lines,
+# remove it from the baseline (the gate also warns when a baselined file is
+# already compliant, so the baseline shrinks on purpose). Run from the repo root.
 set -euo pipefail
 LIMIT=500
 MODULES="core rap agent ensemble fanout ledger memo memory thread harness console calculus contracts board cells forge"
+BASELINE_FILE=".module-size-baseline"
+baseline_contains() {
+  local f="$1"
+  [ -f "$BASELINE_FILE" ] || return 1
+  grep -qxF "$f" "$BASELINE_FILE"
+}
 fail=0
+stale=()
 for m in $MODULES; do
   [ -d "$m" ] || continue
   while IFS= read -r f; do
     # count lines that are not blank and not pure-comment (leading ; after whitespace)
     n=$(grep -vE '^[[:space:]]*(;|$)' "$f" | wc -l | tr -d ' ')
     if [ "$n" -gt "$LIMIT" ]; then
-      echo "OVER LIMIT ($n > $LIMIT): $f"
-      fail=1
+      if baseline_contains "$f"; then
+        echo "BASELINED ($n > $LIMIT, grandfathered): $f"
+      else
+        echo "OVER LIMIT ($n > $LIMIT, NOT baselined): $f"
+        fail=1
+      fi
+    elif baseline_contains "$f"; then
+      # baselined but now compliant — nudge to drop it from the baseline
+      stale+=("$f")
     fi
   done < <(find "$m" -name '*.clj' -not -path '*/.cpcache/*' -not -path '*/target/*' 2>/dev/null)
 done
+if [ "${#stale[@]}" -gt 0 ]; then
+  echo ""
+  echo "NOTE: these baselined files are now within $LIMIT lines — remove them from $BASELINE_FILE:"
+  printf '  %s\n' "${stale[@]}"
+fi
 if [ "$fail" -ne 0 ]; then
   echo ""
-  echo "module-size gate FAILED: files above $LIMIT lines of code (comments excluded)."
-  echo "Decompose them by categorical use (the rule's guidance), or adjust the limit deliberately."
+  echo "module-size gate FAILED: a file above $LIMIT lines of code is not in $BASELINE_FILE."
+  echo "Decompose it by categorical use (the rule's guidance), or add it to the baseline deliberately."
   exit 1
 fi
-echo "module-size gate: all source files within $LIMIT lines of code."
+echo "module-size gate: no new files above $LIMIT lines of code (baseline: $( [ -f "$BASELINE_FILE" ] && wc -l < "$BASELINE_FILE" | tr -d ' ' || echo 0 ) grandfathered)."
