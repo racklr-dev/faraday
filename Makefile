@@ -221,8 +221,12 @@ test: kondo
 docs:
 	cd harness && $(JOLT) run -m faraday.harness.behaviour-docs
 
-# Full gate: lint, then unit tests, then the spec, then the writ laws.
-ci: test spec check
+# Full gate: lint, then unit tests, then the spec, then the writ laws, then the
+# module-size rule (no source file over 500 lines of code).
+ci: test spec check module-size
+
+module-size:
+	./bin/check-module-size
 
 deps:
 	@echo "faraday deps are pinned per-module in */deps.edn (harness is the root of the dependency graph)"

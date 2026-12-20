@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Enforce the module-limit-500-lines rule: no source file may exceed 500 lines
+# of code (comments and blank lines excluded). Files over the limit are listed
+# and the gate fails, so the rule cannot creep back. Run from the repo root.
+set -euo pipefail
+LIMIT=500
+MODULES="core rap agent ensemble fanout ledger memo memory thread harness console calculus contracts board cells forge"
+fail=0
+for m in $MODULES; do
+  [ -d "$m" ] || continue
+  while IFS= read -r f; do
+    # count lines that are not blank and not pure-comment (leading ; after whitespace)
+    n=$(grep -vE '^[[:space:]]*(;|$)' "$f" | wc -l | tr -d ' ')
+    if [ "$n" -gt "$LIMIT" ]; then
+      echo "OVER LIMIT ($n > $LIMIT): $f"
+      fail=1
+    fi
+  done < <(find "$m" -name '*.clj' -not -path '*/.cpcache/*' -not -path '*/target/*' 2>/dev/null)
+done
+if [ "$fail" -ne 0 ]; then
+  echo ""
+  echo "module-size gate FAILED: files above $LIMIT lines of code (comments excluded)."
+  echo "Decompose them by categorical use (the rule's guidance), or adjust the limit deliberately."
+  exit 1
+fi
+echo "module-size gate: all source files within $LIMIT lines of code."
