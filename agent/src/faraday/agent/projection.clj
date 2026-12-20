@@ -3,11 +3,13 @@
 ;; The invariant: the ledger is canonical and append-only; everything the model
 ;; sees is a projection recomputable from it. project is a pure read over the
 ;; ledger transcript: compress (faraday.calculus.mdmin) -> chunk on headings ->
-;; page 0 (TOC + intro) + a read_page tool closure over the ephemeral pages.
-;; Nothing here mutates a ledger entry. The only durable write the pipeline
-;; makes is memo/put! of the raw doc (index-doc!) — the recovery index, so any
-;; compressed-away span stays addressable through faraday.memo. If a projection
-;; is wrong, delete it (deactivate!) and rebuild from the ledger.
+;; page 0 (TOC + intro) + two tool closures over the ephemeral pages —
+;; read_page (walk) and context_edit (drop/keep/recall) — sharing one dropped
+;; set, the working set the model edits as it goes. Nothing here mutates a
+;; ledger entry. The only durable write the pipeline makes is memo/put! of the
+;; raw doc (index-doc!) — the recovery index, so any compressed-away span stays
+;; addressable through faraday.memo. If a projection is wrong, delete it
+;; (deactivate!) and rebuild from the ledger.
 (ns faraday.agent.projection
   (:require [clojure.string :as str]
             [faraday.bus :as bus]
@@ -160,7 +162,10 @@
        :memo-key k})))
 
 (defn read-page-handler
-  "Build the read_page handler: a closure over the ephemeral pages + memo.
+  "Build the read_page handler: a closure over the ephemeral pages, the memo
+  (the recovery index), and the shared dropped set (an atom index -> retained
+  page text; a dropped page reads as a structured error pointing at recall,
+  and a batch skips dropped pages).
   Forms (an args map):
     {:page n}                      one page (0-based; 0 = TOC)
     {:page n :batch k}             pages n..n+k-1 (batch clamped to 1..3,
@@ -307,9 +312,11 @@
          :max-tokens n (default 600)}
 
   Returns {:messages [{:role :content} ..]   system + task + page 0 (TOC)
-           :tools [read-page-tool-spec]
+           :tools [read-page-tool-spec context-edit-tool-spec]
            :provenance {:memo-key :pages :page-shown :label :bytes}
-           :handler (read_page closure), nil when there is no doc}."
+           :handler (read_page closure) and :edit-handler (context_edit closure),
+           both nil when there is no doc — the shared dropped atom lets the two
+           handlers agree on what the working set currently holds}."
   [{:keys [transcript doc memo task strategy max-tokens batch]
     :or {strategy :aggressive max-tokens 600}}]
   (let [d (page-doc {:transcript transcript :doc doc})

@@ -97,8 +97,9 @@
                          :label s :max-tokens n :batch b}; when :mode is not
                          :none and :memo is present, the pre-call assembly
                          runs faraday.agent.projection/project-request! — the
-                         model sees page 0 + the read_page tool instead of the
-                         verbatim transcript (the ledger is never written)
+                         model sees page 0 + the read_page / context_edit tools
+                         instead of the verbatim transcript (the ledger is
+                         never written)
     :parse        (fn response -> action) default identity
     :validate     (fn action -> truthy) default valid-action?
     :guidance     string appended to the repair prompt
