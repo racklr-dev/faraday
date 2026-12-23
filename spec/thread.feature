@@ -60,3 +60,5 @@ Feature: Thread-keyed sandbox store
     And thread thr-a is closed
     Then thread thr-a is forgotten
     And thread thr-b is still held
+
+  @covered-by-test faraday.thread-test/new-store-requires-pool-and-root
