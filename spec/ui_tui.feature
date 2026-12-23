@@ -23,3 +23,8 @@ Feature: faraday chat TUI on a live pty
   Scenario: The chat pty is torn down
     Given faraday chat is running in a pty
     Then the chat pty is torn down
+
+  Scenario: A prompt drives the running chat
+    Given faraday chat is running in a pty
+    When I type "ping the loop"
+    And faraday chat is still running
