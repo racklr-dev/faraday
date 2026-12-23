@@ -33,14 +33,30 @@
 (def mimes vd/mimes)
 (def verdicts vd/verdicts)
 (def verdict-rank vd/verdict-rank)
-(def coerce-verdict vd/coerce-verdict)
-(def verdict-holds? vd/verdict-holds?)
-(def verdict-not vd/verdict-not)
-(def combine-verdicts vd/combine-verdicts)
-(def eval-verdict vd/eval-verdict)
-(def eval-predicate vd/eval-predicate)
-(def route vd/route)
-(def route-verdict vd/route-verdict)
+(defn coerce-verdict [ret]
+  (cond
+    (map? ret)
+    (let [v (keyword (:verdict ret))]
+      (if (contains? vd/verdicts v)
+        {:verdict v :reason (or (:reason ret) (:why ret))}
+        {:verdict :fail :reason (str "unknown verdict " (pr-str (:verdict ret)))}))
+    ret {:verdict :pass :reason nil}
+    :else {:verdict :fail :reason nil}))
+(defn- vd-verdict-holds? [v] (vd/verdict-holds? v))
+(defn- vd-verdict-not [v] (vd/verdict-not v))
+(defn- vd-combine-verdicts [a b] (vd/combine-verdicts a b))
+(defn- vd-eval-verdict [a b] (vd/eval-verdict a b))
+(defn- vd-eval-predicate [a b] (vd/eval-predicate a b))
+(defn- vd-route [d v] (vd/route d v))
+(defn- vd-route-verdict [a b] (vd/route-verdict a b))
+
+(defn verdict-holds? [v] (vd-verdict-holds? v))
+(defn verdict-not [v] (vd-verdict-not v))
+(defn combine-verdicts [a b] (vd-combine-verdicts a b))
+(defn eval-verdict [a b] (vd-eval-verdict a b))
+(defn eval-predicate [a b] (vd-eval-predicate a b))
+(defn route [d v] (vd-route d v))
+(defn route-verdict [a b] (vd-route-verdict a b))
 
 
 ;; -- per-cell resilience ladder (UC4) -----------------------------------------
