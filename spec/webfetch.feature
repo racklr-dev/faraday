@@ -33,3 +33,6 @@ Feature: webfetch is the sanctioned network-fetch tool
     When the agent runs "wget https://example.com"
     Then run_shell is refused
     And the refusal message suggests webfetch
+
+  @covered-by-test faraday.harness.webfetch-test/build-argv-http-and-https
+  @covered-by-test faraday.harness.webfetch-test/build-argv-rejects-non-http-scheme
