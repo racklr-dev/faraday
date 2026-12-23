@@ -66,6 +66,7 @@
   [;; -- TUI: faraday chat on a pty -----------------------------------------
    [#"^Given faraday chat is running in a pty$"
     (fn []
+      (when-let [pc (:ctx @ctx)] (try (p/stop (:tui @ctx) pc) (catch Exception _ nil)))
       (let [a (tui-ad/new-tui)
             c (p/start a {:argv [(faraday-bin) "chat"] :size [48 120]})]
         (swap! ctx assoc :tui a :ctx c)
@@ -110,6 +111,7 @@
     (fn []
       ;; boot the real dashboard (faraday serve) if the port is not already up,
       ;; wait for it to answer, then drive it through the Playwright driver
+      (when-let [pc (:bctx @ctx)] (try (p/stop (:bui @ctx) pc) (catch Exception _ nil)))
       (start-console!)
       (let [a (bui-ad/new-bui)
             c (p/start a {:argv ["node" (str (System/getProperty "user.home") "/projects/jolt/jolt-ui-test/drivers/playwright_driver.js")]})]
@@ -135,8 +137,16 @@
         (when-not (.exists (java.io.File. gpath))
           (throw (ex-info (str "golden " f " missing") {})))
         true))]
+   [#"^Then the chat pty is torn down$"
+    (fn [] (when-let [c (:ctx @ctx)] (p/stop (:tui @ctx) c))
+               (swap! ctx dissoc :tui :ctx) true)]
    [#"^Then the console web app is torn down$"
-    (fn [] (do (when-let [c (:bctx @ctx)] (p/stop (:bui @ctx) c))
+    (fn [] (do (when-let [c (:bctx @ctx)]
+               (p/stop (:bui @ctx) c)
+               ;; force-kill the driver proc: rpc/close alone can leave the
+               ;; node driver (and chromium) alive, hanging the runner at exit
+               (when-let [r (:rpc c)]
+                 (try (.destroy ^Process (:proc r)) (catch Exception _ nil))))
                (when-let [pr (:console-proc @ctx)]
                  (try (.destroy pr) (catch Exception _ nil)))
                (swap! ctx dissoc :bui :bctx :console-proc) true))]])

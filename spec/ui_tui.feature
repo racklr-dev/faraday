@@ -19,3 +19,7 @@ Feature: faraday chat TUI on a live pty
   Scenario: The boot banner matches the golden
     Given faraday chat is running in a pty
     Then the banner frame matches golden "tui_boot.txt"
+
+  Scenario: The chat pty is torn down
+    Given faraday chat is running in a pty
+    Then the chat pty is torn down
