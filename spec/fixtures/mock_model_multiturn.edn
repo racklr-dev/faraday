@@ -1,0 +1,15 @@
+;; A longer scripted stream: several SSE chunks per turn, replayed in order.
+{:responses
+ [{:path "/chat/completions"
+   :status 200
+   :sse ["data: {\"choices\":[{\"delta\":{\"content\":\"turn-one \"}}]}\n\n"
+         "data: {\"choices\":[{\"delta\":{\"content\":\"alpha\"}}]}\n\n"
+         "data: {\"choices\":[{\"delta\":{\"content\":\" turn-two \"}}]}\n\n"
+         "data: {\"choices\":[{\"delta\":{\"content\":\"beta\"}}]}\n\n"]}]
+ :settings
+ {:providers {:stub {:provider-type "openai-completions"
+                     :base-url "STUB_URL"
+                     :api-key "test"
+                     :model "stub-model"}}
+  :default-provider :stub
+  :chat "stub"}}

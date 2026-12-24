@@ -33,3 +33,7 @@ Feature: faraday chat TUI on a live pty
     Given a mocked model server replays "mock_model.edn"
     And faraday chat runs against the mocked model
     Then a curl to the stub returns the canned SSE
+
+  Scenario: A longer scripted stream replays in order
+    Given a mocked model server replays "mock_model_multiturn.edn"
+    Then the stub replays the scripted stream in order

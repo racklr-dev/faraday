@@ -160,6 +160,14 @@
       (let [out (stub/replay (:stub @ctx) "/chat/completions")]
         (when-not (str/includes? out "pong")
           (throw (ex-info (str "stub replay missing pong: " out) {}))) true))]
+   [#"^Then the stub replays the scripted stream in order$"
+    (fn []
+      (let [out (stub/replay (:stub @ctx) "/chat/completions")
+            idx (fn [s] (str/index-of out s))]
+        (doseq [^String s ["turn-one" "alpha" "turn-two" "beta"]]
+          (when-not (idx s) (throw (ex-info (str "stream missing " s) {}))))
+        (when-not (< (idx "turn-one") (idx "alpha") (idx "turn-two") (idx "beta"))
+          (throw (ex-info "stream out of order" {}))) true))]
    [#"^Then the chat pty is torn down$"
     (fn [] (when-let [c (:ctx @ctx)] (p/stop (:tui @ctx) c))
                (swap! ctx dissoc :tui :ctx) true)]
