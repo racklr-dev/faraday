@@ -108,7 +108,7 @@
 
         jolt-lang/jolt-pty
         {:git/url "https://github.com/racklr-dev/jolt-pty"
-         :git/sha "566a48652ca14b459b6a128e674c2400ba1e96c2"}
+         :git/sha "36690d7bcb17dc49eb6de7d684bbe0efa622dd1f"}
 
         racklr-dev/faraday-board
         {:local/root "../board"}
