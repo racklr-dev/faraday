@@ -1,0 +1,15 @@
+;; A canned model-API session for jolt-ui-test replay. Each entry matches an
+;; incoming request by :path substring (and optional :match on the body) and
+;; replies with :sse chunks (streamed) or :body. faraday's :base-url is pointed
+;; at the stub server, so a chat run replays this session end to end.
+{:responses
+ [{:path "/chat/completions"
+   :status 200
+   :sse ["data: {\"choices\":[{\"delta\":{\"content\":\"pong\"}}]}\n\n"
+         "data: {\"choices\":[{\"delta\":{\"content\":\" from stub\"}}]}\n\n"]}]
+ :settings
+ {:providers {:stub {:provider-type :openai
+                     :base-url "STUB_URL"
+                     :api-key "test"
+                     :model "stub-model"}}
+  :default-provider :stub}}

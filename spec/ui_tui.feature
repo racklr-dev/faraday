@@ -28,3 +28,8 @@ Feature: faraday chat TUI on a live pty
     Given faraday chat is running in a pty
     When I type "ping the loop"
     And faraday chat is still running
+
+  Scenario: A mocked model session replays end to end
+    Given a mocked model server replays "mock_model.edn"
+    And faraday chat runs against the mocked model
+    Then a curl to the stub returns the canned SSE
