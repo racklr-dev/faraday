@@ -184,7 +184,7 @@
   (payload :memo-key) into the FTS5 index. Replaces the thread's prior rows.
   Returns the number of indexed documents."
   [mem thread-id]
-  ;; the ledger and the memo have locks of their own, so read them first
+  ;; read the ledger and the memo before taking the lock
   (let [conn (:conn mem)
         docs (vec (mapcat (fn [msg]
                             (let [mk (get-in msg [:payload :memo-key])]
