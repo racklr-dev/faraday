@@ -13,13 +13,14 @@
   A SQLite FTS5 index makes the ledger history and the memo values searchable.
   Checkpoints are durable per thread-id, and extract! runs the post-session
   orchestrator: it pulls learnings out of a thread's history into salient
-  facts."
+  facts. A per-memory lock serializes access to its single sqlite connection, so
+  the scheduler's threads can share one memory."
   (:require [db.sqlite :as sql]
             [clojure.edn :as edn]
             [faraday.ledger :as ledger]
             [faraday.memo :as memo]))
 
-(defrecord Memory [conn ledger memo path closed])
+(defrecord Memory [conn ledger memo path closed lock])
 
 (defn- fail! [msg data]
   (throw (ex-info msg (assoc data :faraday.memory/error true))))
@@ -66,10 +67,16 @@
         (sql/query conn
                    (str "create virtual table if not exists mem_fts using fts5("
                         "thread_id, source, doc_id, body)") [])
-        (->Memory conn ledg mem path (atom false))
+        (->Memory conn ledg mem path (atom false) (Object.))
         (catch Throwable t
           (try (sql/close conn) (catch Throwable _))
           (throw t))))))
+
+(defn- read-rows
+  "The rows of one select on the memory's connection, under its lock."
+  [mem sql params]
+  (locking (:lock mem)
+    (sql/query (:conn mem) sql params)))
 
 ;; -- two-tier facts ----------------------------------------------------------
 
@@ -77,51 +84,54 @@
   "Store a salient (inline) fact under fact-key for thread-id. fact-key is a
   keyword (or string). Upserts in place. Returns value."
   [mem thread-id fact-key value]
-  (let [conn (:conn mem)
-        k (k->str fact-key)
-        ts (now)]
-    (sql/query conn
-               (str "insert into facts (thread_id, fact_key, value, tier, ts) "
-                    "values (?, ?, ?, 'salient', ?) "
-                    "on conflict(thread_id, fact_key) do update set "
-                    "value = excluded.value, tier = excluded.tier, ts = excluded.ts")
-               [thread-id k (value->text value) ts])
-    value))
+  (locking (:lock mem)
+    (let [conn (:conn mem)
+          k (k->str fact-key)
+          ts (now)]
+      (sql/query conn
+                 (str "insert into facts (thread_id, fact_key, value, tier, ts) "
+                      "values (?, ?, ?, 'salient', ?) "
+                      "on conflict(thread_id, fact_key) do update set "
+                      "value = excluded.value, tier = excluded.tier, ts = excluded.ts")
+                 [thread-id k (value->text value) ts])
+      value)))
 
 (defn demote!
   "Move a salient fact to the breadcrumb tier (the out-of-line index). Returns
   true when the fact was present and salient, false otherwise."
   [mem thread-id fact-key]
-  (let [conn (:conn mem)
-        k (k->str fact-key)
-        before (first (sql/query conn
-                                 "select tier from facts where thread_id = ? and fact_key = ?"
-                                 [thread-id k]))]
-    (when before
-      (sql/query conn
-                 "update facts set tier = 'breadcrumb', ts = ? where thread_id = ? and fact_key = ?"
-                 [(now) thread-id k]))
-    (boolean (= "salient" (:tier before)))))
+  (locking (:lock mem)
+    (let [conn (:conn mem)
+          k (k->str fact-key)
+          before (first (sql/query conn
+                                   "select tier from facts where thread_id = ? and fact_key = ?"
+                                   [thread-id k]))]
+      (when before
+        (sql/query conn
+                   "update facts set tier = 'breadcrumb', ts = ? where thread_id = ? and fact_key = ?"
+                   [(now) thread-id k]))
+      (boolean (= "salient" (:tier before))))))
 
 (defn promote!
   "Move a breadcrumb fact back to the salient tier. Returns true when the fact
   was present and a breadcrumb, false otherwise."
   [mem thread-id fact-key]
-  (let [conn (:conn mem)
-        k (k->str fact-key)
-        before (first (sql/query conn
-                                 "select tier from facts where thread_id = ? and fact_key = ?"
-                                 [thread-id k]))]
-    (when before
-      (sql/query conn
-                 "update facts set tier = 'salient', ts = ? where thread_id = ? and fact_key = ?"
-                 [(now) thread-id k]))
-    (boolean (= "breadcrumb" (:tier before)))))
+  (locking (:lock mem)
+    (let [conn (:conn mem)
+          k (k->str fact-key)
+          before (first (sql/query conn
+                                   "select tier from facts where thread_id = ? and fact_key = ?"
+                                   [thread-id k]))]
+      (when before
+        (sql/query conn
+                   "update facts set tier = 'salient', ts = ? where thread_id = ? and fact_key = ?"
+                   [(now) thread-id k]))
+      (boolean (= "breadcrumb" (:tier before))))))
 
 (defn- tier-map [mem thread-id tier]
   (reduce (fn [m row] (assoc m (str->k (:fact_key row)) (text->value (:value row))))
           {}
-          (sql/query (:conn mem)
+          (read-rows mem
                      "select fact_key, value from facts where thread_id = ? and tier = ? order by fact_key"
                      [thread-id tier])))
 
@@ -142,7 +152,7 @@
             (assoc m (str->k (:fact_key row))
                    {:value (text->value (:value row)) :tier (:tier row)}))
           {}
-          (sql/query (:conn mem)
+          (read-rows mem
                      "select fact_key, value, tier from facts where thread_id = ? order by fact_key"
                      [thread-id])))
 
@@ -151,20 +161,21 @@
   [mem thread-id]
   (mapv str->k
         (map :fact_key
-             (sql/query (:conn mem)
+             (read-rows mem
                         "select fact_key from facts where thread_id = ? order by fact_key"
                         [thread-id]))))
 
 (defn delete-fact!
   "Remove a fact-key for thread-id. Returns true when it was present."
   [mem thread-id fact-key]
-  (let [conn (:conn mem)
-        k (k->str fact-key)
-        had (boolean (seq (sql/query conn
-                                     "select 1 from facts where thread_id = ? and fact_key = ?"
-                                     [thread-id k])))]
-    (sql/query conn "delete from facts where thread_id = ? and fact_key = ?" [thread-id k])
-    had))
+  (locking (:lock mem)
+    (let [conn (:conn mem)
+          k (k->str fact-key)
+          had (boolean (seq (sql/query conn
+                                       "select 1 from facts where thread_id = ? and fact_key = ?"
+                                       [thread-id k])))]
+      (sql/query conn "delete from facts where thread_id = ? and fact_key = ?" [thread-id k])
+      had)))
 
 ;; -- FTS5 search over ledger + memo ------------------------------------------
 
@@ -173,20 +184,21 @@
   (payload :memo-key) into the FTS5 index. Replaces the thread's prior rows.
   Returns the number of indexed documents."
   [mem thread-id]
+  ;; the ledger and the memo have locks of their own, so read them first
   (let [conn (:conn mem)
-        hist (ledger/history (:ledger mem) thread-id)]
-    (sql/query conn "delete from mem_fts where thread_id = ?" [thread-id])
-    (doseq [msg hist]
-      (sql/query conn
-                 "insert into mem_fts (thread_id, source, doc_id, body) values (?, 'ledger', ?, ?)"
-                 [thread-id (or (:msg-id msg) (str "seq-" (:seq msg))) (pr-str msg)])
-      (when-let [mk (get-in msg [:payload :memo-key])]
-        (when (memo/contains? (:memo mem) mk)
-          (let [v (memo/get (:memo mem) mk)]
-            (sql/query conn
-                       "insert into mem_fts (thread_id, source, doc_id, body) values (?, 'memo', ?, ?)"
-                       [thread-id mk (pr-str v)])))))
-    (count (sql/query conn "select doc_id from mem_fts where thread_id = ?" [thread-id]))))
+        docs (vec (mapcat (fn [msg]
+                            (let [mk (get-in msg [:payload :memo-key])]
+                              (cond-> [["ledger" (or (:msg-id msg) (str "seq-" (:seq msg))) (pr-str msg)]]
+                                (and mk (memo/contains? (:memo mem) mk))
+                                (conj ["memo" mk (pr-str (memo/get (:memo mem) mk))]))))
+                          (ledger/history (:ledger mem) thread-id)))]
+    (locking (:lock mem)
+      (sql/query conn "delete from mem_fts where thread_id = ?" [thread-id])
+      (doseq [[source doc-id body] docs]
+        (sql/query conn
+                   "insert into mem_fts (thread_id, source, doc_id, body) values (?, ?, ?, ?)"
+                   [thread-id source doc-id body]))
+      (count (sql/query conn "select doc_id from mem_fts where thread_id = ?" [thread-id])))))
 
 (defn search
   "FTS5 search across the indexed ledger+memo documents. query is an FTS5 match
@@ -197,7 +209,7 @@
            :source (:source row)
            :doc-id (:doc_id row)
            :body (:body row)})
-        (sql/query (:conn mem)
+        (read-rows mem
                    "select thread_id, source, doc_id, body from mem_fts where mem_fts match ? order by rank"
                    [query])))
 
@@ -207,18 +219,19 @@
   "Durably checkpoint live state under thread-id (the identity key). Returns
   state."
   [mem thread-id state]
-  (let [conn (:conn mem)
-        ts (now)]
-    (sql/query conn
-               (str "insert into checkpoints (thread_id, state, ts) values (?, ?, ?) "
-                    "on conflict(thread_id) do update set state = excluded.state, ts = excluded.ts")
-               [thread-id (value->text state) ts])
-    state))
+  (locking (:lock mem)
+    (let [conn (:conn mem)
+          ts (now)]
+      (sql/query conn
+                 (str "insert into checkpoints (thread_id, state, ts) values (?, ?, ?) "
+                      "on conflict(thread_id) do update set state = excluded.state, ts = excluded.ts")
+                 [thread-id (value->text state) ts])
+      state)))
 
 (defn restore
   "The checkpointed live state for thread-id, or nil if none."
   [mem thread-id]
-  (let [row (first (sql/query (:conn mem)
+  (let [row (first (read-rows mem
                               "select state from checkpoints where thread_id = ?"
                               [thread-id]))]
     (when row (text->value (:state row)))))
@@ -228,18 +241,19 @@
   identity key for resume: a thread only becomes resumable once checkpointed."
   [mem]
   (mapv :thread_id
-        (sql/query (:conn mem)
+        (read-rows mem
                    "select thread_id from checkpoints order by thread_id" [])))
 
 (defn drop-checkpoint!
   "Remove thread-id's checkpoint. Returns true if it was present."
   [mem thread-id]
-  (let [conn (:conn mem)
-        had (boolean (seq (sql/query conn
-                                     "select 1 from checkpoints where thread_id = ?"
-                                     [thread-id])))]
-    (sql/query conn "delete from checkpoints where thread_id = ?" [thread-id])
-    had))
+  (locking (:lock mem)
+    (let [conn (:conn mem)
+          had (boolean (seq (sql/query conn
+                                       "select 1 from checkpoints where thread_id = ?"
+                                       [thread-id])))]
+      (sql/query conn "delete from checkpoints where thread_id = ?" [thread-id])
+      had)))
 
 ;; -- post-session orchestrator ------------------------------------------------
 
@@ -276,5 +290,6 @@
   Idempotent."
   [mem]
   (when (compare-and-set! (:closed mem) false true)
-    (sql/close (:conn mem)))
+    (locking (:lock mem)
+      (sql/close (:conn mem))))
   nil)
