@@ -214,17 +214,19 @@
 (defn- provider-key
   "Resolve an api key for a provider alias, from that provider alone. opts
   :api-key wins; then FARADAY_LLM_API_KEY/KEY, the operator's own override; then
-  the provider's declared :api-key-env; then its inline :api-key; then its key
-  under its own alias in the settings/auth files. No provider borrows another's
-  credential and faraday ships no default one: a provider the operator has not
-  given a key resolves to nil, and the caller says so by name."
+  the provider's inline :api-key; then its declared :api-key-env; then its key
+  under its own alias in the settings/auth files. An explicit inline key beats
+  the ambient env var, so a provider that names its own key is hermetic. No
+  provider borrows another's credential and faraday ships no default one: a
+  provider the operator has not given a key resolves to nil, and the caller says
+  so by name."
   [alias entry settings auth opts]
   (resolve-key-value
    (or (:api-key opts)
        (env "FARADAY_LLM_API_KEY")
        (env "FARADAY_LLM_KEY")
-       (when-let [k (:api-key-env entry)] (env (name k)))
        (:api-key entry)
+       (when-let [k (:api-key-env entry)] (env (name k)))
        (key-from-files settings auth alias))))
 
 (defn- named-provider

@@ -136,87 +136,32 @@ triangulate: kondo
 
 # The unit/integration tests (the hermetic core: policy, mw, turn, chat,
 # recall, self). Run from each module so its own deps.edn resolves.
+FARADAY_TEST_DIRS := forge agent cells harness memory calculus console
+
 test: kondo
-	cd forge && $(JOLT) run test/faraday/forge/repo_test.clj
-	cd forge && $(JOLT) run test/faraday/forge/grow_test.clj
-	cd agent && $(JOLT) run test/faraday/policy_test.clj
-	cd cells && $(JOLT) run test/faraday/cells_test.clj
-	cd cells && $(JOLT) run test/faraday/cells_step_test.clj
-	cd cells && $(JOLT) run test/faraday/cells_marketplace_step_test.clj
-	cd cells && $(JOLT) run test/faraday/cells_shareable_step_test.clj
-	cd cells && $(JOLT) run test/faraday/cells_surface_step_test.clj
-	cd harness && $(JOLT) run test/faraday/harness/cells_registry_test.clj
-	cd harness && $(JOLT) run test/faraday/flake_test.clj
-	cd harness && $(JOLT) run test/faraday/workflows_test.clj
-	cd agent && $(JOLT) run test/faraday/mw_test.clj
-	cd agent && $(JOLT) run test/faraday/turn_test.clj
-	cd memory && $(JOLT) run test/faraday/memory_test.clj
-	cd agent && $(JOLT) run test/faraday/scheduler_test.clj
-	cd agent && $(JOLT) run test/faraday/mycelium_graph_test.clj
-	cd agent && $(JOLT) run test/faraday/mycelium_layout_test.clj
-	cd agent && $(JOLT) run test/faraday/failure_test.clj
-	cd agent && $(JOLT) run test/faraday/mycelium_verdict_test.clj
-	cd agent && $(JOLT) run test/faraday/mycelium_resilience_test.clj
-	cd agent && $(JOLT) run test/faraday/mycelium_fork_join_test.clj
-	cd agent && $(JOLT) run test/faraday/mycelium_compile_test.clj
-	cd agent && $(JOLT) run test/faraday/mycelium_persist_test.clj
-	cd agent && $(JOLT) run test/faraday/mycelium_board_test.clj
-	cd agent && $(JOLT) run test/faraday/mycelium_brief_test.clj
-	cd agent && $(JOLT) run test/faraday/mycelium_sandbox_test.clj
-	cd calculus && $(JOLT) run test/faraday/calculus/mdmin_test.clj
-	cd calculus && $(JOLT) run test/faraday/calculus/clamp_test.clj
-	cd calculus && $(JOLT) run test/faraday/calculus/budget_test.clj
-	cd calculus && $(JOLT) run test/faraday/calculus/summary_test.clj
-	cd calculus && $(JOLT) run test/faraday/calculus/delimiter_test.clj
-	cd agent && $(JOLT) run test/faraday/projection_test.clj
-	cd harness && $(JOLT) run test/faraday/chat_test.clj
-	cd harness && $(JOLT) run test/faraday/stream_test.clj
-	cd harness && $(JOLT) run test/faraday/thought_test.clj
-	cd harness && $(JOLT) run test/faraday/turn_batch_test.clj
-	cd harness && $(JOLT) run test/faraday/skill_test.clj
-	cd harness && $(JOLT) run test/faraday/recall_test.clj
-	cd harness && $(JOLT) run test/faraday/self_test.clj
-	cd harness && $(JOLT) run test/faraday/run_workflow_test.clj
-	cd harness && $(JOLT) run test/faraday/tools_test.clj
-	cd harness && $(JOLT) run test/faraday/read_page_test.clj
-	cd harness && $(JOLT) run test/faraday/llm_test.clj
-	cd harness && $(JOLT) run test/faraday/llm_unit_test.clj
-	cd harness && $(JOLT) run test/faraday/llm_anthropic_test.clj
-	cd harness && $(JOLT) run test/faraday/models_test.clj
-	cd harness && $(JOLT) run test/faraday/convergence_test.clj
-	cd harness && $(JOLT) run test/faraday/status_test.clj
-	cd harness && $(JOLT) run test/faraday/terminal_test.clj
-	cd harness && $(JOLT) run test/faraday/batching_test.clj
-	cd harness && $(JOLT) run test/faraday/exit_log_test.clj
-	cd harness && $(JOLT) run test/faraday/headless_test.clj
-	cd harness && $(JOLT) run test/faraday/llm_stream_real_test.clj
-	cd harness && $(JOLT) run test/faraday/config_test.clj
-	cd harness && $(JOLT) run test/faraday/ensemble_test.clj
-	cd harness && $(JOLT) run test/faraday/sandbox_memory_test.clj
-	cd harness && $(JOLT) run test/faraday/deps_test.clj
-	cd harness && $(JOLT) run test/faraday/harness/cycle_test.clj
-	cd harness && $(JOLT) run test/faraday/console_test.clj
-	cd console && $(JOLT) run test/faraday/tabs_test.clj
-	cd console && $(JOLT) run test/faraday/handler_test.clj
-	cd console && $(JOLT) run test/faraday/chat_test.clj
-	cd console && $(JOLT) run test/faraday/session_test.clj
-	cd harness && $(JOLT) run test/faraday/harness/console_session_test.clj
-	cd harness && $(JOLT) run test/faraday/harness/console_routes_test.clj
-	cd harness && $(JOLT) run test/faraday/harness/console_chat_test.clj
-	cd console && $(JOLT) run test/faraday/composer_test.clj
-	cd harness && $(JOLT) run test/faraday/harness/console_composer_test.clj
-	cd console && $(JOLT) run test/faraday/control_plane_test.clj
-	cd harness && $(JOLT) run test/faraday/harness/console_control_plane_test.clj
-	cd console && $(JOLT) run test/faraday/export_test.clj
-	cd harness && $(JOLT) run test/faraday/harness/console_export_test.clj
-	cd console && $(JOLT) run test/faraday/edn_chain_test.clj
-	cd harness && $(JOLT) run test/faraday/mouse_test.clj
-	cd harness && $(JOLT) run test/faraday/mouse_integration_test.clj
-	cd harness && $(JOLT) run test/faraday/themes_test.clj
-	cd harness && $(JOLT) run test/faraday/dialog_test.clj
-	cd harness && $(JOLT) run test/faraday/theme_picker_test.clj
-	cd harness && $(JOLT) run test/faraday/theme_picker_integration_test.clj
-	cd mycelium && $(JOLT) run test/faraday/mycelium_gate_test.clj
+	@for d in $(FARADAY_TEST_DIRS); do $(MAKE) --no-print-directory test-module M=$$d || exit 1; done
+
+test-module:
+	cd $(M) && find test -name '*_test.clj' ! -name 'props_test.clj' | xargs -P 4 -n 1 $(JOLT)
+	cd console && $(JOLT) test/faraday/chat_test.clj
+	cd console && $(JOLT) test/faraday/session_test.clj
+	cd harness && $(JOLT) test/faraday/harness/console_session_test.clj
+	cd harness && $(JOLT) test/faraday/harness/console_routes_test.clj
+	cd harness && $(JOLT) test/faraday/harness/console_chat_test.clj
+	cd console && $(JOLT) test/faraday/composer_test.clj
+	cd harness && $(JOLT) test/faraday/harness/console_composer_test.clj
+	cd console && $(JOLT) test/faraday/control_plane_test.clj
+	cd harness && $(JOLT) test/faraday/harness/console_control_plane_test.clj
+	cd console && $(JOLT) test/faraday/export_test.clj
+	cd harness && $(JOLT) test/faraday/harness/console_export_test.clj
+	cd console && $(JOLT) test/faraday/edn_chain_test.clj
+	cd harness && $(JOLT) test/faraday/mouse_test.clj
+	cd harness && $(JOLT) test/faraday/mouse_integration_test.clj
+	cd harness && $(JOLT) test/faraday/themes_test.clj
+	cd harness && $(JOLT) test/faraday/dialog_test.clj
+	cd harness && $(JOLT) test/faraday/theme_picker_test.clj
+	cd harness && $(JOLT) test/faraday/theme_picker_integration_test.clj
+	cd mycelium && $(JOLT) test/faraday/mycelium_gate_test.clj
 
 # Generate docs/behaviours.md (one mermaid behaviour flowchart per
 # @covered-by-writ Gherkin feature) and docs/tools.md (the tool catalog from
