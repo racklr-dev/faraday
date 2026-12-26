@@ -270,10 +270,11 @@
       p (c/resolve-provider cfg :deepseek {:settings-file f :auth-file nf})]
   (check "token helper takes first non-blank line" "tk-line1" (:api-key p)))
 
-(let [f (tmpfile {:api_keys {:deepseek {:key "!printf 'tk-from-file'"}}})
-      cfg (loadc f)
-      p (c/resolve-provider cfg :deepseek {:settings-file f :auth-file nf})]
-  (check "token helper from settings api_keys file" "tk-from-file" (:api-key p)))
+(with-redefs [c/env (constantly nil)]
+  (let [f (tmpfile {:api_keys {:deepseek {:key "!printf 'tk-from-file'"}}})
+        cfg (loadc f)
+        p (c/resolve-provider cfg :deepseek {:settings-file f :auth-file nf})]
+    (check "token helper from settings api_keys file" "tk-from-file" (:api-key p))))
 
 (check-throws "token helper non-zero exit throws"
   (fn [] (let [f (tmpfile {:providers {:deepseek {:base_url "u" :model "m" :api_key "!exit 7"}}})
