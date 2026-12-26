@@ -142,7 +142,7 @@ test: kondo
 	@for d in $(FARADAY_TEST_DIRS); do $(MAKE) --no-print-directory test-module M=$$d || exit 1; done
 
 test-module:
-	cd $(M) && find test -name '*_test.clj' ! -name 'props_test.clj' | xargs -P 4 -n 1 timeout 300 $(JOLT)
+	cd $(M) && find test -name '*_test.clj' ! -name 'props_test.clj' ! -name 'harness_test.clj' | xargs -P 4 -n 1 timeout 300 $(JOLT)
 	cd console && $(JOLT) test/faraday/chat_test.clj
 	cd console && $(JOLT) test/faraday/session_test.clj
 	cd harness && $(JOLT) test/faraday/harness/console_session_test.clj

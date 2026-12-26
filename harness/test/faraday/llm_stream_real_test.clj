@@ -13,6 +13,11 @@
 (require (quote [faraday.test-harness :as th]))
 (def check th/check)
 
+;; real-provider test: skip unless the operator opts in (no credit on CI)
+(when-not (System/getenv "FARADAY_LLM_REAL")
+  (println "SKIP llm_stream_real (set FARADAY_LLM_REAL to run)")
+  (System/exit 0))
+
 (def sse-server-py
   (str/join "\n"
             ["import http.server, time, json, sys"
