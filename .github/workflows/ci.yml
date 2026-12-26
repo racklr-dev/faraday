@@ -31,7 +31,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install jolt
         run: |
-          git clone --depth 1 https://github.com/racklr-dev/jolt.git "$HOME/jolt"
+          git clone --depth 1 --recursive https://github.com/racklr-dev/jolt.git "$HOME/jolt"
+          cd "$HOME/jolt" && make deps && make seed
           echo "$HOME/jolt/bin" >> "$GITHUB_PATH"
       - name: Install clj-kondo
         run: |
