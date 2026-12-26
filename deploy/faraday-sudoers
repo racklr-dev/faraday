@@ -1,0 +1,6 @@
+# faraday microVM rootfs seeding — jolt/microvm/rootfs.clj runs these as root
+# (chown-back, apk add via the musl loader, chroot apt, bind mounts, rm cleanup).
+# Scoped to exactly those binaries; remove with:
+#   sudo rm /etc/sudoers.d/faraday-microvm
+Cmnd_Alias FARADAY_MICROVM = /bin/rm, /usr/bin/rm, /bin/chown, /usr/bin/chown, /bin/mount, /usr/bin/mount, /usr/sbin/mount, /sbin/chroot, /usr/sbin/chroot
+jm ALL=(root) NOPASSWD: FARADAY_MICROVM

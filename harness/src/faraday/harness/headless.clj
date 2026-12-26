@@ -82,7 +82,7 @@
         hd (tools/open root)
         cfg (or cfg (-> (config/resolve-chat raw {})
                         (assoc :tools (tools/openai-tools))))
-        sys (or system prompt/agentic-system)
+        sys (or system (prompt/system-prompt {:root root}))
         actions (atom [])
         call (fn [msgs]
                (let [a (:action (llm/completion->result cfg msgs))]

@@ -8,15 +8,10 @@
             [faraday.agent.model :as model]
             [clojure.data.json :as json]))
 
-(defn check [label expected got]
-  (if (= expected got)
-    (println (str "PASS " label))
-    (do (println (str "FAIL " label))
-        (println (str "  expected " (pr-str expected)))
-        (println (str "  got      " (pr-str got)))
-        (System/exit 1))))
+(require (quote [faraday.test-harness :as th]))
+(def check th/check)
 
-(defn check-true [label got] (check label true got))
+(def check-true th/check-true)
 
 (defn tmpfile [content]
   (let [f (str (System/getProperty "java.io.tmpdir") "/faraday-config-" (System/nanoTime) ".json")]

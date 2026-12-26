@@ -5,13 +5,8 @@
 (ns faraday.status-test
   (:require [faraday.harness.status :as st]))
 
-(defn check [label expected got]
-  (if (= expected got)
-    (println (str "PASS " label))
-    (do (println (str "FAIL " label))
-        (println (str "  expected " (pr-str expected)))
-        (println (str "  got      " (pr-str got)))
-        (System/exit 1))))
+(require (quote [faraday.test-harness :as th]))
+(def check th/check)
 
 ;; -- tool-phase: the verb + target per tool ----------------------------------
 (check "read_file reads its path" "reading harness/turn.clj…"

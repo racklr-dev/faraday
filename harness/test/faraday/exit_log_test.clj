@@ -6,13 +6,8 @@
   (:require [clojure.string :as str]
             [faraday.harness.exit-log :as exit-log]))
 
-(defn check [label expected got]
-  (if (= expected got)
-    (println (str "PASS " label))
-    (do (println (str "FAIL " label))
-        (println (str "  expected " (pr-str expected)))
-        (println (str "  got      " (pr-str got)))
-        (System/exit 1))))
+(require (quote [faraday.test-harness :as th]))
+(def check th/check)
 
 ;; -- the line shape -----------------------------------------------------------
 (check "the exit line carries epoch, pid, command, reason"

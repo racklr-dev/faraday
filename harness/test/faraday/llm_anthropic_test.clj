@@ -14,13 +14,8 @@
             [faraday.harness.llm :as llm]
             [faraday.harness.llm-anthropic :as la]))
 
-(defn check [label expected got]
-  (if (= expected got)
-    (println (str "PASS " label))
-    (do (println (str "FAIL " label))
-        (println (str "  expected " (pr-str expected)))
-        (println (str "  got      " (pr-str got)))
-        (System/exit 1))))
+(require (quote [faraday.test-harness :as th]))
+(def check th/check)
 
 (def anth {:provider-type "anthropic"
            :base-url "https://api.anthropic.com/v1"

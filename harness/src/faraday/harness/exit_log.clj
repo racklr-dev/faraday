@@ -14,8 +14,7 @@
 ;;
 ;; Everything here is best-effort: exit hygiene must never be able to break the
 ;; exit itself, so every entry point swallows its own failures.
-(ns faraday.harness.exit-log
-  (:require [clojure.string :as str]))
+(ns faraday.harness.exit-log)
 
 (def exit-log-path
   "Where exit reasons accumulate: ~/.cache/faraday/exit.log — the same

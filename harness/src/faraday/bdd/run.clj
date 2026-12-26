@@ -10,5 +10,6 @@
 (defn -main [& [dir]]
   (let [counts (g/run! steps/defs (or dir "spec"))]
     (when (pos? (+ (:fail counts 0) (:undefined counts 0)))
-      (System/exit 1))
-    nil))
+      (.halt (Runtime/getRuntime) 1))
+    ;; force exit: pty/rpc reader threads are non-daemon and would hang the JVM
+    (.halt (Runtime/getRuntime) 0)))

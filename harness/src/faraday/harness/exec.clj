@@ -68,7 +68,8 @@
       :else
       (if-let [guard (or (oversized-argv-guard argv) (dump-guard argv))]
         {:status :error :error guard}
-        (let [r (h/run-command-streaming argv 120000 turn/*on-eval* :interrupt turn/*interrupt*)]
+        (let [on-eval (when-not (tools/validation-tool? name args) turn/*on-eval*)
+              r (h/run-command-streaming argv 120000 on-eval :interrupt turn/*interrupt*)]
           (cond
             (:interrupted? r)
             {:status :error :error "interrupted" :interrupted? true :stdout (:out r)}

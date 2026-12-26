@@ -8,13 +8,8 @@
 (ns faraday.mouse-test
   (:require [faraday.harness.mouse :as mouse]))
 
-(defn check [label expected got]
-  (if (= expected got)
-    (println (str "PASS " label))
-    (do (println (str "FAIL " label))
-        (println (str "  expected " (pr-str expected)))
-        (println (str "  got      " (pr-str got)))
-        (System/exit 1))))
+(require (quote [faraday.test-harness :as th]))
+(def check th/check)
 
 ;; A three-row frame, the shape the fork's frame lane answers. Row 0:
 ;; "  the quick brown fox" — "quick" is columns 6-10, "brown" 12-16.

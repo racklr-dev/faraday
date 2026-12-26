@@ -4,7 +4,8 @@
 ;; widgets), so the folding is testable without a terminal and render only draws
 ;; the rows it is handed.
 (ns faraday.harness.thought
-  (:require [clojure.string :as str]))
+  (:require [clojure.string :as str]
+            [jolt.markdown.core :as md]))
 
 (def tail-rows
   "How many wrapped rows of a thought show under its header: enough to follow
@@ -64,12 +65,40 @@
               [e]))
           messages))
 
+(def pane-rows
+  "How many wrapped rows the live reasoning pane shows: more than the settled
+  card's tail, so the stream is readable as it arrives."
+  14)
+
+(defn pane-segments
+  "The live reasoning pane as render segments: a header row, then the last
+  `pane-rows` markdown-parsed, reflowed rows of the thought so far. Pure, like
+  segments, so the pane is testable without a terminal."
+  [{:keys [text cols] :as _e}]
+  (lazy-seq
+   (cons {:t :line :role :thought :kind :thought-head :text "Reasoning · live"}
+         (map (fn [line]
+                {:t :line :role :thought :kind :thought-row
+                 :text (md/spans-text line)
+                 :spans line})
+              (take-last pane-rows
+                         (remove #(str/blank? (md/spans-text %))
+                                 (md/wrap-spans (md/parse-inline (str text))
+                                                (max 1 (int cols)))))))))
+
 (defn segments
-  "One thought as render segments: the header row, then the folded tail. `live?`
-  marks a thought still arriving; `cols` is the prose column width."
+  "One thought as render segments: the header row, then the folded tail. The
+  tail rows are markdown-parsed and reflowed, so inline **bold**/`code`/etc
+  style inside the slab the same way the answer prose does. `live?` marks a
+  thought still arriving; `cols` is the prose column width."
   [{:keys [text live? cols] :as _e}]
   (lazy-seq
    (cons {:t :line :role :thought :kind :thought-head :text (header live?)}
-         (map (fn [r]
-                {:t :line :role :thought :kind :thought-row :text r})
-              (rows text cols)))))
+         (map (fn [line]
+                {:t :line :role :thought :kind :thought-row
+                 :text (md/spans-text line)
+                 :spans line})
+              (take-last tail-rows
+                         (remove #(str/blank? (md/spans-text %))
+                                 (md/wrap-spans (md/parse-inline (str text))
+                                                (max 1 (int cols)))))))))

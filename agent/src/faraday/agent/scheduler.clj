@@ -28,8 +28,7 @@
   (:require [faraday.agent.yield :as y]
             [faraday.agent.loop :as loop]
             [faraday.rap :as rap]
-            [faraday.fanout :as fanout]
-            [faraday.thread :as thread]))
+            [faraday.fanout :as fanout]))
 
 (defrecord Scheduler [opts state lock])
 

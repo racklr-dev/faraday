@@ -1,4 +1,4 @@
-{:paths ["src" "resources" "test" "../thread/test" "../core/test" "../agent/test"]
+{:paths ["src" "resources" "test" "../core/test" "../agent/test" "../thread/test" "../rap/test" "../fanout/test" "../ledger/test" "../memo/test" "../memory/test" "../calculus/test" "../contracts/test" "../cells/test" "../forge/test" "../ensemble/test"]
 
  ;; lev (jlt-commons/lev) needs its C kernels + a BLAS loaded into this
  ;; process. The kernels live at ~/.config/lev/native (built by lev's `jolt
@@ -56,10 +56,8 @@
         {:local/root "../../glimmer"}
 
         racklr-dev/glimmer-tui
-        ;; local root, not the git pin: the selection wash lives in glimmer-tui
-        ;; (core.clj's :selection-spans ctx + render.clj's wash pass), and a
-        ;; git sha resolves an old checkout from gitlibs that has no such API.
-        ;; Repoint to the git pin once the wash is committed and pushed.
+        ;; git pin: the selection wash (core.clj's :selection-spans ctx +
+        ;; render.clj's wash pass) shipped in 410027a on racklr-dev's main.
         {:git/url "https://github.com/racklr-dev/glimmer-tui" :git/sha "410027a384d927d011e23bbeeb12bd05c6e1ab07"}
 
         racklr-dev/graph-viz
@@ -106,11 +104,11 @@
 
         racklr-dev/jolt-sandbox
         {:git/url "https://github.com/racklr-dev/jolt-sandbox"
-         :git/sha "7fcadf3d6d078bfcad119591b4258cd55cfe4bc7"}
+         :git/sha "d5c79528b510a73f271141c1a98f8ecc524f6a8d"}
 
         jolt-lang/jolt-pty
         {:git/url "https://github.com/racklr-dev/jolt-pty"
-         :git/sha "566a48652ca14b459b6a128e674c2400ba1e96c2"}
+         :git/sha "36690d7bcb17dc49eb6de7d684bbe0efa622dd1f"}
 
         racklr-dev/faraday-board
         {:local/root "../board"}

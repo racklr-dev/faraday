@@ -16,3 +16,5 @@ Feature: The CLI help is generated from the command list
   Scenario: serve is a documented command
     Given a fresh policy context
     Then the command list includes serve
+
+  @covered-by-test faraday.cli-test/command-names-keeps-count-and-order

@@ -9,7 +9,9 @@
             [tbd :as g]
             [ui_test.protocol :as p]
             [ui_test.adapters.tui :as tui-ad]
-            [ui_test.adapters.bui.surface :as bui-ad]))
+            [ui_test.adapters.bui.surface :as bui-ad]
+            [ui_test.stub-server :as stub]
+            [clojure.java.shell :as shell]))
 
 (def assert! g/assert!)
 
@@ -110,6 +112,7 @@
     (fn []
       ;; boot the real dashboard (faraday serve) if the port is not already up,
       ;; wait for it to answer, then drive it through the Playwright driver
+      (when-let [pc (:bctx @ctx)] (try (p/stop (:bui @ctx) pc) (catch Exception _ nil)))
       (start-console!)
       (let [a (bui-ad/new-bui)
             c (p/start a {:argv ["node" (str (System/getProperty "user.home") "/projects/jolt/jolt-ui-test/drivers/playwright_driver.js")]})]
@@ -135,8 +138,46 @@
         (when-not (.exists (java.io.File. gpath))
           (throw (ex-info (str "golden " f " missing") {})))
         true))]
+   [#"^Then the chat screen shows \"([^\"]*)\"$"
+    (fn [s] (wait-screen! (:tui @ctx) (:ctx @ctx) s 120000) true)]
+   [#"^Given a mocked model server replays \"?([^\"]+)\"?$"
+    (fn [fixture]
+      (let [fx (stub/load-fixture (str "../spec/fixtures/" fixture))
+            m (stub/start {:responses (:responses fx)})
+            settings (str (System/getProperty "java.io.tmpdir") "/faraday_stub_settings.edn")
+            _ (spit settings (str "{\"providers\":{\"stub\":{\"provider-type\":\"openai-completions\",\"base-url\":\"" (:url m) "\",\"api-key\":\"test\",\"model\":\"stub-model\"}},\"default-provider\":\"stub\",\"chat\":\"stub\"}")) ]
+        (swap! ctx assoc :stub m :stub-settings settings) true))]
+   [#"^Given faraday chat runs against the mocked model$"
+    (fn []
+      (when-let [pc (:ctx @ctx)] (try (p/stop (:tui @ctx) pc) (catch Exception _ nil)))
+      (let [a (tui-ad/new-tui)
+            c (p/start a {:argv [(str "FARADAY_SETTINGS=" (:stub-settings @ctx))
+                                 (faraday-bin) "chat"] :size [48 120]})]
+        (swap! ctx assoc :tui a :ctx c)
+        (wait-screen! a c "faraday" 90000) true))]
+   [#"^Then a curl to the stub returns the canned SSE$"
+    (fn []
+      (let [out (stub/replay (:stub @ctx) "/chat/completions")]
+        (when-not (str/includes? out "pong")
+          (throw (ex-info (str "stub replay missing pong: " out) {}))) true))]
+   [#"^Then the stub replays the scripted stream in order$"
+    (fn []
+      (let [out (stub/replay (:stub @ctx) "/chat/completions")
+            idx (fn [s] (str/index-of out s))]
+        (doseq [^String s ["turn-one" "alpha" "turn-two" "beta"]]
+          (when-not (idx s) (throw (ex-info (str "stream missing " s) {}))))
+        (when-not (< (idx "turn-one") (idx "alpha") (idx "turn-two") (idx "beta"))
+          (throw (ex-info "stream out of order" {}))) true))]
+   [#"^Then the chat pty is torn down$"
+    (fn [] (when-let [c (:ctx @ctx)] (p/stop (:tui @ctx) c))
+               (swap! ctx dissoc :tui :ctx) true)]
    [#"^Then the console web app is torn down$"
-    (fn [] (do (when-let [c (:bctx @ctx)] (p/stop (:bui @ctx) c))
+    (fn [] (do (when-let [c (:bctx @ctx)]
+               (p/stop (:bui @ctx) c)
+               ;; force-kill the driver proc: rpc/close alone can leave the
+               ;; node driver (and chromium) alive, hanging the runner at exit
+               (when-let [r (:rpc c)]
+                 (try (.destroy ^Process (:proc r)) (catch Exception _ nil))))
                (when-let [pr (:console-proc @ctx)]
                  (try (.destroy pr) (catch Exception _ nil)))
                (swap! ctx dissoc :bui :bctx :console-proc) true))]])

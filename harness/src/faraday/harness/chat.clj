@@ -125,9 +125,12 @@
        :error (str "no snapshot at " path)})))
 
 (def ^:private otel-log (str (System/getProperty "user.home") "/.cache/faraday/otel.log"))
-(def ^:private otel (sdk/init! {:service-name "faraday-harness"
-                                :processor :simple
-                                :exporter (stdout/json-exporter {:writer (fn [s] (spit otel-log (str s "\n") :append true))})}))
+
+;; init the OTel SDK for its side effect (the exporter writes to otel-log); the
+;; binding is unused — `tracer` below is what spans reference.
+(sdk/init! {:service-name "faraday-harness"
+            :processor :simple
+            :exporter (stdout/json-exporter {:writer (fn [s] (spit otel-log (str s "\n") :append true))})})
 (def ^:private tracer (sdk/tracer "faraday.harness"))
 
 (defn project-db?

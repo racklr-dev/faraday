@@ -3,7 +3,6 @@
 (ns faraday.bdd.tuiview-steps
   (:require [ui_test.adapters.tui :as tui]
             [ui_test.protocol :as p]
-            [clojure.string :as str]
             [clojure.test :refer [is]]))
 
 (def ^:private st (atom {}))

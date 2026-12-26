@@ -14,14 +14,9 @@
 
 (do (require (quote jolt.host)) (jolt.host/agent-threads-daemon!))
 
-(defn check [label expected got]
-  (if (= expected got)
-    (println (str "PASS " label))
-    (do (println (str "FAIL " label))
-        (println (str "  expected " (pr-str expected)))
-        (println (str "  got      " (pr-str got)))
-        (System/exit 1))))
-(defn check-true [label got] (check label true got))
+(require (quote [faraday.test-harness :as th]))
+(def check th/check)
+(def check-true th/check-true)
 
 (defn- find-button [pred w]
   (when w

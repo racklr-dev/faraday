@@ -361,7 +361,7 @@
   Appends entries to `state` and clears :busy?; on a fault or stall sets :error.
   Safe to run on a worker thread (only ratom swaps, no widget touches)."
   [opts state entries]
-  (let [{:keys [call exec system max-turns max-stall max-repairs max-compactions goal-fn context-budget guard cfg memory hooks summarize on-compress! thread-id crash-dir rescue-call rescue-turns rescue-depth]} opts
+  (let [{:keys [call exec system max-turns max-stall max-repairs max-compactions goal-fn context-budget guard cfg memory hooks summarize on-compress! thread-id crash-dir rescue-call rescue-turns rescue-depth read-nudge-cap]} opts
         ;; the execution policy (faraday.policy): resolved once here, so the
         ;; output/stop hooks and wrap-compress share one effective policy
         policy* (policy/resolve-policy (:policy opts))
@@ -381,6 +381,8 @@
         ;; convergence on a pure-read marathon regardless of progress; the dedup
         ;; cap escalates a cached repeat the model keeps re-issuing.
         read-cap (or (:read-cap opts) cg/default-read-cap)
+        error-refusal-cap (or (:error-refusal-cap opts) cg/default-error-refusal-cap)
+        read-nudge-cap (or (:read-nudge-cap opts) cg/default-read-nudge)
         dedup-cap (or (:dedup-cap opts) cg/default-dedup-cap)
         rescue-turns (or rescue-turns cg/default-rescue-turns)
         rescue-depth (or rescue-depth 0)
@@ -393,6 +395,8 @@
                                        :on-compress! on-compress!
                                        :policy policy*})
         seen (atom {})
+        fuzzy-memo (atom {})
+        error-counts (atom {})
         mutates? (fn [name args]
                    (if (contains? #{"run_shell" "shell" "exec"} name)
                      (guard/mutating-shell? (:argv args))
@@ -425,7 +429,14 @@
                                       (when *on-eval* (*on-eval* nil))
                                       re)]
                     (live-call!)
-                    (if prior
+                    (let [fkey (cg/fuzzy-read-key name args)
+                          fprior (when fkey (get @fuzzy-memo fkey))]
+                      (if (and (not prior) fprior (tools/read-only-tools name))
+                        [(mk-call)
+                         (live-entry! (assoc (:result fprior)
+                                             :text "(same file already read this turn — result unchanged; act on it, don't re-read)"
+                                             :cached? true))]
+                        (if prior
                       ;; exact repeat of a call already made this turn: replay the
                       ;; prior outcome instead of re-running. A read-only re-read
                       ;; returns a short "unchanged" note; a failed call is refused
@@ -454,7 +465,10 @@
                       ;; fresh call: guard, exec, record. Remember the outcome so a
                       ;; repeat short-circuits; a successful non-read-only tool may
                       ;; have changed state, so it drops the memo.
-                      (let [refusal (and guard (guard {:name name :args args} es))
+                      (let [ecount (get @error-counts name 0)
+                            refusal (or (when (= :refuse (cg/error-refusal-decision ecount error-refusal-cap))
+                                          (cg/error-refusal-note name ecount))
+                                        (and guard (guard {:name name :args args} es)))
                             res1 (if refusal {:status :error :error refusal} (exec name args))
                             [res-final call1 re1 call2 re2]
                             (if (and (true? (:retryable? res1)) (not (:interrupted? res1)))
@@ -469,15 +483,20 @@
                               [res1 (mk-call) (live-entry! (mk-result res1)) nil nil])]
                         (cond
                           (= :ok (:status res-final))
+                          (do (swap! error-counts dissoc name)
                           (if (tools/read-only-tools name)
-                            (swap! seen assoc key {:ok true :result (or re2 re1)})
+                            (do (swap! seen assoc key {:ok true :result (or re2 re1)})
+                                (when-let [fk (cg/fuzzy-read-key name args)]
+                                  (swap! fuzzy-memo assoc fk (or re2 re1))))
                             (when (mutates? name args)
-                              (reset! seen {})))
+                              (reset! seen {})
+                              (reset! fuzzy-memo {}))))
                           (= :error (:status res-final))
-                          (swap! seen assoc key {:ok false :error (:error res-final)}))
+                          (do (swap! seen assoc key {:ok false :error (:error res-final)})
+                              (swap! error-counts update name (fnil inc 0))))
                         (if re2
                           [call1 re1 call2 re2]
-                          [call1 re1])))))
+                          [call1 re1])))))))
         budget-note (fn [left]
                        (cond
                          (<= left 2)
@@ -616,6 +635,7 @@
            reported 0
            repairs 0
            stall-nudges 0
+           read-nudges 0
            compactions 0
            progressed? false
            start-count (count entries)
@@ -638,6 +658,14 @@
         (= :force (cg/converge-decision stall read-cap))
         (converge-end! es :read-marathon stall (cg/converge-note stall))
 
+        ;; early act-now nudge: a pure-read agent (never progressed) is told to
+        ;; act at read-nudge, well before the read-cap force, and reminded to
+        ;; batch independent reads. Bounded by read-nudge-escapes.
+        (and (not progressed?)
+             (= :nudge (cg/read-nudge-decision stall read-nudge-cap read-nudges cg/default-read-nudge-escapes)))
+        (recur left stall reported repairs stall-nudges (inc read-nudges) compactions progressed? start-count
+               (conj es {:role :user :content (cg/read-nudge-note stall)}))
+
         ;; tool budget exhausted (entry-count OR max-turns) but not stalled:
         ;; fold head ⊕ summary ⊕ tail and continue toward the goal instead of
         ;; force-stopping, so a long-horizon task keeps making progress across
@@ -658,6 +686,7 @@
                    reported           ; keep: repeated progress-reports are a real stall
                    repairs            ; keep: parse failures are not fixed by folding
                    0                  ; reset stall-nudges: a fresh window gets fresh escapes
+                   read-nudges          ; keep: spent nudges stay spent
                    (inc compactions)
                    false              ; reset progressed?
                    (count es')        ; new start-count for the folded window
@@ -680,6 +709,7 @@
                    reported
                    repairs
                    (inc stall-nudges) ; one escape spent
+                   read-nudges
                    compactions
                    progressed?
                    start-count
@@ -732,6 +762,7 @@
                      (if (:reported? outcome) (inc reported) 0)
                      (if (:repair? outcome) (inc repairs) 0)
                      stall-nudges
+                     read-nudges
                      compactions
                      (or progressed? (:progress? outcome))
                      start-count

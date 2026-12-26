@@ -7,13 +7,8 @@
             [glimmer.ratom :as r]
             [clojure.string :as str]))
 
-(defn check [label expected got]
-  (if (= expected got)
-    (println (str "PASS " label))
-    (do (println (str "FAIL " label))
-        (println (str "  expected " (pr-str expected)))
-        (println (str "  got      " (pr-str got)))
-        (System/exit 1))))
+(require (quote [faraday.test-harness :as th]))
+(def check th/check)
 
 (let [state (r/atom {:messages []})
       calls (atom 0)

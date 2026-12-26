@@ -98,7 +98,7 @@
      (if-not w
        {:world (str world) :refused? true
         :skips [{:name (str world)
-                 :reason (str "faraday does not install from " (str world)
+                 :reason (str "faraday does not install from " world
                               "; known worlds: "
                               (str/join ", " (map :name plan-seams/worlds)))}]}
        (let [d (detect w home)]

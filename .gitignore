@@ -23,3 +23,6 @@ PLAN.md
 # scratch / vendored experiments (nested git repos)
 .scratch/
 .nrepl-port
+
+# vendored cedar shim: flake.nix builds it from jolt-cedar; the native/ copy is a runtime artifact
+native/libcedar_policy.so

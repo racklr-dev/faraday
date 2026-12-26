@@ -25,3 +25,8 @@ Feature: Source scanning (outline + grep)
     Given the source first\nthe middle\nlast\n
     When I grep the source for middle
     Then the match is on line 2
+
+  @covered-by-test faraday.scan-test/grep-returns-matching-lines
+  @covered-by-test faraday.scan-test/multi-line-body-spans-to-end-line
+  @covered-by-test faraday.scan-test/scanner-tolerates-strings-comments-chars-regex
+  @covered-by-test faraday.harness.cycle-test/pure-scan-catches-generated-violations

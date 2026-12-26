@@ -3,11 +3,13 @@
 ;; The invariant: the ledger is canonical and append-only; everything the model
 ;; sees is a projection recomputable from it. project is a pure read over the
 ;; ledger transcript: compress (faraday.calculus.mdmin) -> chunk on headings ->
-;; page 0 (TOC + intro) + a read_page tool closure over the ephemeral pages.
-;; Nothing here mutates a ledger entry. The only durable write the pipeline
-;; makes is memo/put! of the raw doc (index-doc!) — the recovery index, so any
-;; compressed-away span stays addressable through faraday.memo. If a projection
-;; is wrong, delete it (deactivate!) and rebuild from the ledger.
+;; page 0 (TOC + intro) + two tool closures over the ephemeral pages —
+;; read_page (walk) and context_edit (drop/keep/recall) — sharing one dropped
+;; set, the working set the model edits as it goes. Nothing here mutates a
+;; ledger entry. The only durable write the pipeline makes is memo/put! of the
+;; raw doc (index-doc!) — the recovery index, so any compressed-away span stays
+;; addressable through faraday.memo. If a projection is wrong, delete it
+;; (deactivate!) and rebuild from the ledger.
 (ns faraday.agent.projection
   (:require [clojure.string :as str]
             [faraday.bus :as bus]
@@ -115,6 +117,19 @@
                              :offset {:type "integer"}
                              :len {:type "integer"}}}})
 
+(def context-edit-tool-spec
+  "The context_edit tool def that rides a paginated projection: drop/keep/
+  recall/list over the projection's pages. The ledger is never touched:
+  drops are lossless (recall is verbatim)."
+  {:name "context_edit"
+   :desc "edit the active context projection's working set: drop removes settled pages, keep keeps only the listed pages, recall returns dropped pages verbatim, list shows active vs dropped"
+   :args "{\"op\": \"drop\", \"pages\": [2,3]} | {:op \"keep\" :pages [0 1]} | {:op \"recall\" :pages [2]} | {:op \"list\"}"
+   :parameters {:type "object"
+                :properties {:op {:type "string"}
+                             :page {:type "integer"}
+                             :pages {:type "array" :items {:type "integer"}}}
+                :required ["op"]}})
+
 (defn wire-tools
   "The projection's tool defs in the provider's native function-calling shape
   ({:type \"function\" :function {:name :description :parameters}}) — the same
@@ -147,7 +162,10 @@
        :memo-key k})))
 
 (defn read-page-handler
-  "Build the read_page handler: a closure over the ephemeral pages + memo.
+  "Build the read_page handler: a closure over the ephemeral pages, the memo
+  (the recovery index), and the shared dropped set (an atom index -> retained
+  page text; a dropped page reads as a structured error pointing at recall,
+  and a batch skips dropped pages).
   Forms (an args map):
     {:page n}                      one page (0-based; 0 = TOC)
     {:page n :batch k}             pages n..n+k-1 (batch clamped to 1..3,
@@ -158,7 +176,7 @@
   Returns {:content s :next-page n-or-nil}; an unusable form throws, which the
   dispatch turns into a structured tool error. The handler never touches the
   ledger — pages are ephemeral, the memo is the recovery index."
-  [{:keys [pages memo batch]}]
+  [{:keys [pages dropped memo batch] :or {dropped nil}}]
   (let [n (count pages)]
     (fn [args]
       (cond
@@ -184,13 +202,103 @@
           (when (>= page n)
             (throw (ex-info (str "read_page: page " page " out of range (0.." (dec n) ")")
                             {:page page :pages n})))
-          (let [last-i (min (dec n) (+ page batch -1))]
+          (when (and dropped (get @dropped page))
+            (throw (ex-info (str "read_page: page " page " is dropped -- recall it with context_edit")
+                            {:page page :dropped true})))
+          (let [last-i (min (dec n) (+ page batch -1))
+                live (if dropped
+                       (remove (fn [i] (get @dropped i)) (range page (inc last-i)))
+                       (range page (inc last-i)))]
             {:content (str/join "\n\n"
                                 (map (fn [i] (page-text pages i))
-                                     (range page (inc last-i))))
+                                     live))
              :next-page (when (< last-i (dec n)) (inc last-i))
              :page page
              :pages-batched (inc (- last-i page))}))))))
+
+(defn context-edit-handler
+  "Build the context_edit handler: closure over the projection's pages + the
+  mutable dropped set (an atom, index -> {:index :heading :text}). Forms:
+    {:op \"drop\" :pages [i j]} or {:op \"drop\" :page i}  remove pages
+    {:op \"keep\" :pages [i j]}  keep only the listed pages, drop the rest
+    {:op \"recall\" :pages [i j]}  the dropped pages' text, verbatim
+    {:op \"list\"}  active vs dropped indices
+  Drops never touch the ledger: each dropped page's rendered text is retained
+  for verbatim recall, and the raw doc stays addressable through the memo.
+  Out-of-range indices, an empty page list, an unknown op, and recalling a
+  still-active page all throw -- dispatch turns them into tool errors."
+  [{:keys [pages dropped]}]
+  (fn [args]
+    (let [n (count pages)
+          op (str (:op args))
+          idxs (mapv long (or (seq (:pages args))
+                              (when-let [i (:page args)] [i])))]
+      (when (not= op "list")
+        (when (empty? idxs)
+          (throw (ex-info "context_edit: :pages (or :page) required" {:op op})))
+        (doseq [i idxs]
+          (when (or (< i 0) (>= i n))
+            (throw (ex-info (str "context_edit: page " i " out of range (0.." (dec n) ")")
+                            {:page i :pages n})))))
+      (case op
+        "drop"
+        (let [fresh (distinct (remove (fn [i] (get @dropped i)) idxs))
+              dupes (remove (set fresh) idxs)
+              entries (keep (fn [i]
+                              (when (contains? (set fresh) i)
+                                {:index i
+                                 :heading (:heading (nth pages i))
+                                 :text (page-text pages i)}))
+                            idxs)]
+          (when (seq entries)
+            (swap! dropped merge (into {} (map (fn [e] [(:index e) e]) entries))))
+          {:content (if (seq fresh)
+                      (str "dropped " (count fresh) " page(s): " (str/join ", " fresh)
+                           (when (seq dupes)
+                             (str " -- already dropped: " (str/join ", " dupes)))
+                           "\nrecall verbatim with context_edit({:op \"recall\" :pages ["
+                           (str/join ", " fresh) "]}); the ledger is untouched.")
+                      (str "nothing new to drop -- every listed page is already dropped"
+                           (when (seq dupes) (str ": " (str/join ", " dupes)))))})
+
+        "keep"
+        (let [keep-set (set (distinct idxs))
+              gone (remove keep-set (range n))
+              entries (map (fn [i]
+                              {:index i
+                               :heading (:heading (nth pages i))
+                               :text (page-text pages i)})
+                            gone)]
+          (swap! dropped merge (into {} (map (fn [e] [(:index e) e]) entries)))
+          {:content (str "kept page(s): " (str/join ", " (sort keep-set))
+                         "\ndropped " (count gone) " page(s)"
+                         (when (seq gone) (str ": " (str/join ", " gone)))
+                         "\nrecall any of them verbatim with context_edit({:op \"recall\" :pages [...]})")})
+
+        "recall"
+        (let [active-ones (remove (fn [i] (get @dropped i)) idxs)
+              dropped-ones (filter (fn [i] (get @dropped i)) idxs)]
+          (when (seq active-ones)
+            (throw (ex-info (str "context_edit: page(s) " (str/join ", " active-ones)
+                                 " still active -- read them with read_page, not recall")
+                            {:pages active-ones})))
+          {:content (str/join "\n\n"
+                              (map (fn [i] (:text (get @dropped i)))
+                                   (sort dropped-ones)))})
+
+        "list"
+        (let [active-idxs (remove (fn [i] (get @dropped i)) (range n))]
+          {:content (str "active pages: " (if (seq active-idxs)
+                                            (str/join ", " active-idxs)
+                                            "(none)")
+                         "\ndropped pages: " (if (seq @dropped)
+                                               (str/join ", " (sort (keys @dropped)))
+                                               "(none)")
+                         "\nrecall dropped pages verbatim with context_edit({:op \"recall\" :pages [...]})")})
+
+        (throw (ex-info (str "context_edit: unknown op " (pr-str (:op args))
+                             " -- drop | keep | recall | list")
+                        {:op op}))))))
 
 (defn project
   "Pure projection: transcript + memo + task -> model-facing messages + tools.
@@ -204,15 +312,20 @@
          :max-tokens n (default 600)}
 
   Returns {:messages [{:role :content} ..]   system + task + page 0 (TOC)
-           :tools [read-page-tool-spec]
+           :tools [read-page-tool-spec context-edit-tool-spec]
            :provenance {:memo-key :pages :page-shown :label :bytes}
-           :handler (read_page closure), nil when there is no doc}."
+           :handler (read_page closure) and :edit-handler (context_edit closure),
+           both nil when there is no doc — the shared dropped atom lets the two
+           handlers agree on what the working set currently holds}."
   [{:keys [transcript doc memo task strategy max-tokens batch]
     :or {strategy :aggressive max-tokens 600}}]
   (let [d (page-doc {:transcript transcript :doc doc})
         label (or (:label task) "document")
         key (when d (memo/key-of memo d))
         bytes (count (str d))
+        ;; the working set's drop state (index -> retained page text): the
+        ;; ledger stays canonical; context_edit moves pages in and out of here
+        dropped (atom {})
         ;; page 0 is the TOC; the content pages follow it, renumbered so every
         ;; breadcrumb and read_page index agrees on one numbering.
         pages (when (seq d)
@@ -223,9 +336,9 @@
                     (let [toc {:heading nil
                                :text (toc-body {:pages content-pages
                                                 :label label})}]
-                      (let [all (map-indexed (fn [i pg] (assoc pg :index i))
-                                             (cons toc content-pages))]
-                        (attach-breadcrumbs {:pages all :memo-key key :bytes bytes}))))))
+                      (attach-breadcrumbs {:pages (map-indexed (fn [i pg] (assoc pg :index i))
+                                                               (cons toc content-pages))
+                                          :memo-key key :bytes bytes})))))
         task-text (or (:text task)
                       (str "Work from the projected document \"" label
                            "\". Page 0 is the table of contents."))
@@ -241,11 +354,14 @@
                    [{:role "system" :content sys}
                     {:role "user" :content task-text}])]
     {:messages messages
-     :tools [read-page-tool-spec]
+     :tools [read-page-tool-spec context-edit-tool-spec]
      :provenance {:memo-key key :pages (count pages) :page-shown 0
                   :label label :bytes bytes}
      :handler (when (seq pages)
-                (read-page-handler {:pages pages :memo memo :batch batch}))}))
+                (read-page-handler {:pages pages :dropped dropped
+                                    :memo memo :batch batch}))
+     :edit-handler (when (seq pages)
+                     (context-edit-handler {:pages pages :dropped dropped}))}))
 
 (defn index-doc!
   "The recovery index: store the raw doc under its content hash (memo only —
@@ -266,6 +382,7 @@
   [proj]
   (let [rec {:id (:id proj)
              :handler (:handler proj)
+             :edit-handler (:edit-handler proj)
              :provenance (:provenance proj)}]
     (reset! active rec)
     (bus/publish! :projection/activated rec)
@@ -299,7 +416,7 @@
                            :max-tokens (or max-tokens 600)})]
         (when (:handler proj)
           (activate! (assoc proj :id (str (or label "task") ":" key))))
-        (cond-> request
-          (:messages proj) (assoc :messages (:messages proj))
-          (:tools proj) (assoc :tools (wire-tools (:tools proj)))
-          true (assoc :projection-provenance (:provenance proj)))))))
+        (-> request
+            (assoc :messages (:messages proj))
+            (assoc :tools (wire-tools (:tools proj)))
+            (assoc :projection-provenance (:provenance proj)))))))

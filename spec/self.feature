@@ -13,3 +13,6 @@ Feature: Improvement-note quench (negative reward, survival loop)
     When the operator quenches it 3 times
     Then the note is disabled
     And the note no longer rides the request
+
+  @covered-by-test faraday.self-test/a-fresh-note-is-active
+  @covered-by-test faraday.self-test/quench-demotes-then-disables

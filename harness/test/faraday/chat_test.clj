@@ -25,13 +25,8 @@
 
 (do (require (quote jolt.host)) (jolt.host/agent-threads-daemon!))
 
-(defn check [label expected got]
-  (if (= expected got)
-    (println (str "PASS " label))
-    (do (println (str "FAIL " label))
-        (println (str "  expected " (pr-str expected)))
-        (println (str "  got      " (pr-str got)))
-        (System/exit 1))))
+(require (quote [faraday.test-harness :as th]))
+(def check th/check)
 
 ;; -- word-wrap ----------------------------------------------------------------
 (check "wrap: short string" ["short"] (render/word-wrap "short" 20))
@@ -438,7 +433,7 @@
   (tui/press! 105)
   (tui/press! 10)
   ;; let the agentic future finish, then apply its queued re-renders
-  (Thread/sleep 500)
+  (Thread/sleep 1000)
   (tui/drain!)
   (tui/frame!)
   (let [text (apply str (scr/lines screen))]
@@ -460,10 +455,10 @@
   (tui/frame!)
   (doseq [c (map int "one")] (tui/press! c))
   (tui/press! 10)
-  (Thread/sleep 150) (tui/drain!) (tui/frame!)
+  (Thread/sleep 400) (tui/drain!) (tui/frame!)
   (doseq [c (map int "two")] (tui/press! c))
   (tui/press! 10)
-  (Thread/sleep 150) (tui/drain!) (tui/frame!)
+  (Thread/sleep 400) (tui/drain!) (tui/frame!)
   (check "composer empty after two sends" "" (entry-text))
   (tui/press! 16) (tui/drain!) (tui/frame!)
   (check "ctrl+p recalls the latest prompt" "two" (entry-text))

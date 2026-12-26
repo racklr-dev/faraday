@@ -17,7 +17,7 @@ LIBDIR ?= $(HOME)/.local/lib
 JOLT_CEDAR_DIR ?= $(HOME)/projects/jolt/jolt-cedar
 CEDAR_SO := native/libcedar_policy.so
 
-.PHONY: all cedar crashlog libkrun libkrun-fork sudoers install uninstall spec check triangulate test ci deps clean kondo
+.PHONY: all cedar crashlog libkrun libkrun-fork sudoers install uninstall spec check triangulate test ci deps clean kondo docs
 
 # Default: nothing to build (faraday is source-run via jolt), so `make` just
 # verifies the CLI launcher is in place and shows the targets.
@@ -165,6 +165,9 @@ test: kondo
 	cd agent && $(JOLT) run test/faraday/mycelium_sandbox_test.clj
 	cd calculus && $(JOLT) run test/faraday/calculus/mdmin_test.clj
 	cd calculus && $(JOLT) run test/faraday/calculus/clamp_test.clj
+	cd calculus && $(JOLT) run test/faraday/calculus/budget_test.clj
+	cd calculus && $(JOLT) run test/faraday/calculus/summary_test.clj
+	cd calculus && $(JOLT) run test/faraday/calculus/delimiter_test.clj
 	cd agent && $(JOLT) run test/faraday/projection_test.clj
 	cd harness && $(JOLT) run test/faraday/chat_test.clj
 	cd harness && $(JOLT) run test/faraday/stream_test.clj
@@ -215,8 +218,18 @@ test: kondo
 	cd harness && $(JOLT) run test/faraday/theme_picker_integration_test.clj
 	cd mycelium && $(JOLT) run test/faraday/mycelium_gate_test.clj
 
-# Full gate: lint, then unit tests, then the spec, then the writ laws.
-ci: test spec check
+# Generate docs/behaviours.md (one mermaid behaviour flowchart per
+# @covered-by-writ Gherkin feature) and docs/tools.md (the tool catalog from
+# the live registry). Automatic — rerun whenever features or tools change.
+docs:
+	cd harness && $(JOLT) run -m faraday.harness.behaviour-docs
+
+# Full gate: lint, then unit tests, then the spec, then the writ laws, then the
+# module-size rule (no source file over 500 lines of code).
+ci: test spec check module-size
+
+module-size:
+	./bin/check-module-size
 
 deps:
 	@echo "faraday deps are pinned per-module in */deps.edn (harness is the root of the dependency graph)"

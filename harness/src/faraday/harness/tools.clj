@@ -15,7 +15,6 @@
             [faraday.mycelium :as fm]
             [faraday.harness.workflow-tools :as wt]
             [faraday.harness.mycelium-cells :as mc]
-            [mycelium.core :as myc]
             [mycelium.cell :as mcell]
             [faraday.agent.projection :as projection]
             [faraday.calculus.clamp :as clamp]
@@ -49,6 +48,21 @@
 
 (defn- ok [s] {:status :ok :exit 0 :stdout (str s) :stderr ""})
 (defn- err [s] {:status :error :exit 1 :stdout "" :stderr (str s) :error (str s)})
+
+(defn- projection-tool-dispatch
+  "Dispatch a tool backed by the active context projection. handler-key selects
+  the closure on the projection record (:handler for read_page, :edit-handler
+  for context_edit); tool-name labels the no-projection error. Both projection
+  tools share this shape — run the handler, fold in :next-page, or explain the
+  missing projection."
+  [handler-key tool-name args]
+  (let [p (projection/current)]
+    (if-let [h (handler-key p)]
+      (let [r (h args)]
+        (ok (str (:content r)
+                  (when-let [np (:next-page r)]
+                    (str "\n\nnext-page: " np)))))
+      (err (str tool-name ": no active projection — run the task with :projection :paginate")))))
 
 (def ^:private tool-result-limit-atom
   "The live tool-result ceiling (characters), settable from config
@@ -102,6 +116,21 @@
 (def read-only-tools
   #{"read_page" "board" "cell_registry" "task_list" "task_show" "scope_list" "hook_list" "hooks_for" "sandbox_status" "read_file"
     "grep" "outline" "list_tools" "cells" "cell_show" "loop_get" "snapshot" "restore" "improvements" "improvement_show" "session_recall"})
+
+(def validation-command-patterns
+  #"(\btest\b|\bspec\b|screenshot|drive[-_]shots|ui[-_]test|jolt-ui-test|\blint\b|integration|functional|--test|-test\b|_test\b|/test|-M:shots)")
+
+(defn validation-tool?
+  "True when a tool invocation is validation work — tests, screenshots, linters,
+  integration/functional runs — rather than productive editing. Validation
+  stdout is buffered to a collapsible slab (and subject to the validation
+  budget) instead of dripping live into the transcript's :eval stream, which is
+  what clobbers the TUI when a shotter grinds through every view. Matched on the
+  command/code text; a conservative first cut, tuned per project later." 
+  [name args]
+  (let [argv (or (:argv args) [])
+        s (str (str/join " " (map str argv)) " " (or (:code args) ""))]
+    (boolean (re-find validation-command-patterns s))))
 
 (declare tool-specs)
 
@@ -203,18 +232,10 @@
             hs (h/resolve-hooks hd (:id p) (or (:rel-path args) ""))]
         (ok (pr-str (select-keys hs [:scope :hooks-vector]))))
 
-      "read_page"
-      ;; the active projection's read_page handler (a closure over the
-      ;; ephemeral pages + memo): page / batch / section / memo-span forms.
-      ;; The ledger is never read here — the memo is the recovery index and
-      ;; the pages are ephemeral (recomputable from the ledger).
-      (let [p (projection/current)]
-        (if-let [h (:handler p)]
-          (let [r (h args)]
-            (ok (str (:content r)
-                     (when-let [np (:next-page r)]
-                       (str "\n\nnext-page: " np)))))
-          (err "read_page: no active projection — run the task with :projection :paginate")))
+      ;; read_page + context_edit are both projection-backed: dispatch through
+      ;; the shared helper (handler-key picks :handler vs :edit-handler).
+      "read_page" (projection-tool-dispatch :handler "read_page" args)
+      "context_edit" (projection-tool-dispatch :edit-handler "context_edit" args)
 
       (err (str "unknown tool " (pr-str name))))
     (catch Exception e
@@ -416,7 +437,7 @@
       (if-not (.isFile f)
         (assoc (err (str "outline: " path " does not exist")) :progress? false)
         (let [forms (scan/outline-forms (slurp f))]
-          (assoc (ok (str (count forms) " top-level forms in " (str (:path args)) "\n"
+          (assoc (ok (str (count forms) " top-level forms in " (:path args) "\n"
                           (str/join "\n" (map (fn [{:keys [start end head name]}]
                                                 (format "%4d..%-4d %-10s %s" start end head (or name "")))
                                               forms))))
@@ -614,15 +635,12 @@
     :desc "run a mycelium workflow: an EDN manifest {:cells {ref cell-id} :pipeline [ref..]} over :input data, invoking each cell's handler in pipeline order (first ref must be :start)"
     :args "{:manifest {:cells {:start :some/cell} :pipeline [:start]} :input {:x 1}}"
     :parameters (req {:manifest {:type "object"} :input {:type "object"}} ["manifest"])}
-   {:name "read_page"
-    :desc "read one page of the active context projection (page 0 = TOC) — works only while a :projection :paginate run is active"
-    :args "{:page 3} | {:page 3 :batch 3} | {:section \"Security\"} | {:memo \"<key>\" :offset 0 :len 512}"
-    :parameters (obj {:page {:type "integer"}
-                      :batch {:type "integer"}
-                      :section {:type "string"}
-                      :memo {:type "string"}
-                      :offset {:type "integer"}
-                      :len {:type "integer"}})}])
+   ;; read_page + context_edit are single-sourced from faraday.agent.projection
+   ;; (the owner of the wire specs the model sees); the catalog entries here
+   ;; reference those same constants so the two can't drift. The merged desc
+   ;; keeps the paginate precondition AND the form examples.
+   (assoc projection/read-page-tool-spec :desc "read one page of the active context projection (page 0 = TOC) — works only while a :projection :paginate run is active: {:page n}, {:page n :batch k}, {:section \"Title\"}, or {:memo key :offset 0 :len 512} for a raw ledger span")
+   (assoc projection/context-edit-tool-spec :desc "edit the active context projection's working set (needs :projection :paginate): {:op \"drop\" :pages [2 3]} removes settled pages, {:op \"keep\" :pages [...] } keeps only the listed pages, {:op \"recall\" :pages [...] } returns dropped pages verbatim, {:op \"list\"} shows active vs dropped")])
 
 (defn skill-tool-specs
   "The loaded skill tools as tool-spec maps (name/desc/args/parameters)."

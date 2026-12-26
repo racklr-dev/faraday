@@ -12,7 +12,6 @@
             [faraday.board.runtime :as crt]
             [faraday.harness.app :as app]
             [faraday.harness.mouse :as mouse]
-            [clojure.string :as str]
             [clojure.stacktrace :as st]))
 
 (defn app

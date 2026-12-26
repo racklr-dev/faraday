@@ -5,13 +5,8 @@
   (:require [faraday.harness.thought :as th]
             [faraday.harness.stream :as s]))
 
-(defn check [label expected got]
-  (if (= expected got)
-    (println (str "PASS " label))
-    (do (println (str "FAIL " label))
-        (println (str "  expected " (pr-str expected)))
-        (println (str "  got      " (pr-str got)))
-        (System/exit 1))))
+(require (quote [faraday.test-harness :as ths]))
+(def check ths/check)
 
 (check "a thought still arriving says so" "Thinking…" (th/header true))
 (check "a settled thought does not" "Thought" (th/header false))
@@ -32,14 +27,19 @@
        ["aaa bbb" "ccc"]
        (th/rows "aaa bbb ccc" 7))
 
-(check "segments lead with the header, then the folded tail"
-       [{:t :line :role :thought :kind :thought-head :text "Thinking…"}
-        {:t :line :role :thought :kind :thought-row :text "three"}
-        {:t :line :role :thought :kind :thought-row :text "four"}
-        {:t :line :role :thought :kind :thought-row :text "five"}
-        {:t :line :role :thought :kind :thought-row :text "six"}]
-       (vec (th/segments {:text "one\ntwo\nthree\nfour\nfive\nsix"
-                          :live? true :cols 40})))
+(let [segs (vec (th/segments {:text "one\ntwo\nthree\nfour\nfive\nsix"
+                              :live? true :cols 40}))]
+  (check "segments lead with the header" "Thinking…" (:text (nth segs 0)))
+  (check "the folded tail is the last four rows"
+         ["three" "four" "five" "six"]
+         (map :text (rest segs)))
+  (check "tail rows carry markdown spans" true (every? (fn [s] (:spans s)) (rest segs))))
+
+(check "inline bold styles inside the slab"
+       true
+       (boolean
+        (some (fn [s] (:strong (:style s)))
+              (:spans (second (vec (th/segments {:text "**b**" :cols 40})))))))
 
 (check "expand seats a carried thought ahead of its answer"
        [{:role :thinking :text "hm"} {:role :assistant :content "a" :thinking "hm"}]
@@ -65,5 +65,12 @@
   (check "the transcript then renders the thought as a card"
          true
          (boolean (some (fn [e] (= :thinking (:role e))) (th/expand (:messages st))))))
+
+(let [segs (vec (th/pane-segments
+                 {:text (apply str (interpose "\n" (map (fn [i] (str "row" i)) (range 30))))
+                  :cols 40}))]
+  (check "the live pane leads with its own header" "Reasoning · live" (:text (nth segs 0)))
+  (check "the pane folds to pane-rows" th/pane-rows (count (rest segs)))
+  (check "pane rows carry markdown spans" true (every? (fn [s] (:spans s)) (rest segs))))
 
 (println "ALL THOUGHT TESTS PASSED")

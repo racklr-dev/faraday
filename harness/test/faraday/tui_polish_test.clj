@@ -11,14 +11,9 @@
             [glimmer-tui.widget :as w]
             [clojure.string :as str]))
 
-(defn check [label expected got]
-  (if (= expected got)
-    (println (str "PASS " label))
-    (do (println (str "FAIL " label))
-        (println (str "  expected " (pr-str expected)))
-        (println (str "  got      " (pr-str got)))
-        (System/exit 1))))
-(defn check-true [label got] (check label true got))
+(require (quote [faraday.test-harness :as th]))
+(def check th/check)
+(def check-true th/check-true)
 
 (binding [themes/*settings-file* (doto (java.io.File/createTempFile "faraday-themes" ".json") (spit "{}"))
           themes/*themes-dir* (doto (java.io.File/createTempFile "faraday-themes-dir" ".d") (.mkdirs))
