@@ -39,6 +39,10 @@ jobs:
           curl -sSL https://github.com/clj-kondo/clj-kondo/releases/latest/download/clj-kondo-2026.12.07-linux-amd64.zip -o /tmp/clj-kondo.zip
           unzip -q /tmp/clj-kondo.zip -d /tmp/clj-kondo
           install -m755 /tmp/clj-kondo/clj-kondo /usr/local/bin/clj-kondo
+      - name: Install glimmer (harness deps.edn local/root ../../glimmer)
+        run: |
+          git clone --depth 1 https://github.com/jolt-lang/glimmer.git "$GITHUB_WORKSPACE/glimmer"
+          cd "$GITHUB_WORKSPACE/glimmer" && git fetch --depth 1 origin 3fd4035693da0547d44780f719c998671e44a7bf && git checkout -q 3fd4035693da0547d44780f719c998671e44a7bf
       - name: Run test suite
         env:
           JOLT: jolt
