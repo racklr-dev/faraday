@@ -6,6 +6,9 @@
             [faraday.ledger :as ledger]
             [faraday.memo :as memo]))
 
+;; the parallel checks use futures, whose threads would keep the process alive
+(do (require (quote jolt.host)) (jolt.host/agent-threads-daemon!))
+
 (defn check [label expected got]
   (if (= expected got)
     (println (str "PASS " label))
@@ -120,5 +123,58 @@
              (memory/extract! mem "thr_e" :extract (fn [_] {:custom true})))
       (check "custom learning stored" true
              (get-in (memory/salient mem "thr_e") [:custom])))))
+
+;; -- one connection, many threads ---------------------------------------------
+;; A scheduler checkpoints from many threads at once. An unlocked connection
+;; loses writes, throws, or crashes the process inside sqlite.
+(defn in-parallel
+  "Run (f i) for i in 0..n-1, all started together. Returns the results in order.
+  A call that throws gives [:threw message]; one stuck for 20s, :stuck."
+  [n f]
+  (let [go (promise)
+        fs (mapv (fn [i] (future @go (try (f i) (catch Throwable t [:threw (ex-message t)]))))
+                 (range n))]
+    (deliver go true)
+    (mapv #(deref % 20000 :stuck) fs)))
+
+(with-mem
+  (fn [mem l _ _]
+    (let [n 16 rounds 40
+          tid #(str "thr_p" %)]
+      (doseq [j (range 3)] (ledger/append! l (msg "thr_idx" (str "i" j))))
+      (check "parallel use of every operation"
+             (repeat n :ok)
+             (in-parallel n
+               (fn [i]
+                 (doseq [r (range rounds)]
+                   (memory/checkpoint! mem (tid i) {:round r :pad (apply str (repeat 200 "x"))})
+                   (when-not (= r (:round (memory/restore mem (tid i))))
+                     (throw (ex-info "read back another round" {:thread i :round r})))
+                   (memory/note! mem (tid i) :fact r)
+                   (when-not (= {:fact r} (memory/salient mem (tid i)))
+                     (throw (ex-info "read back another fact" {:thread i :round r})))
+                   (memory/facts mem (tid i))
+                   (memory/fact-keys mem (tid i))
+                   (memory/breadcrumbs mem (tid i))
+                   (memory/list-threads mem)
+                   (memory/search mem "spawn"))
+                 :ok)))
+      (check "every thread's last checkpoint is kept"
+             (repeat n (dec rounds))
+             (map #(:round (memory/restore mem (tid %))) (range n)))
+      ;; read-then-write operations: of n callers, one sees the change it made
+      (let [winners (fn [setup f]
+                      (frequencies (repeatedly 10 #(do (setup) (count (filter true? (in-parallel n (fn [_] (f)))))))))
+            note #(memory/note! mem "thr_w" :k 1)]
+        (check "one demote! wins" {1 10} (winners note #(memory/demote! mem "thr_w" :k)))
+        (check "one promote! wins" {1 10}
+               (winners #(do (note) (memory/demote! mem "thr_w" :k))
+                        #(memory/promote! mem "thr_w" :k)))
+        (check "one delete-fact! wins" {1 10} (winners note #(memory/delete-fact! mem "thr_w" :k)))
+        (check "one drop-checkpoint! wins" {1 10}
+               (winners #(memory/checkpoint! mem "thr_w" {}) #(memory/drop-checkpoint! mem "thr_w"))))
+      (check "index-thread! never doubles a thread's documents"
+             (repeat n 3)
+             (in-parallel n (fn [_] (memory/index-thread! mem "thr_idx")))))))
 
 (println "ALL MEMORY TESTS PASSED")

@@ -150,6 +150,7 @@ test: kondo
 	cd harness && $(JOLT) run test/faraday/workflows_test.clj
 	cd agent && $(JOLT) run test/faraday/mw_test.clj
 	cd agent && $(JOLT) run test/faraday/turn_test.clj
+	cd memory && $(JOLT) run test/faraday/memory_test.clj
 	cd agent && $(JOLT) run test/faraday/scheduler_test.clj
 	cd agent && $(JOLT) run test/faraday/mycelium_graph_test.clj
 	cd agent && $(JOLT) run test/faraday/mycelium_layout_test.clj
