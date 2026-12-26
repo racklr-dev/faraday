@@ -38,14 +38,20 @@ jobs:
           git clone --depth 1 --recursive https://github.com/racklr-dev/jolt.git "$HOME/jolt"
           cd "$HOME/jolt" && make deps && make seed
           echo "$HOME/jolt/bin" >> "$GITHUB_PATH"
-      - name: Install glimmer (harness deps.edn local/root ../../glimmer)
+      - name: Provision sibling deps (glimmer, graph-viz, jolt-ui-test) + cedar
         run: |
-          git clone --depth 1 https://github.com/jolt-lang/glimmer.git "$GITHUB_WORKSPACE/../glimmer"
-          cd "$GITHUB_WORKSPACE/../glimmer" && git fetch --depth 1 origin 3fd4035693da0547d44780f719c998671e44a7bf && git checkout -q 3fd4035693da0547d44780f719c998671e44a7bf
-      - name: Build cedar shim
-        run: |
+          for r in glimmer graph-viz jolt-ui-test; do \
+            git clone --depth 1 https://github.com/racklr-dev/$r.git "$GITHUB_WORKSPACE/$r" || \
+            git clone --depth 1 https://github.com/jolt-lang/$r.git "$GITHUB_WORKSPACE/$r"; done
+          cd "$GITHUB_WORKSPACE/glimmer" && git fetch --depth 1 origin 3fd4035693da0547d44780f719c998671e44a7bf && git checkout -q 3fd4035693da0547d44780f719c998671e44a7bf
           git clone --depth 1 https://github.com/racklr-dev/jolt-cedar.git "$HOME/jolt-cedar"
           make cedar JOLT_CEDAR_DIR="$HOME/jolt-cedar"
+          echo "JOLT_CEDAR_LIB=$GITHUB_WORKSPACE/native/libcedar_policy.so" >> "$GITHUB_ENV"
+      - name: Install clj-kondo
+        run: |
+          curl -sSL https://github.com/clj-kondo/clj-kondo/releases/latest/download/clj-kondo-2026.12.07-linux-amd64.zip -o /tmp/clj-kondo.zip
+          unzip -q /tmp/clj-kondo.zip -d /tmp/clj-kondo
+          install -m755 /tmp/clj-kondo/clj-kondo /usr/local/bin/clj-kondo
       - name: Run module tests
         env:
           JOLT: jolt
@@ -62,6 +68,11 @@ jobs:
           git clone --depth 1 --recursive https://github.com/racklr-dev/jolt.git "$HOME/jolt"
           cd "$HOME/jolt" && make deps && make seed
           echo "$HOME/jolt/bin" >> "$GITHUB_PATH"
+      - name: Install clj-kondo
+        run: |
+          curl -sSL https://github.com/clj-kondo/clj-kondo/releases/latest/download/clj-kondo-2026.12.07-linux-amd64.zip -o /tmp/clj-kondo.zip
+          unzip -q /tmp/clj-kondo.zip -d /tmp/clj-kondo
+          install -m755 /tmp/clj-kondo/clj-kondo /usr/local/bin/clj-kondo
       - name: Run writ/spec gate
         env:
           JOLT: jolt
