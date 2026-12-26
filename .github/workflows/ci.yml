@@ -15,8 +15,10 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install clj-kondo
         run: |
-          curl -sSL https://github.com/clj-kondo/clj-kondo/releases/latest/download/clj-kondo-linux-x86_64 -o /usr/local/bin/clj-kondo
-          chmod +x /usr/local/bin/clj-kondo
+          curl -sSL https://github.com/clj-kondo/clj-kondo/releases/latest/download/clj-kondo-2026.12.07-linux-amd64.zip -o /tmp/clj-kondo.zip
+          unzip -q /tmp/clj-kondo.zip -d /tmp/clj-kondo
+          install -m755 /tmp/clj-kondo/clj-kondo /usr/local/bin/clj-kondo
+          clj-kondo --version
       - name: Lint
         env:
           KONDO: clj-kondo
@@ -31,6 +33,11 @@ jobs:
         run: |
           git clone --depth 1 https://github.com/racklr-dev/jolt.git "$HOME/jolt"
           echo "$HOME/jolt/bin" >> "$GITHUB_PATH"
+      - name: Install clj-kondo
+        run: |
+          curl -sSL https://github.com/clj-kondo/clj-kondo/releases/latest/download/clj-kondo-2026.12.07-linux-amd64.zip -o /tmp/clj-kondo.zip
+          unzip -q /tmp/clj-kondo.zip -d /tmp/clj-kondo
+          install -m755 /tmp/clj-kondo/clj-kondo /usr/local/bin/clj-kondo
       - name: Run test suite
         env:
           JOLT: jolt
