@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: clj-kondo
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install clj-kondo
+        run: |
+          curl -sSL https://github.com/clj-kondo/clj-kondo/releases/latest/download/clj-kondo-linux-x86_64 -o /usr/local/bin/clj-kondo
+          chmod +x /usr/local/bin/clj-kondo
+      - name: Lint
+        env:
+          KONDO: clj-kondo
+        run: make kondo
+
+  test:
+    name: tests (jolt)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install jolt
+        run: |
+          git clone --depth 1 https://github.com/racklr-dev/jolt.git "$HOME/jolt"
+          echo "$HOME/jolt/bin" >> "$GITHUB_PATH"
+      - name: Run test suite
+        env:
+          JOLT: jolt
+          KONDO: clj-kondo
+        run: make test
+      - name: Run writ/spec gate
+        env:
+          JOLT: jolt
+          KONDO: clj-kondo
+        run: make check
