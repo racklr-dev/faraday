@@ -401,22 +401,22 @@
 (check "a memory ask below the floor is refused by name"
        true
        (try (do (c/resolve-sandbox (loadc (tmpfile {:sandbox {:memory_mib 64}}))) false)
-            (catch Exception e (boolean (re-find "sandbox.memory_mib" (ex-message e))))))
+            (catch Exception e (boolean (.contains (ex-message e) "sandbox.memory_mib")))))
 (check "a memory ask over the ceiling is refused, naming the knob to raise"
        true
        (try (do (c/resolve-sandbox (loadc (tmpfile {:sandbox {:memory_mib 99999}}))) false)
-            (catch Exception e (boolean (re-find "max_memory_mib" (ex-message e))))))
+            (catch Exception e (boolean (.contains (ex-message e) "max_memory_mib")))))
 (check "a non-integer is refused"
        true
        (try (do (c/resolve-sandbox (loadc (tmpfile {:sandbox {:memory_mib "two gig"}}))) false)
-            (catch Exception e (boolean (re-find "whole number" (ex-message e))))))
+            (catch Exception e (boolean (.contains (ex-message e) "whole number")))))
 (check "an operator-raised ceiling admits a bigger guest"
        12000 (:memory-mib (c/resolve-sandbox (loadc (tmpfile {:sandbox {:memory_mib 12000
                                                                            :max_memory_mib 16384}})))))
 (check "cpus above the ceiling are refused"
        true
        (try (do (c/resolve-sandbox (loadc (tmpfile {:sandbox {:cpus 999}}))) false)
-            (catch Exception e (boolean (re-find "sandbox.cpus" (ex-message e))))))
+            (catch Exception e (boolean (.contains (ex-message e) "sandbox.cpus")))))
 
 (println "ALL CONFIG TESTS PASSED")
 (shutdown-agents)
