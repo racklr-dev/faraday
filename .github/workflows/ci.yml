@@ -42,6 +42,10 @@ jobs:
         run: |
           git clone --depth 1 https://github.com/jolt-lang/glimmer.git "$GITHUB_WORKSPACE/../glimmer"
           cd "$GITHUB_WORKSPACE/../glimmer" && git fetch --depth 1 origin 3fd4035693da0547d44780f719c998671e44a7bf && git checkout -q 3fd4035693da0547d44780f719c998671e44a7bf
+      - name: Build cedar shim
+        run: |
+          git clone --depth 1 https://github.com/racklr-dev/jolt-cedar.git "$HOME/jolt-cedar"
+          make cedar JOLT_CEDAR_DIR="$HOME/jolt-cedar"
       - name: Run module tests
         env:
           JOLT: jolt
