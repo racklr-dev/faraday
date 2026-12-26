@@ -136,68 +136,13 @@ triangulate: kondo
 
 # The unit/integration tests (the hermetic core: policy, mw, turn, chat,
 # recall, self). Run from each module so its own deps.edn resolves.
+FARADAY_TEST_DIRS := forge agent cells harness memory calculus console
+
 test: kondo
-	cd forge && $(JOLT) test/faraday/forge/repo_test.clj
-	cd forge && $(JOLT) test/faraday/forge/grow_test.clj
-	cd agent && $(JOLT) test/faraday/policy_test.clj
-	cd cells && $(JOLT) test/faraday/cells_test.clj
-	cd cells && $(JOLT) test/faraday/cells_step_test.clj
-	cd cells && $(JOLT) test/faraday/cells_marketplace_step_test.clj
-	cd cells && $(JOLT) test/faraday/cells_shareable_step_test.clj
-	cd cells && $(JOLT) test/faraday/cells_surface_step_test.clj
-	cd harness && $(JOLT) test/faraday/harness/cells_registry_test.clj
-	cd harness && $(JOLT) test/faraday/flake_test.clj
-	cd harness && $(JOLT) test/faraday/workflows_test.clj
-	cd agent && $(JOLT) test/faraday/mw_test.clj
-	cd agent && $(JOLT) test/faraday/turn_test.clj
-	cd memory && $(JOLT) test/faraday/memory_test.clj
-	cd agent && $(JOLT) test/faraday/scheduler_test.clj
-	cd agent && $(JOLT) test/faraday/mycelium_graph_test.clj
-	cd agent && $(JOLT) test/faraday/mycelium_layout_test.clj
-	cd agent && $(JOLT) test/faraday/failure_test.clj
-	cd agent && $(JOLT) test/faraday/mycelium_verdict_test.clj
-	cd agent && $(JOLT) test/faraday/mycelium_resilience_test.clj
-	cd agent && $(JOLT) test/faraday/mycelium_fork_join_test.clj
-	cd agent && $(JOLT) test/faraday/mycelium_compile_test.clj
-	cd agent && $(JOLT) test/faraday/mycelium_persist_test.clj
-	cd agent && $(JOLT) test/faraday/mycelium_board_test.clj
-	cd agent && $(JOLT) test/faraday/mycelium_brief_test.clj
-	cd agent && $(JOLT) test/faraday/mycelium_sandbox_test.clj
-	cd calculus && $(JOLT) test/faraday/calculus/mdmin_test.clj
-	cd calculus && $(JOLT) test/faraday/calculus/clamp_test.clj
-	cd calculus && $(JOLT) test/faraday/calculus/budget_test.clj
-	cd calculus && $(JOLT) test/faraday/calculus/summary_test.clj
-	cd calculus && $(JOLT) test/faraday/calculus/delimiter_test.clj
-	cd agent && $(JOLT) test/faraday/projection_test.clj
-	cd harness && $(JOLT) test/faraday/chat_test.clj
-	cd harness && $(JOLT) test/faraday/stream_test.clj
-	cd harness && $(JOLT) test/faraday/thought_test.clj
-	cd harness && $(JOLT) test/faraday/turn_batch_test.clj
-	cd harness && $(JOLT) test/faraday/skill_test.clj
-	cd harness && $(JOLT) test/faraday/recall_test.clj
-	cd harness && $(JOLT) test/faraday/self_test.clj
-	cd harness && $(JOLT) test/faraday/run_workflow_test.clj
-	cd harness && $(JOLT) test/faraday/tools_test.clj
-	cd harness && $(JOLT) test/faraday/read_page_test.clj
-	cd harness && $(JOLT) test/faraday/llm_test.clj
-	cd harness && $(JOLT) test/faraday/llm_unit_test.clj
-	cd harness && $(JOLT) test/faraday/llm_anthropic_test.clj
-	cd harness && $(JOLT) test/faraday/models_test.clj
-	cd harness && $(JOLT) test/faraday/convergence_test.clj
-	cd harness && $(JOLT) test/faraday/status_test.clj
-	cd harness && $(JOLT) test/faraday/terminal_test.clj
-	cd harness && $(JOLT) test/faraday/batching_test.clj
-	cd harness && $(JOLT) test/faraday/exit_log_test.clj
-	cd harness && $(JOLT) test/faraday/headless_test.clj
-	cd harness && $(JOLT) test/faraday/llm_stream_real_test.clj
-	cd harness && $(JOLT) test/faraday/config_test.clj
-	cd harness && $(JOLT) test/faraday/ensemble_test.clj
-	cd harness && $(JOLT) test/faraday/sandbox_memory_test.clj
-	cd harness && $(JOLT) test/faraday/deps_test.clj
-	cd harness && $(JOLT) test/faraday/harness/cycle_test.clj
-	cd harness && $(JOLT) test/faraday/console_test.clj
-	cd console && $(JOLT) test/faraday/tabs_test.clj
-	cd console && $(JOLT) test/faraday/handler_test.clj
+	@for d in $(FARADAY_TEST_DIRS); do $(MAKE) --no-print-directory test-module M=$$d || exit 1; done
+
+test-module:
+	cd $(M) && find test -name '*_test.clj' ! -name 'props_test.clj' | xargs -P 4 -n 1 $(JOLT)
 	cd console && $(JOLT) test/faraday/chat_test.clj
 	cd console && $(JOLT) test/faraday/session_test.clj
 	cd harness && $(JOLT) test/faraday/harness/console_session_test.clj
