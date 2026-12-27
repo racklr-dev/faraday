@@ -145,26 +145,28 @@ test: kondo
 test-module:
 	cd $(M) && $(JOLT) path >/dev/null
 	cd $(M) && FARADAY_MODULE=$(M) timeout 1800 jolt ../tools/run_module_tests.clj > /tmp/mod-$(M).log 2>&1; if grep -q NS-FAILED /tmp/mod-$(M).log; then cd $(M) && find test -name '*_test.clj' ! -name 'props_test.clj' ! -name 'harness_test.clj' ! -name 'stall_test.clj' ! -name 'tui_dialog_test.clj' ! -name 'tui_fold_copy_test.clj' ! -name 'tui_views_test.clj' ! -name 'agent_test.clj' ! -name 'loop_test.clj' ! -name 'scheduler_fanout_test.clj' ! -name 'model_test.clj' | xargs -P 1 -n 1 sh -c 'timeout 900 jolt "$$0" || { echo "TEST-FAILED: $$0"; exit 1; }'; fi
-	cd harness && $(JOLT) test/faraday/tui_views_test.clj
-	cd console && $(JOLT) test/faraday/chat_test.clj
-	cd console && $(JOLT) test/faraday/session_test.clj
-	cd harness && $(JOLT) test/faraday/harness/console_session_test.clj
-	cd harness && $(JOLT) test/faraday/harness/console_routes_test.clj
-	cd harness && $(JOLT) test/faraday/harness/console_chat_test.clj
-	cd console && $(JOLT) test/faraday/composer_test.clj
-	cd harness && $(JOLT) test/faraday/harness/console_composer_test.clj
-	cd console && $(JOLT) test/faraday/control_plane_test.clj
-	cd harness && $(JOLT) test/faraday/harness/console_control_plane_test.clj
-	cd console && $(JOLT) test/faraday/export_test.clj
-	cd harness && $(JOLT) test/faraday/harness/console_export_test.clj
-	cd console && $(JOLT) test/faraday/edn_chain_test.clj
-	cd harness && $(JOLT) test/faraday/mouse_test.clj
-	cd harness && $(JOLT) test/faraday/mouse_integration_test.clj
-	cd harness && $(JOLT) test/faraday/themes_test.clj
-	cd harness && $(JOLT) test/faraday/dialog_test.clj
-	cd harness && $(JOLT) test/faraday/theme_picker_test.clj
-	cd harness && $(JOLT) test/faraday/theme_picker_integration_test.clj
-	cd mycelium && $(JOLT) test/faraday/mycelium_gate_test.clj
+	@printf '%s\n' \
+	  'harness test/faraday/tui_views_test.clj' \
+	  'console test/faraday/chat_test.clj' \
+	  'console test/faraday/session_test.clj' \
+	  'harness test/faraday/harness/console_session_test.clj' \
+	  'harness test/faraday/harness/console_routes_test.clj' \
+	  'harness test/faraday/harness/console_chat_test.clj' \
+	  'console test/faraday/composer_test.clj' \
+	  'harness test/faraday/harness/console_composer_test.clj' \
+	  'console test/faraday/control_plane_test.clj' \
+	  'harness test/faraday/harness/console_control_plane_test.clj' \
+	  'console test/faraday/export_test.clj' \
+	  'harness test/faraday/harness/console_export_test.clj' \
+	  'console test/faraday/edn_chain_test.clj' \
+	  'harness test/faraday/mouse_test.clj' \
+	  'harness test/faraday/mouse_integration_test.clj' \
+	  'harness test/faraday/themes_test.clj' \
+	  'harness test/faraday/dialog_test.clj' \
+	  'harness test/faraday/theme_picker_test.clj' \
+	  'harness test/faraday/theme_picker_integration_test.clj' \
+	  'mycelium test/faraday/mycelium_gate_test.clj' |
+	  xargs -P 4 -n 2 sh -c 'cd "$$0" && "$(JOLT)" "$$1" || { echo "TAIL-FAILED: $$0/$$1"; exit 1; }'
 
 # Generate docs/behaviours.md (one mermaid behaviour flowchart per
 # @covered-by-writ Gherkin feature) and docs/tools.md (the tool catalog from
