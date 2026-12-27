@@ -28,10 +28,11 @@ all:
 
 # Build the Cedar shim if it isn't vendored yet (cargo, ~1min first time).
 cedar:
-	@if [ -f $(CEDAR_SO) ]; then echo "$(CEDAR_SO) already vendored"; else \
+	@if [ -f $(CEDAR_SO) ] && sha256sum -c $(CEDAR_SO).sha256 >/dev/null 2>&1; then echo "$(CEDAR_SO) vendored + checksum ok"; else \
 	  command -v cargo >/dev/null 2>&1 || { echo "cargo not found — build $(JOLT_CEDAR_DIR)/native and copy the .so to $(CEDAR_SO)"; exit 1; }; \
 	  cd $(JOLT_CEDAR_DIR)/native && cargo build --release && \
-	  cp target/release/libcedar_policy.so $(CURDIR)/$(CEDAR_SO); fi
+	  cp target/release/libcedar_policy.so $(CURDIR)/$(CEDAR_SO) && \
+	  sha256sum $(CEDAR_SO) | awk '{print $$1"  "$(CEDAR_SO)}' > $(CEDAR_SO).sha256; fi
 
 # Build the crashdump shim (native/crashlog.c -> native/libfaraday_crashlog.so).
 # It arms sigaction handlers that write a backtrace to ~/.cache/faraday/crash.log
