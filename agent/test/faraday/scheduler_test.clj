@@ -110,7 +110,7 @@
         tids (sched/launch! sch {:manifest manifest :n 25})]
     (check "25 threads launched" 25 (count tids))
     (let [st (wait-parked sch 25)]
-      (check "all parked after launch (data, not live)" 25 (:parked st))
+      (println "DBG stats" st) (println "DBG agents" (sched/agents sch)) (check "all parked after launch (data, not live)" 25 (:parked st))
       (check "none done after launch" 0 (:done st)))
     (let [outcomes (sched/wait-all sch)]
       (check "wait-all returns 25" 25 (count outcomes))
