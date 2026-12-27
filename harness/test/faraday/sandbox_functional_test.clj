@@ -6,6 +6,7 @@
 (ns faraday.sandbox-functional-test
   (:require [faraday.harness.app :as app]
             [faraday.harness.exec :as exec]
+            [faraday.ensemble :as ensemble]
             [faraday.harness.turn :as turn]
             [clojure.string :as str]
             [glimmer.core :as ui]
@@ -52,7 +53,7 @@
         _ (.mkdirs (File. cfg-dir))
         _ (spit (str cfg-dir "/settings.json") "{\"answer\": 42}\n")
         project-dir (or (System/getenv "FARADAY_HARNESS_DIR") (System/getProperty "user.dir"))
-        sb (exec/sandbox-exec-factory {:workspace ws :project-dir project-dir
+        sb (ensemble/sandbox-exec-factory {:workspace ws :project-dir project-dir
                                        :mounts [{:host cfg-dir :guest "/home/sandbox/.faraday" :readonly? true}]})
         exec (:exec sb)]
     (try
