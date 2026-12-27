@@ -165,7 +165,7 @@ test-module:
 	  'harness test/faraday/dialog_test.clj' \
 	  'harness test/faraday/theme_picker_test.clj' \
 	  'harness test/faraday/theme_picker_integration_test.clj' \
-	  'mycelium test/faraday/mycelium_gate_test.clj' |
+	  'mycelium test/faraday/mycelium_gate_test.clj' | \
 	  xargs -P 4 -n 2 sh -c 'cd "$$0" && "$(JOLT)" "$$1" || { echo "TAIL-FAILED: $$0/$$1"; exit 1; }'
 
 # Generate docs/behaviours.md (one mermaid behaviour flowchart per
