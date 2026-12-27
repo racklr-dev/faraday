@@ -59,8 +59,10 @@ jobs:
           KONDO: clj-kondo
         run: |
           make test-module M=${{ matrix.module }} || { \
-            find "$HOME/.m2/repository" -name '*.jar' ! -exec unzip -qq -t {} \; -print -delete 2>/dev/null; \
-            make test-module M=${{ matrix.module }}; }
+            for i in 1 2 3; do \
+              find "$HOME/.m2/repository" -name '*.jar' ! -exec unzip -qq -t {} \; -print -delete 2>/dev/null; \
+              make test-module M=${{ matrix.module }} && break; \
+            done; }
 
   spec-gate:
     name: writ/spec gate
@@ -81,4 +83,8 @@ jobs:
         env:
           JOLT: jolt
           KONDO: clj-kondo
-        run: make check
+        run: |
+          git clone --depth 1 https://github.com/racklr-dev/jolt-cedar.git "$HOME/jolt-cedar"
+          command -v cargo >/dev/null 2>&1 || { curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y >/dev/null 2>&1; . "$HOME/.cargo/env"; }
+          make cedar JOLT_CEDAR_DIR="$HOME/jolt-cedar"
+          make check
