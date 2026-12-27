@@ -57,7 +57,10 @@ jobs:
         env:
           JOLT: jolt
           KONDO: clj-kondo
-        run: make test-module M=${{ matrix.module }}
+        run: |
+          make test-module M=${{ matrix.module }} || { \
+            find "$HOME/.m2/repository" -name '*.jar' ! -exec unzip -qq -t {} \; -print -delete 2>/dev/null; \
+            make test-module M=${{ matrix.module }}; }
 
   spec-gate:
     name: writ/spec gate
