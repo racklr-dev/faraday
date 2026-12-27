@@ -75,6 +75,16 @@
         st
         (do (Thread/sleep 50) (recur (dec n)))))))
 
+(defn wait-parked
+  "launch! returns before every thread has parked; poll until all n park,
+  so the parked assertion is not a race."
+  [sch n]
+  (loop [k 120]
+    (let [st (sched/stats sch)]
+      (if (or (= n (:parked st)) (zero? k))
+        st
+        (do (Thread/sleep 50) (recur (dec k)))))))
+
 ;; -- the run -----------------------------------------------------------------
 (with-redefs [pool/acquire fake-acquire
               pool/release fake-release
@@ -99,7 +109,7 @@
                                    {:done {:result :complete}}]}}
         tids (sched/launch! sch {:manifest manifest :n 25})]
     (check "25 threads launched" 25 (count tids))
-    (let [st (sched/stats sch)]
+    (let [st (wait-parked sch 25)]
       (check "all parked after launch (data, not live)" 25 (:parked st))
       (check "none done after launch" 0 (:done st)))
     (let [outcomes (sched/wait-all sch)]
