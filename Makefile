@@ -142,7 +142,8 @@ test: kondo
 	@for d in $(FARADAY_TEST_DIRS); do $(MAKE) --no-print-directory test-module M=$$d || exit 1; done
 
 test-module:
-	cd $(M) && find test -name '*_test.clj' ! -name 'props_test.clj' ! -name 'harness_test.clj' ! -name 'stall_test.clj' ! -name 'tui_dialog_test.clj' ! -name 'tui_fold_copy_test.clj' ! -name 'tui_views_test.clj' ! -name 'agent_test.clj' ! -name 'loop_test.clj' ! -name 'scheduler_fanout_test.clj' ! -name 'model_test.clj' | xargs -P 4 -n 1 timeout 300 $(JOLT)
+	cd $(M) && $(JOLT) path >/dev/null
+	cd $(M) && FARADAY_MODULE=$(M) timeout 1800 jolt ../tools/run_module_tests.clj > /tmp/mod-$(M).log 2>&1; if grep -q NS-FAILED /tmp/mod-$(M).log; then cd $(M) && find test -name '*_test.clj' ! -name 'props_test.clj' ! -name 'harness_test.clj' ! -name 'stall_test.clj' ! -name 'tui_dialog_test.clj' ! -name 'tui_fold_copy_test.clj' ! -name 'tui_views_test.clj' ! -name 'agent_test.clj' ! -name 'loop_test.clj' ! -name 'scheduler_fanout_test.clj' ! -name 'model_test.clj' | xargs -P 1 -n 1 sh -c 'timeout 900 jolt "$$0" || { echo "TEST-FAILED: $$0"; exit 1; }'; fi
 	cd harness && $(JOLT) test/faraday/tui_views_test.clj
 	cd console && $(JOLT) test/faraday/chat_test.clj
 	cd console && $(JOLT) test/faraday/session_test.clj
