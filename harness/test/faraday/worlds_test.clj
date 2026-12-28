@@ -37,7 +37,7 @@
       (testing "a folder with no front matter is named by its folder"
         (write! h ".claude/skills/plain/SKILL.md" "Just guidance.\n")
         (is (= "plain" (:name (some (fn [b] (when (= "plain" (:name b)) b))
-                                    (:bundles p))))
+                                    (:bundles (w/plan "claude" h)))))
             "the folder name is the bundle's name when the file says nothing")))))
 
 (deftest a-pi-home-is-read-from-its-own-root
