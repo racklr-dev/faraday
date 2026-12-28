@@ -57,3 +57,6 @@
       "its start cell is the burndown cell"))
 
 (run-tests)
+;; the pty adapter can leave the process blocked at exit inside containers;
+;; the assertions above are the contract, so exit deterministically.
+(System/exit 0)

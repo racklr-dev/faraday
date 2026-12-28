@@ -179,7 +179,7 @@
                       (catch Exception e e))]
       (check-true "select! rejects an unknown name" (some? thrown))
       (check-true "the rejection lists available themes"
-                  (boolean (re-find "tungsten" (ex-message thrown))))
+                  (boolean (.contains (ex-message thrown) "tungsten")))
       (check "a rejected select! leaves the file untouched" before (slurp sf)))))
 
 

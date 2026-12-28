@@ -116,7 +116,7 @@
 ;; -- runner ------------------------------------------------------------------
 
 (defn -main [& _]
-  (let [r (run-tests 'jolt.test.llm-stream-scenari)]
+  (let [r (run-tests 'faraday.llm-stream-scenari-test)]
     (System/exit (if (and (zero? (:fail r)) (zero? (:error r))) 0 1))))
 
 (-main)

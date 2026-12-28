@@ -31,7 +31,7 @@
             [clojure.tools.cli :refer [parse-opts]]
             [clojure.string :as str]
             [clojure.java.io :as io]
-            [fipp.edn :as fipp]
+            [clojure.pprint :refer [pprint]]
             [glimmer-tui.terminal :as term]))
 
 ;; -- argv --------------------------------------------------------------------
@@ -106,7 +106,7 @@
 (defn- cmd-init [args]
   (let [{:keys [flags]} (parse-args init-spec args)
         root (.getCanonicalPath (io/file (or (flag flags :root) (invocation-cwd))))]
-    (fipp/pprint (init-project! root (flag flags :name) (flag flags :default-manifest)))))
+    (pprint (init-project! root (flag flags :name) (flag flags :default-manifest)))))
 
 (defn- cmd-project [args]
   (let [sub (first args)]
@@ -114,7 +114,7 @@
       (cmd-init (rest args))
       (let [root (find-project-root)
             hd (open-db root)]
-        (fipp/pprint (current-project hd root))))))
+        (pprint (current-project hd root))))))
 
 (def ^:private scope-spec
   [["-r" "--rel-path P" "scope rel path"]
@@ -128,14 +128,14 @@
         hd (open-db root)
         p (current-project hd root)]
     (case sub
-      "add" (fipp/pprint (h/scope-add! hd {:project-id (:id p)
+      "add" (pprint (h/scope-add! hd {:project-id (:id p)
                                    :rel-path (or (flag flags :rel-path) (second positional))
                                    :meta (edn-flag flags :meta)
                                    :is-root (boolean (flag flags :root))}))
-      "list" (doseq [s (h/scope-list hd (:id p))] (fipp/pprint s))
+      "list" (doseq [s (h/scope-list hd (:id p))] (pprint s))
       "set-meta" (let [scope-id (:id (h/scope-by-rel hd (:id p)
                                                       (or (flag flags :rel-path) (second positional))))]
-                   (fipp/pprint (h/scope-set-meta! hd scope-id (edn-flag flags :meta))))
+                   (pprint (h/scope-set-meta! hd scope-id (edn-flag flags :meta))))
       (usage))))
 
 (def ^:private hook-spec
@@ -160,7 +160,7 @@
     (case sub
       "add" (let [scope-id (or (flag flags :scope-id)
                                (:id (h/scope-by-rel hd (:id p) (or (flag flags :scope) (flag flags :rel-path)))))]
-              (fipp/pprint (h/hook-add! hd {:project-id (:id p)
+              (pprint (h/hook-add! hd {:project-id (:id p)
                                     :scope-id scope-id
                                     :cell (or (flag flags :cell) "*")
                                     :position (or (flag flags :position) "pre")
@@ -170,10 +170,10 @@
                                     :gate (or (flag flags :gate) "advisory")
                                     :priority (parse-long* (flag flags :priority))
                                     :timeout-ms (parse-long* (flag flags :timeout-ms))})))
-      "list" (doseq [hk (h/hook-list hd (:id p))] (fipp/pprint hk))
-      "enable" (fipp/pprint (h/hook-set-enabled! hd (second positional) true))
-      "disable" (fipp/pprint (h/hook-set-enabled! hd (second positional) false))
-      "remove" (fipp/pprint (h/hook-remove! hd (second positional)))
+      "list" (doseq [hk (h/hook-list hd (:id p))] (pprint hk))
+      "enable" (pprint (h/hook-set-enabled! hd (second positional) true))
+      "disable" (pprint (h/hook-set-enabled! hd (second positional) false))
+      "remove" (pprint (h/hook-remove! hd (second positional)))
       (usage))))
 
 (def ^:private task-spec
@@ -195,7 +195,7 @@
       "add" (let [root (find-project-root)
                   hd (open-db root)
                   p (current-project hd root)]
-              (fipp/pprint (h/task-add! hd {:project-id (:id p)
+              (pprint (h/task-add! hd {:project-id (:id p)
                                     :scope-id (when-let [s (flag flags :scope)]
                                                 (:id (h/scope-by-rel hd (:id p) s)))
                                     :title (or (flag flags :title) (first rest))
@@ -208,11 +208,11 @@
       "list" (let [root (find-project-root)
                    hd (open-db root)
                    p (current-project hd root)]
-               (doseq [t (h/task-list hd (:id p) :status (flag flags :status))] (fipp/pprint t)))
-      "show" (fipp/pprint (h/task (open-db) (first rest)))
-      "start" (fipp/pprint (h/task-start (open-db) (first rest)))
-      "close" (fipp/pprint (h/task-set-status! (open-db) (first rest) "done"))
-      "set-status" (fipp/pprint (h/task-set-status! (open-db) (first rest)
+               (doseq [t (h/task-list hd (:id p) :status (flag flags :status))] (pprint t)))
+      "show" (pprint (h/task (open-db) (first rest)))
+      "start" (pprint (h/task-start (open-db) (first rest)))
+      "close" (pprint (h/task-set-status! (open-db) (first rest) "done"))
+      "set-status" (pprint (h/task-set-status! (open-db) (first rest)
                                              (or (flag flags :status) (second rest))))
       (usage))))
 
@@ -224,7 +224,7 @@
         root (find-project-root)
         hd (open-db root)
         p (current-project hd root)]
-    (fipp/pprint (h/resolve-hooks hd (:id p) (or (first positional) (flag flags :scope) "")))))
+    (pprint (h/resolve-hooks hd (:id p) (or (first positional) (flag flags :scope) "")))))
 
 (defn- cmd-board [args]
   (let [root (find-project-root)
@@ -258,7 +258,7 @@
     (if-not task-id
       (usage)
       (let [summary (run-task! root task-id :manifest manifest :exec (flag flags :exec))]
-        (fipp/pprint summary)
+        (pprint summary)
         (term/notify! (str "faraday run " task-id (if (:green? summary) " passed" " FAILED"))
                       (str "agent " (name (or (:agent-status summary) :unknown))
                            " · " (:hook-runs summary) " hook runs"))
@@ -318,7 +318,7 @@
                                :task-id task-id
                                :n (parse-long* (flag flags :n))
                                :proposer proposer})]
-    (fipp/pprint summary)
+    (pprint summary)
     (term/notify! (str "faraday improve " task-id " complete"))
     summary))))
 
@@ -461,20 +461,20 @@
           (doseq [p problems] (println "config: problem:" p))))
 
       (= sub "provider")
-      (fipp/pprint (redact-keys (config/resolve-provider cfg (or (flag flags :provider)
+      (pprint (redact-keys (config/resolve-provider cfg (or (flag flags :provider)
                                                          (second positional)) opts)))
 
       (= sub "role")
-      (fipp/pprint (redact-keys (config/resolve-role cfg (or (flag flags :role)
+      (pprint (redact-keys (config/resolve-role cfg (or (flag flags :role)
                                                      (second positional)) opts)))
 
       (= sub "agent")
-      (fipp/pprint (redact-keys (config/resolve-agent cfg (or (flag flags :agent)
+      (pprint (redact-keys (config/resolve-agent cfg (or (flag flags :agent)
                                                       (second positional)) opts)))
 
       (= sub "model-step")
       (let [ms (config/model-step-opts cfg opts #(llm/provider %))]
-        (fipp/pprint (redact-keys
+        (pprint (redact-keys
               {:providers (keys (:providers ms))
                :role-config (into {} (map (fn [[k v]] [k (if (map? v) (:provider v) v)])
                                           (:role-config ms)))
@@ -510,21 +510,21 @@
                (if (empty? s)
                  (println "world scan: clean — every loaded faraday var travels")
                  (do (println (str "world scan: " (count s) " finding(s)"))
-                     (doseq [f s] (fipp/pprint f)))))
+                     (doseq [f s] (pprint f)))))
       "dump" (let [{:keys [path stubbed]} (image/world-dump! dir)]
                (println (str "world image " path))
                (when (seq stubbed)
                  (println (str "  " (count stubbed) " stub(s):"))
-                 (doseq [s stubbed] (fipp/pprint s))))
+                 (doseq [s stubbed] (pprint s))))
       "restore" (let [path (or (second positional) (str dir "/world.jimg"))
                       n (image/world-restore! path)]
                   (println (str "restored " n " vars from " path))
                   (when-let [st (seq (image/stubs))]
                     (println (str (count st) " unresolved stub(s):"))
-                    (doseq [s st] (fipp/pprint s))))
+                    (doseq [s st] (pprint s))))
       "stubs" (let [st (image/stubs)]
                 (if (seq st)
-                  (doseq [s st] (fipp/pprint s))
+                  (doseq [s st] (pprint s))
                   (println "(no unresolved stubs)")))
       (usage))))
 

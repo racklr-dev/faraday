@@ -16,6 +16,11 @@
 (require (quote [faraday.test-harness :as th]))
 (def check th/check)
 
+;; real-provider test: skip unless opted in (no credit on CI)
+(when-not (System/getenv "FARADAY_LLM_REAL")
+  (println "SKIP functional (set FARADAY_LLM_REAL to run)")
+  (System/exit 0))
+
 (def nf "/nonexistent-faraday-config")
 
 (defn tmpfile [m]

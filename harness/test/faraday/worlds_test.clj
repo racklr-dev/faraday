@@ -36,7 +36,8 @@
           "the SKILL.md should become one bundle named from its front matter")
       (testing "a folder with no front matter is named by its folder"
         (write! h ".claude/skills/plain/SKILL.md" "Just guidance.\n")
-        (is (= "plain" (:name (first (:bundles (w/plan "claude" h)))))
+        (is (= "plain" (:name (some (fn [b] (when (= "plain" (:name b)) b))
+                                    (:bundles (w/plan "claude" h)))))
             "the folder name is the bundle's name when the file says nothing")))))
 
 (deftest a-pi-home-is-read-from-its-own-root

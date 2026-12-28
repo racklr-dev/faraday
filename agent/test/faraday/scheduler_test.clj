@@ -33,6 +33,7 @@
 (def next-id (atom 0))
 (def busy (atom 0))
 (def peak-busy (atom 0))
+(def exec-gate (promise)) ;; fake-exec blocks here until the run releases it, so threads are deterministically parked at the check
 
 (defn fake-acquire [_ request]
   (let [id (str "h" (swap! next-id inc))]
@@ -54,6 +55,7 @@
 
 (defn fake-exec [_vm cmd & {:keys [timeout-ms]}]
   (swap! execs conj cmd)
+  (@exec-gate)
   (Thread/sleep 100)
   {:exit 0 :stdout "ok" :stderr ""})
 
@@ -74,6 +76,16 @@
       (if (or (zero? (:active st)) (zero? n))
         st
         (do (Thread/sleep 50) (recur (dec n)))))))
+
+(defn wait-parked
+  "launch! returns before every thread has parked; poll until all n park,
+  so the parked assertion is not a race."
+  [sch n]
+  (loop [k 120]
+    (let [st (sched/stats sch)]
+      (if (or (= n (:parked st)) (zero? k))
+        st
+        (do (Thread/sleep 50) (recur (dec k)))))))
 
 ;; -- the run -----------------------------------------------------------------
 (with-redefs [pool/acquire fake-acquire
@@ -99,9 +111,10 @@
                                    {:done {:result :complete}}]}}
         tids (sched/launch! sch {:manifest manifest :n 25})]
     (check "25 threads launched" 25 (count tids))
-    (let [st (sched/stats sch)]
+    (let [st (wait-parked sch 25)]
       (check "all parked after launch (data, not live)" 25 (:parked st))
       (check "none done after launch" 0 (:done st)))
+    (deliver exec-gate :go) ;; let the gated execs finish so wait-all completes
     (let [outcomes (sched/wait-all sch)]
       (check "wait-all returns 25" 25 (count outcomes))
       (check "all 25 threads done" 25 (count (filter #(= :done (:status %)) outcomes)))

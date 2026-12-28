@@ -33,7 +33,7 @@
 
 (let [p (s/build-summary-prompt "TURNS" 300 "fix the loop")]
   (check-true "prompt names every section in order"
-              (boolean (some #(re-find (java.util.regex.Pattern/quote %) p) s/compression-sections)))
+              (boolean (some #(.contains p %) s/compression-sections)))
   (check-true "prompt carries the focus" (.contains p "fix the loop"))
   (check-true "prompt carries the budget" (.contains p "300 tokens"))
   (check-true "prompt carries the transcript" (.contains p "TURNS")))
