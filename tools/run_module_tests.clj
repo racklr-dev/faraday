@@ -15,10 +15,17 @@
   (when-let [m (re-find #"\(ns\s+([^\s)]+)" (slurp f))]
     (symbol (second m))))
 
+(defn- int-or [s d]
+  (or (when-let [v s] (parse-long v)) d))
+
 (defn -main []
   (let [m (io/file (System/getenv "FARADAY_MODULE"))
-        failed (atom 0)]
-    (doseq [f (sort (file-seq (io/file m "test")))
+        shard (int-or (System/getenv "FARADAY_SHARD") 0)
+        total (int-or (System/getenv "FARADAY_SHARD_TOTAL") 1)
+        failed (atom 0)
+        files (sort (file-seq (io/file m "test")))
+        sel (vec (keep-indexed (fn [i f] (when (= shard (mod i total)) f)) files))]
+    (doseq [f sel
             :when (and (.isFile f)
                        (str/ends-with? (.getName f) "_test.clj")
                        (not (exclusions (.getName f))))]

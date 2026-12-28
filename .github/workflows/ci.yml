@@ -30,7 +30,20 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        module: [forge, agent, cells, harness, memory, calculus, console]
+        module: [forge, cells, harness, memory, console]
+        include:
+          - module: calculus
+            shard: "0"
+          - module: calculus
+            shard: "1"
+          - module: calculus
+            shard: "2"
+          - module: agent
+            shard: "0"
+          - module: agent
+            shard: "1"
+          - module: agent
+            shard: "2"
     steps:
       - uses: actions/checkout@v4
       - name: Resolve jolt HEAD
@@ -67,6 +80,8 @@ jobs:
         env:
           JOLT: jolt
           KONDO: clj-kondo
+          FARADAY_SHARD: ${{ matrix.shard }}
+          FARADAY_SHARD_TOTAL: ${{ matrix.shard && '3' || '1' }}
         run: |
           mkdir -p "$HOME/.m2" && cp -a "$GITHUB_WORKSPACE/.m2-seed" "$HOME/.m2/repository" 2>/dev/null || true
           make test-module M=${{ matrix.module }} || { \
