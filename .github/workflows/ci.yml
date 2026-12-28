@@ -38,12 +38,16 @@ jobs:
             shard: "1"
           - module: calculus
             shard: "2"
+          - module: calculus
+            shard: "3"
           - module: agent
             shard: "0"
           - module: agent
             shard: "1"
           - module: agent
             shard: "2"
+          - module: agent
+            shard: "3"
     steps:
       - uses: actions/checkout@v4
       - name: Resolve jolt HEAD
@@ -81,12 +85,13 @@ jobs:
           JOLT: jolt
           KONDO: clj-kondo
           FARADAY_SHARD: ${{ matrix.shard }}
-          FARADAY_SHARD_TOTAL: ${{ matrix.shard && '3' || '1' }}
+          FARADAY_SHARD_TOTAL: ${{ matrix.shard && '4' || '1' }}
         run: |
           mkdir -p "$HOME/.m2" && cp -a "$GITHUB_WORKSPACE/.m2-seed" "$HOME/.m2/repository" 2>/dev/null || true
           make test-module M=${{ matrix.module }} || { \
             for i in 1 2 3; do \
               rm -rf "$HOME/.m2/repository"; \
+              cp -a "$GITHUB_WORKSPACE/.m2-seed" "$HOME/.m2/repository" 2>/dev/null || true; \
               make test-module M=${{ matrix.module }} && break; \
             done; }
 
